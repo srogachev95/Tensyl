@@ -1,0 +1,133 @@
+"""Recover section strains at actual stations from converged displacements."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from tensyl.core.typing import FloatArray
+from tensyl.shells._mesh import interpolate
+from tensyl.shells.kinematics import measures
+from tensyl.shells.loads import Case
+from tensyl.walls.state import SectionState, _readonly, _real
+
+if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ShellState(SectionState):
+    """A section state on the reference shell, plus its position and displacement."""
+
+    part: str
+    u: FloatArray
+    x: FloatArray
+    radius: FloatArray
+    displacement: FloatArray
+
+    @property
+    def axial(self) -> FloatArray:
+        """Displacement along the assembly axis."""
+        return self.displacement[..., 0]
+
+    @property
+    def radial(self) -> FloatArray:
+        """Displacement away from the axis, not generally along the shell normal."""
+        return self.displacement[..., 1]
+
+    @property
+    def circumferential(self) -> FloatArray:
+        """Displacement in the direction of increasing azimuth."""
+        return self.displacement[..., 2]
+
+
+def _strain(value, ref, linear):
+    result = np.empty((len(ref), 6))
+    pole = ref[:, 0] == 0
+    regular = value[~pole]
+    field = np.concatenate((regular, np.zeros_like(regular)), axis=-2)
+    if linear:
+        # Directional derivative at zero. All operations in measures are
+        # analytic near the reference, so complex step avoids cancellation
+        # and a second implementation of the linear shell equations.
+        result[~pole] = measures(1.0e-24j * field, ref[~pole])[0].imag / 1.0e-24
+    else:
+        result[~pole] = measures(field, ref[~pole])[0]
+    if pole.any():
+        # Smooth order zero has equal radial and hoop stretches at a pole.
+        du = value[pole, 1, :]
+        tr = ref[pole, 2]
+        e = tr * du[:, 1]
+        if not linear:
+            e += 0.5 * np.sum(du * du, axis=-1)
+        k = tr * value[pole, 2, 0]
+        result[pole] = np.stack((e, e, 0.0 * e, k, k, 0.0 * k), axis=1)
+    return result
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Solution:
+    """One equilibrated case. The reported tangent check covers order zero only."""
+
+    model: PreparedAssembly = field(repr=False)
+    case: Case
+    geometry: Literal["linear", "nonlinear"]
+    iterations: int
+    residual: float
+    correction: float
+    positive_definite: bool
+    reactions: FloatArray
+    _q: FloatArray = field(repr=False)
+    _tangent: FloatArray = field(repr=False)
+
+    @property
+    def displacements(self) -> FloatArray:
+        """Node by component array in axial, radial, positive azimuthal order."""
+        return self._q.reshape(-1, 6)[:, ::2]
+
+    def at(
+        self, part: str, *, u: ArrayLike, side: Literal["left", "right"] = "right"
+    ) -> ShellState:
+        """Evaluate the solution at part fractions u, retaining the supplied shape.
+
+        Choose a part to select the side of a joint. Within a part, curvature
+        can have two values at an element boundary. Pick the left or right
+        element. At the two ends only the incident element is used.
+        """
+        if side not in ("left", "right"):
+            raise ValueError("Select the 'left' or 'right' element at a mesh node.")
+        coords = _real(u, "u").copy()
+        positions = self.model.assembly.at(part, u=coords)
+        shell = self.model.assembly.parts[part]
+        n = shell.elements
+        t = coords.ravel() * n
+        nearest = np.rint(t)
+        t = np.where(np.abs(t - nearest) < 8 * np.finfo(float).eps * n, nearest, t)
+        i = np.floor(t) if side == "right" else np.ceil(t) - 1
+        i = np.clip(i.astype(int), 0, n - 1)
+        ref, shape, _ = interpolate(shell, i, (t - i)[:, None])
+        m = self.model._mesh
+        q = self._q[m.indices[m.spans[part].start + i]]
+        value = np.einsum("aijk,ak->aij", shape[:, 0], q)
+        eta = _strain(value, ref[:, 0], self.geometry == "linear").reshape(coords.shape + (6,))
+        state = shell.section.evaluate(
+            strain=eta[..., :3],
+            curvature=eta[..., 3:],
+            delta_temperature=self.case.delta_temperature,
+        )
+        return ShellState(
+            state.section,
+            state.strain,
+            state.curvature,
+            state.membrane_force,
+            state.moment,
+            state.delta_temperature,
+            part,
+            _readonly(coords),
+            _readonly(np.asarray(positions.x)),
+            _readonly(np.asarray(positions.radius)),
+            _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
+        )

@@ -47,11 +47,12 @@ def measures(field, reference, *, xp=np):
     # Use differences directly to keep very small displacements accurate.
     delta_area = xp.cross(ds, hoop) + xp.cross(first, dh)
     area = normal + delta_area
-    norm = xp.sqrt(dot(area, area))
-    current = area / norm[..., None]
-    # The difference of two nearly parallel unit vectors loses its normal
-    # projection. Compute that projection through their squared distance.
-    dn = current - normal
+    # Rationalize 1 - |area|. Subtracting two rounded unit normals
+    # directly can produce a fictitious moment on an unloaded sphere.
+    change = 2 * dot(normal, delta_area) + dot(delta_area, delta_area)
+    norm = xp.sqrt(1.0 + change)
+    dn = (delta_area - normal * (change / (1.0 + norm))[..., None]) / norm[..., None]
+    current = normal + dn
     normal_loss = 0.5 * dot(dn, dn)
     dss = uss
     dhh = (utt + 2 * spin(ut) + spin(spin(u))) / (R * R)

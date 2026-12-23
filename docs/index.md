@@ -47,7 +47,10 @@ newtons, kilograms, and basic Python.
 The [modeling guide](theory/validity.md) explains the deformation model and the
 length scales used to interpret a homogenized panel.
 
-This handbook covers **Tensyl 0.4.0**, available on
+This development handbook includes the section and shell redesign.
+See the [checkout instructions](getting-started/installation.md) before
+running the new [tank example](user-guide/equilibrium.md).
+The earlier **Tensyl 0.4.0** release is available on
 [PyPI](https://pypi.org/project/tensyl/0.4.0/). The
 [release notes](https://github.com/srogachev95/Tensyl/blob/v0.4.0/CHANGELOG.md)
 describe the new features and migration from 0.3.1.

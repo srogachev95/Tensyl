@@ -26,8 +26,8 @@ in order. The public handbook describes shipped behavior on this branch.
 |---|---|---|
 | A. Physical wall and prepared section | Existing constitutive tests | [Analytical sections and recovery](docs/user-guide/prepared-wall.md) implemented |
 | B. Large design and load sweeps | A | [Orthogrid screening and load envelopes](docs/user-guide/design-sweeps.md) implemented. Shell sweeps follow D. |
-| C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Loads follow with D. |
-| D. Nonlinear equilibrium and field queries | C | Planned |
+| C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Sealed pressure, uniform temperature and end actions implemented. Offset pressure surfaces remain open. |
+| D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | Planned |
 | F. Periodic sections, recovery and local modes | A | Planned |
 | G. Coupled harmonics, joints and sectors | D, E, F | Planned |

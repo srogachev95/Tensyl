@@ -61,6 +61,7 @@ nav:
       - Surfaces and Fields: user-guide/geometry-and-fields.md
       - Assemble a Vessel: user-guide/assembly.md
   - Using the Results:
+      - Tank Equilibrium: user-guide/equilibrium.md
       - Loads, Mass, and Reports: user-guide/homogenization.md
       - Files and Design Sweeps: user-guide/external-workflows.md
       - Sampled Stiffness: examples/sampled-stiffness-atlas.md
@@ -82,6 +83,7 @@ nav:
           - Cells and Sections: api/cells-and-sections.md
           - Homogenizers: api/homogenizers.md
           - Geometry and Fields: api/geometry-and-fields.md
+          - Shells: api/shells.md
           - Files: api/io.md
           - File Format: api/file-format.md
           - Solver Adapters: api/adapters.md

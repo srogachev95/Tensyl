@@ -5,12 +5,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.geometry.meridian import Meridian, Profile, meridian
+from tensyl.shells.loads import Edge
 from tensyl.walls import PreparedSection
+
+if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
 
 # Smooth, bounded meridians only. The integrands do not depend on the mesh.
 _POINTS, _WEIGHTS = np.polynomial.legendre.leggauss(48)
@@ -121,3 +126,22 @@ class Assembly:
             raise KeyError(f"Unknown part {part!r}. Choose one of {tuple(self.parts)}.")
         local = meridian(self.parts[part].surface, u)
         return replace(local, x=local.x + self._origins[part])
+
+    def prepare(
+        self, *, start: Edge | None = None, end: Edge | None = None, quadrature: int = 5
+    ) -> PreparedAssembly:
+        """Prepare a reusable nonlinear solver with explicit cut restraints.
+
+        Omit a restraint at a pole. Use Edge() for a free cut end.
+        The optional solver dependencies load only when called.
+        """
+        try:
+            from tensyl.shells.equilibrium import PreparedAssembly
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("scipy", "jax", "jaxlib"):
+                raise
+            raise ImportError(
+                "Shell analysis requires the solver extra. "
+                "Run uv sync --extra solver in the checkout."
+            ) from exc
+        return PreparedAssembly(self, start=start, end=end, quadrature=quadrature)
