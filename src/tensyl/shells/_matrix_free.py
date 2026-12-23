@@ -1,0 +1,211 @@
+"""Matrix-free curvature of the total potential about a bent equilibrium."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import gcd
+from typing import TYPE_CHECKING
+
+import numpy as np
+from scipy.linalg import cholesky_banded, get_blas_funcs
+from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
+
+from tensyl.shells import _harmonics
+from tensyl.shells._fourier import evaluate, orders_tuple, polynomial, restriction
+from tensyl.walls.state import _readonly, _real
+
+dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
+ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
+
+if TYPE_CHECKING:
+    from tensyl.shells.coupled import HarmonicSolution
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CoupledStability:
+    """Lowest computed ratio of current to unstressed elastic tangent work.
+
+    A negative ratio witnesses instability. Positive Ritz values are
+    estimates in the tested space. Check the residual on that wider
+    space before treating the input as an equilibrium.
+    """
+
+    orders: tuple[int, ...]
+    angles: int
+    ratio: float
+    residual: float
+    equilibrium_residual: float
+    products: int
+    energy_fractions: np.ndarray = field(repr=False)
+    _shape: np.ndarray = field(repr=False)
+
+    @property
+    def dominant_order(self) -> int:
+        """Order carrying most of the reference elastic energy of the mode."""
+        return self.orders[int(np.argmax(self.energy_fractions))]
+
+    def at(self, theta):
+        """Relative nodal perturbation in axial, radial, positive azimuthal order."""
+        basis = _harmonics.basis(self.orders, _real(theta, "theta"))
+        return np.einsum("...k,ijk->...ij", basis[..., 0, :], self._shape)
+
+
+class _Metric:
+    """Per-order Cholesky map T such that Tᵀ K(reference) T = I.
+
+    The physical field uses real coefficients (cos, sin) while each
+    12-wide elastic band acts on the complex coefficient cos - i sin.
+    Nonconstant waves have mean square one half.
+    """
+
+    def __init__(self, base, case, orders):
+        m = base._mesh
+        coefficients = polynomial(base, np.zeros(m.size), case, 0.0)
+        self.columns = 2 * len(orders) - 1
+        self.raw = (m.size, self.columns)
+        self.blocks = []
+        free = np.ones(self.raw, dtype=bool)
+        for j, n in enumerate(orders):
+            conditions = restriction(base, case, n)
+            band = evaluate(coefficients, n, conditions)
+            L = cholesky_banded(band, lower=True, check_finite=True)
+            c = 2 * j - 1 if j else 0
+            free[conditions.fixed, c : c + (2 if j else 1)] = False
+            self.blocks.append((conditions, np.asfortranarray(L)))
+        self.free = free
+        self.size = int(free.sum())
+
+    def expand(self, v):
+        q = np.zeros(self.raw)
+        q[self.free] = v
+        for j, (bc, L) in enumerate(self.blocks):
+            if j:
+                c = 2 * j - 1
+                x = ztbsv(len(L) - 1, L, q[:, c] - 1j * q[:, c + 1], lower=1, trans=2)
+                x = bc.expand(x) * np.sqrt(2.0)
+                q[:, c] = x.real
+                q[:, c + 1] = -x.imag
+            else:
+                q[:, 0] = dtbsv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
+        return q
+
+    def constrain(self, w):
+        w = w.copy()
+        for j, (bc, _) in enumerate(self.blocks):
+            if j:
+                c = 2 * j - 1
+                for a, b, ratio in bc.ties:
+                    w[a, c + 1] += ratio.imag * w[b, c]
+                    w[a, c] -= ratio.imag * w[b, c + 1]
+        w[~self.free] = 0.0
+        return w
+
+    def adjoint(self, w):
+        y = self.constrain(w)
+        for j, (_, L) in enumerate(self.blocks):
+            if j:
+                c = 2 * j - 1
+                x = np.sqrt(2.0) * ztbsv(len(L) - 1, L, y[:, c] - 1j * y[:, c + 1], lower=1)
+                y[:, c] = x.real
+                y[:, c + 1] = -x.imag
+            else:
+                y[:, 0] = dtbsv(len(L) - 1, L, y[:, 0], lower=1)
+        return y[self.free]
+
+    def fractions(self, v):
+        weights = np.zeros(self.raw)
+        weights[self.free] = v**2
+        weights = weights.sum(axis=0)
+        return np.r_[weights[0], weights[1::2] + weights[2::2]] / weights.sum()
+
+
+class CoupledTangent(LinearOperator):
+    """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
+
+    def __init__(self, state: HarmonicSolution, orders, angles=None):
+        if state.geometry != "nonlinear":
+            raise ValueError("Use a nonlinear equilibrium before testing stability.")
+        self.orders = tuple(sorted(orders_tuple(orders)))
+        model = state.model
+        if not set(model.orders).issubset(self.orders):
+            raise ValueError("Include every equilibrium order in the perturbation space.")
+        repeat = gcd(*self.orders)
+        required = max(
+            2 * (self.orders[-1] + model.orders[-1]) // repeat + 1,
+            model.angles * model.repeats // repeat,
+        )
+        if angles is None:
+            angles = required
+        if type(angles) is not int or angles < required:
+            raise ValueError(f"Use at least {required} angles per perturbation sector.")
+        self.angles = angles
+        base = model.base
+        m = base._mesh
+        self.metric = _Metric(base, state.case, self.orders)
+        super().__init__(np.dtype(float), (self.metric.size,) * 2)
+        self.products = 0
+        q = np.zeros(self.metric.raw)
+        indices = [0]
+        for n in model.orders[1:]:
+            j = self.orders.index(n)
+            indices.extend([2 * j - 1, 2 * j])
+        q[:, indices] = state._q.reshape(m.size, model.width)
+        self.local = q[m.indices].reshape(len(m.indices), -1)
+        self.args = base._args(state.case, 1.0)
+        self.phi = _harmonics.basis(self.orders, np.arange(angles) * 2 * np.pi / (angles * repeat))
+        self._indices = m.indices
+        # Re-evaluate equilibrium against additional test functions.
+        # Dead loads have no second variation.
+        applied = np.zeros_like(q)
+        applied[:, indices] = model._forces(state.case, state.loads).reshape(m.size, model.width)
+        raw = _harmonics.residual(self.local, *self.args, phi=self.phi)
+        imbalance = self.metric.constrain(self._scatter(raw) - applied)
+        scale = max(base._load_scale(state.case), float(np.max(abs(applied))))
+        self.equilibrium_residual = float(np.max(abs(imbalance / base._scale[:, None]))) / (
+            scale or 1.0
+        )
+
+    def _scatter(self, local):
+        values = local.reshape(-1, 12, self.metric.columns)
+        total = np.zeros(self.metric.raw)
+        total[:-6] += values[:, :6].reshape(-1, self.metric.columns)
+        total[6:] += values[:, 6:].reshape(-1, self.metric.columns)
+        return total
+
+    def _matvec(self, x):
+        self.products += 1
+        q = self.metric.expand(np.ravel(x))
+        v = q[self._indices].reshape(self.local.shape)
+        actions = _harmonics.product(self.local, v, *self.args, phi=self.phi)
+        return self.metric.adjoint(self._scatter(actions))
+
+    def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:
+        if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
+            raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
+        v0 = np.random.default_rng(1343).standard_normal(self.shape[0])
+        try:
+            values, vectors = eigsh(
+                self, k=1, which="SA", v0=v0, tol=tolerance, maxiter=max_iterations
+            )
+        except ArpackNoConvergence as exc:
+            raise ArithmeticError("Coupled stability iteration did not converge.") from exc
+        v = vectors[:, 0]
+        work = self @ v
+        ratio = float(np.dot(v, work) / np.dot(v, v))
+        error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
+        if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
+            raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
+        nodal = self.metric.expand(v).reshape((-1, 6, self.metric.columns))[:, ::2]
+        peak = float(np.max(abs(nodal)))
+        if not peak:
+            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
+        return CoupledStability(
+            self.orders,
+            self.angles,
+            ratio,
+            error,
+            self.equilibrium_residual,
+            self.products,
+            _readonly(self.metric.fractions(v)),
+            _readonly(nodal / peak),
+        )

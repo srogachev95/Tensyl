@@ -92,3 +92,19 @@ def derivatives(q, shape, ref, weights, abd, offset, pressure, phi):
 def residual(q, shape, ref, weights, abd, offset, pressure, phi):
     with jax.enable_x64():
         return np.asarray(_residual(q, shape, ref, weights, abd, offset, pressure, phi))
+
+
+def _product(q, v, shape, ref, weights, abd, offset, pressure, phi):
+    def action(x):
+        return _force(x, shape, ref, weights, abd, offset, pressure, phi)
+
+    return jax.jvp(action, (q,), (v,))[1]
+
+
+_apply = jax.jit(jax.vmap(_product, in_axes=(0, 0, 0, 0, 0, 0, 0, 0, None)))
+
+
+def product(q, v, shape, ref, weights, abd, offset, pressure, phi):
+    """Local tangent action from a directional derivative of the residual."""
+    with jax.enable_x64():
+        return np.asarray(_apply(q, v, shape, ref, weights, abd, offset, pressure, phi))

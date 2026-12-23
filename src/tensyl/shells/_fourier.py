@@ -129,6 +129,26 @@ def positive(band: np.ndarray) -> bool:
     return True
 
 
+def polynomial(model, q, case, fraction):
+    """Collect one band polynomial for all orders on an axisymmetric field."""
+    m = model._mesh
+    local = _kernel.modal_coefficients(q[m.indices], *model._args(case, fraction))
+    if not np.isfinite(local).all():
+        raise ArithmeticError("Non-finite Fourier coefficients.")
+    raw = Band(m.indices, m.size, np.empty(0, dtype=int))
+    return np.stack([raw.assemble(local[:, i]) for i in range(5)])
+
+
+def evaluate(coefficients, n, conditions):
+    k0, k1, k2, k3, k4 = coefficients
+    if n == 0:
+        return conditions.apply(k0.copy())
+    n2 = float(n) ** 2
+    block = (k0 + n2 * (k2 + n2 * k4)) + 1j * n * (k1 + n2 * k3)
+    block[0] = block[0].real
+    return conditions.apply(block)
+
+
 class FourierTangent:
     """Prepare one five-term band polynomial for all circumferential orders."""
 
@@ -136,13 +156,7 @@ class FourierTangent:
         if solution.geometry != "nonlinear":
             raise ValueError("Use geometrically nonlinear equilibrium for updated stability.")
         self.solution = solution
-        model = solution.model
-        m = model._mesh
-        local = _kernel.modal_coefficients(solution._q[m.indices], *model._args(solution.case, 1.0))
-        if not np.isfinite(local).all():
-            raise ArithmeticError("Non-finite Fourier coefficients.")
-        raw = Band(m.indices, m.size, np.empty(0, dtype=int))
-        self.coefficients = np.stack([raw.assemble(local[:, i]) for i in range(5)])
+        self.coefficients = polynomial(solution.model, solution._q, solution.case, 1.0)
         self._restraints: dict[int, Restriction] = {}
 
     def constraints(self, n: int) -> Restriction:
@@ -152,13 +166,7 @@ class FourierTangent:
         return self._restraints[key]
 
     def band(self, n: int):
-        k0, k1, k2, k3, k4 = self.coefficients
-        if n == 0:
-            return self.constraints(0).apply(k0.copy())
-        n2 = float(n) ** 2
-        block = (k0 + n2 * (k2 + n2 * k4)) + 1j * n * (k1 + n2 * k3)
-        block[0] = block[0].real
-        return self.constraints(n).apply(block)
+        return evaluate(self.coefficients, n, self.constraints(n))
 
     def unstable(self, orders: Iterable[int]) -> tuple[int, ...]:
         return tuple(n for n in orders if not positive(self.band(n)))

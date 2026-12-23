@@ -21,6 +21,7 @@ from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
 
 if TYPE_CHECKING:
+    from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.equilibrium import PreparedAssembly
 
 
@@ -97,6 +98,25 @@ class HarmonicSolution:
     reactions: FloatArray = field(repr=False)
     _q: FloatArray = field(repr=False)
     _tangent: FloatArray = field(repr=False)
+
+    def stability(
+        self,
+        *,
+        orders: Iterable[int],
+        angles: int | None = None,
+        tolerance: float = 1.0e-7,
+        max_iterations: int = 200,
+    ) -> CoupledStability:
+        """Estimate the smallest tangent-to-elastic work ratio over coupled orders.
+
+        Include the equilibrium orders and extend them to check short waves.
+        Inspect equilibrium_residual before using the stability estimate.
+        """
+        from tensyl.shells._matrix_free import CoupledTangent
+
+        return CoupledTangent(self, orders, angles).minimum(
+            tolerance=tolerance, max_iterations=max_iterations
+        )
 
     def amplitude(self, order: int) -> np.ndarray:
         """Nodal displacement vector q_n for Re(q_n exp(i n theta)), in x,r,theta."""

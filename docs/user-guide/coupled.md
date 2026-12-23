@@ -117,3 +117,55 @@ midspan against 79,577.47 N/m by this calculation. The tests also check
 reaction work, rotation of the full solution, the derivative of the
 assembled residual, symmetry between a repeated sector and full revolution,
 and the quadratic growth of ovalization in the small-load limit.
+
+## Can the bent shape buckle at a shorter wavelength?
+
+Use the displacement solution as the base state and admit more waves in
+the perturbation. Include every equilibrium order in the test space.
+
+```python
+check = result.stability(orders=range(25), angles=73)
+print(check.ratio, check.dominant_order)
+print(check.equilibrium_residual, check.residual)
+print(check.energy_fractions)
+```
+
+`ratio` estimates the least current tangent work divided by the elastic
+work of the same displacement in the unstressed reference. A value of
+one is the unloaded result. A negative value supplies a direction of
+negative work at the current shape. A positive Ritz value on selected
+orders still needs checks of convergence and coverage. This ratio has
+no interpretation as a load multiplier.
+
+The two residuals answer different questions. `equilibrium_residual` tests
+the forces of the original displacement field against **all** retained
+perturbations. It uses the original force scale. A larger imbalance calls
+for more terms in the equilibrium solution. `residual` checks the
+eigenvector in reference energy coordinates. A small eigenvector residual
+can occur even when the equilibrium needs refinement.
+
+For the 40-element example, use orders 0 through 24 and 73 angles in
+every stability check. Vary only the highest order used for equilibrium.
+
+| Equilibrium through | Equilibrium residual on the wider space | Least work ratio |
+|---:|---:|---:|
+| 3 | 1.61 × 10⁻³ | 0.6847694 |
+| 4 | 6.45 × 10⁻⁴ | 0.6839902 |
+| 6 | 1.77 × 10⁻⁵ | 0.6834484 |
+| 8 | 8.60 × 10⁻⁸ | 0.6834340 |
+| 10 | 5.52 × 10⁻⁹ | 0.6834340 |
+
+The mode contains several harmonics. `energy_fractions` gives each
+order's fraction of **reference elastic** work. Order four carries the
+largest share here. `check.at(theta)` reconstructs the nodal displacement
+vector normalized by its largest absolute real Fourier coefficient.
+
+Tensyl forms a narrow reference band for each wave and factors it by
+Cholesky. Let \(T\) apply the inverse adjoint of these factors, including
+boundary constraints and the factor \(\sqrt{2}\) for sine and cosine
+normalization. Then \(T^T K_0 T=I\). The symmetric eigensolver requests
+products \(T^T K(q) T v\). A directional derivative of the full angular
+residual evaluates the middle product without storing pairwise harmonic
+blocks. The work in this form is checked against direct assembly including
+pole constraints. For an axisymmetric load the tests compare both sides
+of a pressure instability with the independent [order scan](stability.md).

@@ -37,6 +37,14 @@ def main():
             elements, n, angles, state.membrane_force[:, 0].min(), oval, times[0], median(times[1:])
         )
 
+    print("equilibrium_order perturbation_order ratio imbalance eigen_residual dominant_order")
+    part = ts.Shell(surface=ts.Cylinder(2.0, 16.0), section=section, elements=40)
+    base = ts.Assembly({"barrel": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    for n in (3, 4, 6, 8, 10):
+        result = base.fourier(orders=range(n + 1)).solve(case, loads=[load], tolerance=1e-10)
+        check = result.stability(orders=range(25), angles=73)
+        print(n, 24, check.ratio, check.equilibrium_residual, check.residual, check.dominant_order)
+
 
 if __name__ == "__main__":
     main()

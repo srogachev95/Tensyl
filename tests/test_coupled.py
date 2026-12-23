@@ -199,3 +199,64 @@ def test_example():
         str(Path(__file__).resolve().parents[1] / "docs/examples/scripts/bending.py")
     )
     assert out["state"].shape == (41, 72)
+
+
+def test_matrix_free_projection_and_pole_work(coupled):
+    from tensyl.shells._band import multiply
+    from tensyl.shells._matrix_free import CoupledTangent
+
+    cap = ts.Assembly({"sphere": ts.Shell(surface=ts.Sphere(2.0), section=SECTION, elements=40)})
+    head = cap.prepare().fourier(orders=range(4)).solve(ts.Case(name="closed", pressure=1e4))
+    beam = coupled.solve(UNPRESSURIZED, loads=[ts.BendingMoment(moment=3.0e6)])
+    rng = np.random.default_rng(9876)
+    for state in (head, beam):
+        op = CoupledTangent(state, range(4))
+        v = rng.normal(size=op.shape[0])
+        w = rng.normal(size=op.shape[0])
+
+        def independent(x, op=op):
+            physical = op.metric.expand(x)
+            # Congruence at the poles is already applied to the direct tangent.
+            physical[~op.metric.free] = 0.0
+            return physical.ravel()
+
+        v_work = independent(v) @ multiply(state._tangent, independent(w))
+        assert v @ (op @ w) == pytest.approx(v_work, rel=5.0e-10)
+        assert w @ (op @ v) == pytest.approx(v_work, rel=5.0e-10)
+    with pytest.raises(ValueError, match="every equilibrium order"):
+        beam.stability(orders=[0, 1, 5])
+    with pytest.raises(ValueError, match="angles"):
+        beam.stability(orders=range(10), angles=12)
+
+
+def test_matrix_free_pressure_sign_against_independent_order_search(coupled):
+    ref = coupled.base.buckling(
+        ts.Case(name="vacuum", pressure=-1e5, caps=True), orders=range(13), intervals=5, rtol=0.001
+    )
+    assert ref.factor is not None and ref.order == 3
+    for f in (0.0, 0.85, 1.1):
+        p = ts.Case(name="pressure", pressure=-1e5 * ref.factor * f, caps=True)
+        r = coupled.solve(p)
+        check = r.stability(orders=range(13))
+        assert check.equilibrium_residual < 1e-8
+        assert check.residual < 1e-7
+        assert check.ratio == pytest.approx(1 - f, abs=0.001)
+        if f:
+            assert check.dominant_order == ref.order
+        assert check.energy_fractions.sum() == pytest.approx(1.0)
+        np.testing.assert_allclose(check.at(0.0), check.at(2.0 * np.pi), atol=1e-12)
+
+
+def test_additional_orders_reveal_equilibrium_error_and_reduce_ritz_ratio(coupled):
+    loads = [ts.BendingMoment(moment=3.0e6)]
+    r = coupled.solve(UNPRESSURIZED, loads=loads)
+    original = r.stability(orders=range(4))
+    wide = r.stability(orders=range(13), angles=49)
+    fine = coupled.base.fourier(orders=range(7)).solve(UNPRESSURIZED, loads=loads)
+    refined = fine.stability(orders=range(13), angles=49)
+    assert original.equilibrium_residual < 1e-8
+    assert wide.equilibrium_residual > 1e-3
+    assert refined.equilibrium_residual < wide.equilibrium_residual / 50.0
+    assert wide.dominant_order == 4
+    assert 0.0 < wide.ratio < original.ratio
+    assert refined.ratio == pytest.approx(wide.ratio, rel=0.003)
