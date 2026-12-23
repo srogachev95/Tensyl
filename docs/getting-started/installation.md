@@ -15,9 +15,18 @@ python -m pip install tensyl
 
 Check the version with `python -c "import tensyl; print(tensyl.__version__)"`.
 
-This handbook's examples use 0.4.0. To install that exact version, use
+The redesign examples require a checkout of this branch. To install the
+0.4.0 release for the earlier workflows, use
 `python -m pip install tensyl==0.4.0`. When updating from 0.3.1, see the
 [migration notes](https://github.com/srogachev95/Tensyl/blob/v0.4.0/CHANGELOG.md#updating-from-031).
+
+## Working on the redesign
+
+Run the redesigned examples in a checkout of this branch. The analytical
+section calculator needs only the base dependencies. For shell analysis,
+install the optional numerical dependencies with `uv sync --extra solver`
+and use `uv run --extra solver python`. Importing Tensyl leaves JAX and
+SciPy unloaded until an analysis needs them.
 
 ## From Source
 

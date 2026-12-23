@@ -1,0 +1,138 @@
+"""Cubic Hermite interpolation on bounded meridians, with exact geometry."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.interpolate import CubicHermiteSpline
+from scipy.special import roots_legendre
+
+from tensyl.core.typing import FloatArray
+from tensyl.geometry.meridian import meridian
+from tensyl.shells.assembly import Assembly, Shell
+
+_EYE = np.eye(4)
+_HERMITE = CubicHermiteSpline([0.0, 1.0], _EYE[::2], _EYE[1::2])
+
+
+def interpolate(part: Shell, element, local):
+    """Map two nodes to values, first and second arc-length derivatives.
+
+    Local coordinates lie between zero and one in each element. Six nodal
+    unknowns are axial displacement, slope along the tangent, radial
+    displacement, slope along the normal, azimuthal displacement and
+    azimuthal slope. Slopes are derivatives of the physical displacement
+    vector resolved at the node. The tangent/normal basis makes prescribed
+    end rotations independent of the meridian angle.
+    """
+    n = part.elements
+    element = np.asarray(element)
+    local = np.asarray(local)
+    u = (element[..., None] + local) / n
+    profile = meridian(part.surface, u)
+    ends = meridian(part.surface, (element[..., None] + [0, 1]) / n)
+    tangent = profile.tangent
+    reference = np.stack(
+        (profile.radius, tangent[..., 0], tangent[..., 1], profile.curvature[..., 0]), axis=-1
+    )
+    # Convert arc slopes to derivatives with respect to the element parameter.
+    nodal = np.zeros(element.shape + (4, 3, 12))
+    for end in (0, 1):
+        origin = 6 * end
+        for j in range(3):
+            nodal[..., 2 * end, j, origin + 2 * j] = 1.0
+        slope = nodal[..., 2 * end + 1, :, :]
+        slope[..., :2, origin + 1] = ends.tangent[..., end, :]
+        slope[..., :2, origin + 3] = ends.normal[..., end, :]
+        slope[..., 2, origin + 5] = 1.0
+        slope *= ends.speed[..., end, None, None] / n
+
+    phi = _HERMITE(local)
+    first = _HERMITE(local, 1)
+    second = _HERMITE(local, 2)
+    # d²u/ds² = (u'' - u' J'/J) / J² with J the local arc speed.
+    log_speed = (profile.x_u * profile.x_uu + profile.radius_u * profile.radius_uu) / (
+        n * profile.speed**2
+    )
+    jac = profile.speed / n
+    shape = np.empty(u.shape + (3, 4))
+    shape[..., 0, :] = phi
+    shape[..., 1, :] = first / jac[..., None]
+    shape[..., 2, :] = (second - first * log_speed[..., None]) / jac[..., None] ** 2
+    operator = np.einsum("...qik,...kjl->...qijl", shape, nodal)
+    return reference, operator, jac
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Mesh:
+    assembly: Assembly
+    quadrature: int
+    shape: FloatArray
+    reference: FloatArray
+    weights: FloatArray
+    abd: FloatArray
+    thermal: FloatArray
+    has_thermal: bool
+    indices: np.ndarray
+    spans: dict[str, slice]
+    nodes: FloatArray
+
+    @property
+    def size(self) -> int:
+        return 6 * len(self.nodes)
+
+
+def discretize(assembly: Assembly, quadrature: int) -> Mesh:
+    """Prepare the integration points and station lookup once per drawing."""
+    if isinstance(quadrature, bool) or not isinstance(quadrature, int) or not 4 <= quadrature <= 16:
+        raise ValueError("Use an integer quadrature order between 4 and 16.")
+    g, w = roots_legendre(quadrature)
+    shapes = []
+    references = []
+    weights = []
+    nodes = []
+    matrices = []
+    offsets = []
+    has_thermal = True
+    spans = {}
+    pos = 0
+    for name, part in assembly.parts.items():
+        section = part.section
+        try:
+            np.linalg.cholesky(section.abd)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError(f"{name!r} requires a positive definite elastic ABD.") from exc
+        n = part.elements
+        spans[name] = slice(pos, pos + n)
+        reference, shape, jac = interpolate(part, np.arange(n), (1 + g) / 2)
+        # Work per radian. Resultant end loads are divided by 2 pi.
+        weights.append(jac * reference[..., 0] * w / 2)
+        references.append(reference)
+        shapes.append(shape)
+        matrices.append(np.broadcast_to(section.abd, (n, 6, 6)))
+        has_thermal = has_thermal and section.thermal is not None
+        thermal = (
+            np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
+        )
+        offsets.append(np.broadcast_to(thermal, (n, 6)))
+        profile = assembly.at(name, u=np.arange(n + 1) / n)
+        points = np.stack(
+            (profile.x, profile.radius, *np.moveaxis(profile.tangent, -1, 0)), axis=-1
+        )
+        nodes.append(points[1:] if pos else points)
+        pos += n
+    indices = 6 * np.arange(pos)[:, None] + np.arange(12)
+    return Mesh(
+        assembly,
+        quadrature,
+        np.concatenate(shapes),
+        np.concatenate(references),
+        np.concatenate(weights),
+        np.concatenate(matrices),
+        np.concatenate(offsets),
+        has_thermal,
+        indices,
+        spans,
+        np.concatenate(nodes),
+    )

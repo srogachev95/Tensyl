@@ -8,7 +8,7 @@ Tensyl is a Python 3.12+ scientific library. The public import name is
 Use `uv` for dependency management and command execution:
 
 ```bash
-uv sync --dev
+uv sync --dev --extra solver
 ```
 
 Run the full local verification set before opening a pull request:

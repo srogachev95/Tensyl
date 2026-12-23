@@ -50,6 +50,7 @@ nav:
       - Energy Homogenization: theory/tangent-plane-homogenization.md
       - Axes and Reference Surface: theory/conventions.md
       - Units: user-guide/units-and-consistency.md
+      - Shell Energy: theory/shell-energy.md
       - Modeling Choices: theory/validity.md
   - Building a Model:
       - Prepare a Wall: user-guide/prepared-wall.md
