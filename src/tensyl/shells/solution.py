@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -16,6 +17,7 @@ from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.stability import StabilityCheck
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -131,3 +133,11 @@ class Solution:
             _readonly(np.asarray(positions.radius)),
             _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
         )
+
+    def stability(self, *, orders: Iterable[int]) -> StabilityCheck:
+        """Check the updated tangent at selected nonnegative circumferential orders."""
+        from tensyl.shells._fourier import FourierTangent, orders_tuple
+        from tensyl.shells.stability import StabilityCheck
+
+        scan = orders_tuple(orders)
+        return StabilityCheck(scan, FourierTangent(self).unstable(scan))

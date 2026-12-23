@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -15,6 +15,9 @@ from tensyl.shells.assembly import Assembly
 from tensyl.shells.loads import Case, ConvergenceError, Edge
 from tensyl.shells.solution import Solution
 from tensyl.walls.state import _readonly
+
+if TYPE_CHECKING:
+    from tensyl.shells.stability import BucklingResult
 
 
 def _restraints(nodes, start: Edge | None, end: Edge | None):
@@ -258,3 +261,33 @@ class PreparedAssembly:
                 previous = result
             results[case.name] = result
         return results
+
+    def buckling(
+        self,
+        increment: Case,
+        *,
+        orders: Iterable[int],
+        preload: Case | None = None,
+        max_factor: float = 1.0,
+        intervals: int = 8,
+        rtol: float = 1.0e-4,
+    ) -> BucklingResult:
+        """Bracket a sampled loss of stability on the updated elastic branch.
+
+        Hold preload fixed, then scale the increment from zero through
+        max_factor. Test every requested order at each accepted state.
+        Refine the first detected positive to nonpositive interval to
+        relative width rtol. A coarse load grid can miss a narrow crossing.
+        No empirical knockdown or material limit is applied here.
+        """
+        from tensyl.shells.stability import search
+
+        return search(
+            self,
+            increment,
+            orders=orders,
+            preload=preload,
+            max_factor=max_factor,
+            intervals=intervals,
+            rtol=rtol,
+        )

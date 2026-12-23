@@ -12,3 +12,12 @@
 ::: tensyl.shells.solution.Solution
 
 ::: tensyl.shells.solution.ShellState
+
+## Stability
+
+::: tensyl.shells.stability
+    options:
+      members:
+        - StabilityCheck
+        - BucklingResult
+        - Mode

@@ -1,0 +1,287 @@
+"""Updated equilibrium stability on an explicitly sampled proportional load path."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+import numpy as np
+from numpy.typing import ArrayLike
+from scipy.linalg import eig_banded
+from scipy.sparse import diags
+from scipy.sparse.linalg import ArpackNoConvergence, eigsh
+
+from tensyl.core._validation import positive_number
+from tensyl.core.typing import FloatArray
+from tensyl.shells._band import multiply
+from tensyl.shells._fourier import FourierTangent, orders_tuple
+from tensyl.shells.loads import Case, ConvergenceError
+from tensyl.shells.solution import Solution
+from tensyl.walls.state import _real
+
+if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
+
+
+@dataclass(frozen=True, slots=True)
+class StabilityCheck:
+    """Definiteness of the constrained tangent in the listed Fourier spaces.
+
+    A nonpositive order failed Cholesky. At a near-zero pivot, refine
+    the load and check a negative direction before calling it unstable.
+    """
+
+    orders: tuple[int, ...]
+    nonpositive: tuple[int, ...]
+
+    @property
+    def positive_definite(self) -> bool:
+        """True only over the supplied orders at this equilibrium."""
+        return not self.nonpositive
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Mode:
+    """A negative direction at an upper load, with unit peak nodal displacement.
+
+    The residual is measured on the diagonally scaled tangent. shape stores
+    complex axial, radial and positive-azimuth displacements at each node.
+    The phase is arbitrary. A nearly repeated mode need not be unique.
+    """
+
+    order: int
+    eigenvalue: float
+    residual: float
+    lower_work: float
+    upper_work: float
+    shape: np.ndarray = field(repr=False)
+
+    def at(self, theta: ArrayLike) -> FloatArray:
+        """Reconstruct physical displacement at angles in radians.
+
+        Output axes are angle shape, meridional node, component. The
+        arbitrary mode amplitude carries no displacement prediction.
+        """
+        phase = np.exp(1j * self.order * _real(theta, "theta"))
+        return np.real(phase[..., None, None] * self.shape)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class BucklingResult:
+    """Sampled loss of definiteness, with explicit load and order coverage.
+
+    The physical load is preload + factor * increment. A missing upper
+    bound means all sampled points were positive definite. Several
+    modes in a bracket remain competing candidates.
+    """
+
+    preload: Case
+    increment: Case
+    orders: tuple[int, ...]
+    lower: float
+    upper: float | None
+    modes: tuple[Mode, ...]
+    samples: tuple[tuple[float, tuple[int, ...]], ...] = field(repr=False)
+    rejected: tuple[tuple[float, str], ...] = field(repr=False)
+    lower_state: Solution = field(repr=False)
+    upper_state: Solution | None = field(repr=False)
+
+    @property
+    def factor(self) -> float | None:
+        """Bracket midpoint, or None if no crossing was observed."""
+        return None if self.upper is None else (self.lower + self.upper) / 2.0
+
+    @property
+    def order(self) -> int | None:
+        """Sole order at the upper end, or None for ties and incomplete crossings."""
+        return self.modes[0].order if len(self.modes) == 1 else None
+
+    @property
+    def status(self) -> str:
+        """Report the search outcome separately from physical applicability."""
+        return "no_loss_sampled" if self.upper is None else "bracketed"
+
+
+def _negative_vector(band):
+    """Seek a negative direction near zero, with a full band fallback.
+
+    The extremal band driver back-transforms a dense basis even when only
+    one vector is requested. Near a refined crossing a few shift-invert
+    vectors usually contain the negative direction we need. Independently
+    verify its work on both bracketing tangents below.
+    """
+    if band.shape[1] > 240:
+        offsets = range(1 - len(band), len(band))
+        matrix = diags(
+            [band[-i] if i <= 0 else band[i].conj() for i in offsets],
+            offsets,
+            shape=(band.shape[1],) * 2,
+            format="csc",
+        )
+        try:
+            start = np.random.default_rng(175).normal(size=band.shape[1])
+            values, vectors = eigsh(matrix, k=3, sigma=0.0, which="LM", v0=start, tol=1.0e-11)
+            i = int(np.argmin(values))
+            if values[i] < 0.0:
+                return values[i], vectors[:, i]
+        except (ArpackNoConvergence, RuntimeError):
+            # An exact zero can also make shift-invert singular.
+            pass
+    values, vectors = eig_banded(
+        band, lower=True, select="i", select_range=(0, 0), check_finite=False
+    )
+    return values[0], vectors[:, 0]
+
+
+def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
+    """Check a signed Rayleigh witness on both sides of the load bracket."""
+    lo, hi = lower.band(n), upper.band(n)
+    scale = 1 / np.sqrt(lo[0].real)
+    scaled = hi.copy()
+    for i in range(len(hi)):
+        size = hi.shape[1] - i
+        scaled[i, :size] *= scale[i:] * scale[:size]
+    eigenvalue, vector = _negative_vector(scaled)
+    # Bound the scaled tangent's spectral norm by its maximum row sum.
+    rows = np.abs(scaled[0])
+    for i in range(1, len(scaled)):
+        rows[i:] += abs(scaled[i, :-i])
+        rows[:-i] += abs(scaled[i, :-i])
+    bound = float(np.max(rows))
+    residual = float(np.linalg.norm(multiply(scaled, vector) - eigenvalue * vector)) / bound
+    physical = scale * vector
+    before = float(np.vdot(physical, multiply(lo, physical)).real)
+    after = float(np.vdot(physical, multiply(hi, physical)).real)
+    floor = 64 * np.finfo(float).eps * bound
+    if residual > 1.0e-8 or not (before > floor and after < -floor):
+        raise ArithmeticError(
+            f"Order {n} has no resolved sign change. Check conditioning and bracket width."
+        )
+    nodal = upper.constraints(n).expand(physical).reshape(-1, 6)[:, ::2]
+    peak = np.unravel_index(np.argmax(abs(nodal)), nodal.shape)
+    if abs(nodal[peak]) == 0.0:
+        raise ArithmeticError(f"Order {n} has vanishing nodal translations. Refine the mesh.")
+    shape = nodal / nodal[peak]
+    shape.setflags(write=False)
+    return Mode(n, float(eigenvalue), residual, before, after, shape)
+
+
+def _combine(preload: Case, increment: Case, factor: float) -> Case:
+    return Case(
+        name=f"{increment.name} @ {factor:.12g}",
+        pressure=preload.pressure + factor * increment.pressure,
+        axial_force=preload.axial_force + factor * increment.axial_force,
+        extension=preload.extension + factor * increment.extension,
+        delta_temperature=preload.delta_temperature + factor * increment.delta_temperature,
+        caps=preload.caps or increment.caps,
+    )
+
+
+def search(
+    model: PreparedAssembly,
+    increment: Case,
+    *,
+    preload: Case | None,
+    orders: Iterable[int],
+    max_factor: float,
+    intervals: int,
+    rtol: float,
+) -> BucklingResult:
+    orders = orders_tuple(orders)
+    limit = positive_number(max_factor, name="max_factor")
+    tolerance = positive_number(rtol, name="rtol")
+    if tolerance >= 1.0 or tolerance < 1.0e-10:
+        raise ValueError("Choose 1e-10 <= rtol < 1 for a resolved factor bracket.")
+    if isinstance(intervals, bool) or not isinstance(intervals, int) or intervals < 1:
+        raise ValueError("intervals must be a positive integer.")
+    if preload is None:
+        preload = Case(name="unloaded")
+    if not isinstance(increment, Case) or not isinstance(preload, Case):
+        raise TypeError("Supply the increment and preload as Case objects.")
+    if not any(
+        (
+            increment.pressure,
+            increment.axial_force,
+            increment.extension,
+            increment.delta_temperature,
+        )
+    ):
+        raise ValueError("Specify a nonzero load increment.")
+    samples = []
+    rejected = []
+
+    def test(factor, initial):
+        case = _combine(preload, increment, factor)
+        solution = model.solve(case, initial=initial, tolerance=1.0e-10)
+        tangent = FourierTangent(solution)
+        failed = tangent.unstable(orders)
+        samples.append((factor, failed))
+        return tangent, failed
+
+    lo = 0.0
+    positive, failed = test(lo, None)
+    if failed:
+        raise ValueError(f"Preload already has a nonpositive tangent at orders {failed}.")
+
+    def advance(target):
+        # A large trial can jump past a bifurcation into a region where
+        # Newton stalls. Reduce that step without assigning it a sign.
+        trial = target
+        while True:
+            try:
+                tangent, bad = test(trial, positive.solution)
+                return trial, tangent, bad
+            except ConvergenceError as exc:
+                rejected.append((trial, str(exc)))
+                if trial - lo <= max(1.0e-12 * limit, tolerance * trial / 8):
+                    raise ConvergenceError(
+                        f"Cannot resolve equilibrium beyond factor {lo:g}. "
+                        f"No instability inferred from the rejected step at {trial:g}."
+                    ) from exc
+                trial = lo + (trial - lo) / 2
+
+    for step in range(1, intervals + 1):
+        target = limit * (step / intervals)
+        while lo < target:
+            hi, negative, failed = advance(target)
+            if failed:
+                break
+            lo, positive = hi, negative
+        if failed:
+            break
+    else:
+        return BucklingResult(
+            preload,
+            increment,
+            orders,
+            lo,
+            None,
+            (),
+            tuple(samples),
+            tuple(rejected),
+            positive.solution,
+            None,
+        )
+    while hi - lo > tolerance * hi:
+        mid = lo + (hi - lo) / 2.0
+        if mid in (lo, hi):
+            raise ArithmeticError("Load bracket cannot be refined in double precision.")
+        mid, trial, bad = advance(mid)
+        if bad:
+            hi, negative, failed = mid, trial, bad
+        else:
+            lo, positive = mid, trial
+    modes = tuple(_mode(positive, negative, n) for n in failed)
+    return BucklingResult(
+        preload,
+        increment,
+        orders,
+        lo,
+        hi,
+        modes,
+        tuple(samples),
+        tuple(rejected),
+        positive.solution,
+        negative.solution,
+    )

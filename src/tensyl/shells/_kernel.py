@@ -45,3 +45,39 @@ def residual(q, shape, reference, weights, abd, thermal, pressure):
     """Use the same residual without forming tangents for rejected trial steps."""
     with jax.enable_x64():
         return np.asarray(_residual(q, shape, reference, weights, abd, thermal, pressure))
+
+
+# A Fourier displacement has angular derivatives i*n and -n². Form the
+# local Hessian in the physical field just once and collect powers of n.
+_density_hessian = jax.vmap(jax.hessian(_density), in_axes=(0, 0, None, None, None))
+
+
+def _coefficients(q, shape, reference, weights, abd, thermal, pressure):
+    value = jnp.einsum("qijk,k->qij", shape, q)
+    field = jnp.concatenate((value, jnp.zeros_like(value)), axis=1)
+    H = _density_hessian(field, reference, abd, thermal, pressure).reshape((-1, 18, 18))
+    F = shape.reshape((-1, 9, 12))
+
+    def block(i, j):
+        starts = (0, 9, 15)
+        sizes = (9, 6, 3)
+        a, b = starts[i], starts[j]
+        h = H[:, a : a + sizes[i], b : b + sizes[j]]
+        return jnp.sum(
+            weights[:, None, None] * (F[:, : sizes[i], :].swapaxes(1, 2) @ h @ F[:, : sizes[j], :]),
+            axis=0,
+        )
+
+    w01, w02, w12 = block(0, 1), block(0, 2), block(1, 2)
+    return jnp.stack(
+        [block(0, 0), w01 - w01.T, block(1, 1) - w02 - w02.T, w12 - w12.T, block(2, 2)]
+    )
+
+
+_modal = jax.jit(jax.vmap(_coefficients))
+
+
+def modal_coefficients(q, shape, reference, weights, abd, thermal, pressure):
+    """Return real coefficients H0, H1, ..., H4, with odd powers multiplied by i."""
+    with jax.enable_x64():
+        return np.asarray(_modal(q, shape, reference, weights, abd, thermal, pressure))

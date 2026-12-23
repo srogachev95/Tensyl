@@ -1,0 +1,163 @@
+"""Hermitian Fourier blocks of the full tangent at an axisymmetric state."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+from scipy.linalg import cholesky_banded
+
+from tensyl.shells import _kernel
+from tensyl.shells._band import Band
+
+if TYPE_CHECKING:
+    from tensyl.shells.solution import Solution
+
+
+def orders_tuple(orders: Iterable[int]) -> tuple[int, ...]:
+    values = tuple(orders)
+    if not values or any(
+        isinstance(n, (bool, np.bool_)) or not isinstance(n, (int, np.integer)) or n < 0
+        for n in values
+    ):
+        raise ValueError("Supply at least one nonnegative integer Fourier order.")
+    if len(set(values)) != len(values):
+        raise ValueError("Fourier orders must be unique.")
+    return tuple(map(int, values))
+
+
+@dataclass(frozen=True, slots=True)
+class Restriction:
+    """A congruence at each pole followed by elimination of fixed values."""
+
+    fixed: np.ndarray
+    ties: tuple[tuple[int, int, complex], ...]
+    mask: np.ndarray
+
+    def apply(self, band: np.ndarray, diagonal=1.0):
+        for kept, removed, ratio in self.ties:
+            # A pole touches only the first or last element. Apply T* K T
+            # to that square without constructing a global transformation.
+            start = 0 if kept < 6 else band.shape[1] - 12
+            i, j = np.tril_indices(12)
+            matrix = np.zeros((12, 12), dtype=complex)
+            matrix[i, j] = band[i - j, j + start]
+            matrix += np.tril(matrix, -1).conj().T
+            a, b = kept - start, removed - start
+            matrix[:, a] += ratio * matrix[:, b]
+            matrix[a, :] += ratio.conjugate() * matrix[b, :]
+            band[i - j, j + start] = matrix[i, j]
+        band[self.mask] = 0.0
+        band[0, self.fixed] = diagonal
+        return band
+
+    def expand(self, vector):
+        out = np.array(vector, copy=True)
+        out[self.fixed] = 0.0
+        for a, b, ratio in self.ties:
+            out[b] = ratio * out[a]
+        return out
+
+
+def restriction(solution: Solution, n: int) -> Restriction:
+    """Regularity in cylindrical components of Re(q exp(i n theta)).
+
+    The Cartesian transverse components contain orders n-1 and n+1.
+    A smooth scalar of order m vanishes as r**abs(m). This leaves a
+    value for order one and a first derivative for order two at a pole.
+    """
+    model = solution.model
+    mesh = model._mesh
+    if n == 0:
+        return Restriction(model._band.fixed, (), model._band.mask)
+    fixed = []
+    ties = []
+    pin_translation = []
+    tilt_held = False
+    for j, edge in [(0, model.start), (mesh.size - 6, model.end)]:
+        if edge is None:
+            if n == 1:
+                fixed.extend((j, j + 1, j + 4, j + 5))
+                ties.append((j + 2, j + 4, 1j))
+            elif n == 2:
+                fixed.extend((j, j + 2, j + 3, j + 4, j + 5))
+                tr = mesh.nodes[j // 6, 3]
+                ties.append((j + 1, j + 5, 1j * tr))
+            else:
+                fixed.extend(range(j, j + 6))
+            continue
+        if edge.axial or solution.case.caps:
+            fixed.append(j)
+            tilt_held = True
+        if edge.radial:
+            fixed.append(j + 2)
+        if edge.circumferential:
+            fixed.append(j + 4)
+        if edge.rotation:
+            fixed.append(j + 3)
+            tilt_held = True
+        if edge.radial or edge.circumferential:
+            pin_translation.append(j)
+    if n == 1:
+        # Remove only rigid motions left by the support choice. A freely
+        # tilting dead-loaded column needs a physical lateral support.
+        if solution.case.axial_force and not tilt_held and len(pin_translation) < 2:
+            raise ValueError(
+                "Order 1 under axial force needs a tilt restraint or two lateral supports."
+            )
+        if not pin_translation:
+            fixed.append(2)
+            pin_translation.append(0)
+        if not tilt_held and len(pin_translation) == 1:
+            fixed.append(mesh.size - 4 if pin_translation[0] == 0 else 2)
+    indices = np.array(sorted(set(fixed)), dtype=int)
+    band = Band(mesh.indices, mesh.size, indices)
+    return Restriction(indices, tuple(ties), band.mask)
+
+
+def positive(band: np.ndarray) -> bool:
+    """Test constrained positive definiteness on the requested space."""
+    if not np.isfinite(band).all():
+        raise ArithmeticError("Non-finite Fourier tangent.")
+    try:
+        cholesky_banded(band, lower=True, check_finite=False)
+    except np.linalg.LinAlgError:
+        return False
+    return True
+
+
+class FourierTangent:
+    """Prepare one five-term band polynomial for all circumferential orders."""
+
+    def __init__(self, solution: Solution):
+        if solution.geometry != "nonlinear":
+            raise ValueError("Use geometrically nonlinear equilibrium for updated stability.")
+        self.solution = solution
+        model = solution.model
+        m = model._mesh
+        local = _kernel.modal_coefficients(solution._q[m.indices], *model._args(solution.case, 1.0))
+        if not np.isfinite(local).all():
+            raise ArithmeticError("Non-finite Fourier coefficients.")
+        raw = Band(m.indices, m.size, np.empty(0, dtype=int))
+        self.coefficients = np.stack([raw.assemble(local[:, i]) for i in range(5)])
+        self._restraints: dict[int, Restriction] = {}
+
+    def constraints(self, n: int) -> Restriction:
+        key = min(3, n)
+        if key not in self._restraints:
+            self._restraints[key] = restriction(self.solution, key)
+        return self._restraints[key]
+
+    def band(self, n: int):
+        k0, k1, k2, k3, k4 = self.coefficients
+        if n == 0:
+            return self.constraints(0).apply(k0.copy())
+        n2 = float(n) ** 2
+        block = (k0 + n2 * (k2 + n2 * k4)) + 1j * n * (k1 + n2 * k3)
+        block[0] = block[0].real
+        return self.constraints(n).apply(block)
+
+    def unstable(self, orders: Iterable[int]) -> tuple[int, ...]:
+        return tuple(n for n in orders if not positive(self.band(n)))

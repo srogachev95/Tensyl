@@ -1,0 +1,120 @@
+# Follow an elastic buckling path
+
+An axisymmetric pressure field can buckle a vessel into many circumferential
+waves. The shape under load and the disturbance that first lowers the
+energy need different angular resolution. Use a [prepared vessel](equilibrium.md)
+to test specific orders, including zero for axisymmetric perturbations.
+
+```python
+# Continue the tank example with a uniform external pressure increment.
+external = ts.Case(name="external", pressure=-10_000)
+scan = model.buckling(external, orders=range(121), intervals=8)
+print(scan.status, scan.lower, scan.upper)
+for candidate in scan.modes:
+    print(candidate.order, candidate.residual)
+    nodal_motion = candidate.at(theta=[0.0, 0.5, 1.0])
+```
+
+`model.buckling` applies `preload + factor * increment`. Keep a tank
+pressure constant during an axial test by putting it in the preload.
+Use the [sealed cut cylinder](equilibrium.md#how-the-ends-are-loaded)
+for a compression test. A load pair requires two circular cuts.
+
+```python
+pressure = ts.Case(name="pressurized", pressure=40_000, caps=True)
+compression = ts.Case(name="axial", axial_force=-1_500_000)
+test_result = test.buckling(
+    compression, preload=pressure, orders=range(101), max_factor=2,
+)
+```
+
+The same closure applies along the path. A cap keeps each end planar,
+so a nonzero Fourier order cannot warp it axially. Specify radial and
+circumferential restraints independently. Leaving an end free to slide
+circumferentially can admit a very different low-order mode. Pinning the
+radius alone does not fix the tangential displacement.
+
+## Read the evidence
+
+- `solution.stability(orders=...)` tests one nonlinear state. A returned
+  nonpositive order failed a banded Cholesky factorization. A pivot close
+  to zero merits a refined check.
+- `scan.lower` is the last factor with a positive definite tangent at all
+  requested orders. `scan.upper` is the first observed nonpositive factor
+  after refinement. `scan.factor` is their midpoint. The reported order
+  is empty if several orders compete inside the final bracket.
+- `scan.samples` records the tested factors and nonpositive orders in
+  evaluation order. `scan.rejected` records trial equilibria that failed.
+  Each such failure triggers a smaller step. If equilibrium remains
+  unresolved, the search raises `ConvergenceError`.
+- A `no_loss_sampled` outcome has no upper bound and no factor. Increase
+  the load range or resolution as appropriate. A load grid can miss a
+  narrow crossing and an order cutoff can exclude the actual mode.
+- Each reported mode has positive work at the lower state and negative
+  work at the upper state. The mode has unit maximum nodal displacement
+  component and arbitrary phase. The small residual measures an eigenpair
+  of the diagonally scaled tangent at the upper load.
+
+The result is an ideal elastic stability calculation along the followed
+equilibrium branch. Check material strain, imperfections, load control,
+discretization and applicability independently. The solver does not
+continue through limit points or assign empirical design factors.
+
+## Why a broad search is inexpensive
+
+Use the [same energy](../theory/shell-energy.md) as the equilibrium
+calculation. A complex amplitude multiplying \(\exp(i n\theta)\) retains
+both Fourier phases. Angular differentiation multiplies it by \(i n\).
+The map to displacement and its first and second derivatives therefore
+has the form \(F_0+i n F_1-n^2 F_2\). Sandwiching the real physical
+energy Hessian between this map and its conjugate transpose gives
+
+\[
+H(n)=H_0+i n H_1+n^2 H_2+i n^3 H_3+n^4 H_4 .
+\]
+
+Compute the five real bands once per equilibrium. Order zero is also
+assembled independently in the Newton solve. Tests compare the two and
+check a twisting laminate against centered variations integrated over
+real angles. Rotational invariance of the *loaded tangent* is essential
+for separate order checks. Circumferentially varying loads, lands or
+prestress can invalidate that separation.
+
+For each pole the Cartesian transverse components have orders \(n-1\)
+and \(n+1\). Regularity retains a transverse value at order one and
+a transverse first derivative at order two. Higher orders vanish with
+their first derivatives. Remove remaining rigid translations and rotations
+before checking definiteness. The azimuthal sine and cosine pair describes
+one family on an axisymmetric structure. The solver returns one negative
+direction per failing order.
+
+## Numerical checks
+
+For a perfect sphere with radius 165 in, thickness 0.2 in, E of 10.6
+million psi and Poisson ratio 0.33, the thin-shell reference is
+\(2E(t/R)^2/\sqrt{3(1-\nu^2)}=19.0504\) psi. The 64-element external
+pressure test gives about 19.04 psi among orders 45 through 55.
+[Classical sphere formula](https://ntrs.nasa.gov/api/citations/19680014323/downloads/19680014323.pdf#page=113)
+
+For a 1 m long cylinder with radius 0.5 m, thickness 3 mm, E of 70 GPa and
+zero Poisson ratio, restrain radial and circumferential displacement at both
+ends and keep planar ends. The order 12 instability under compression is
+about 98.9% of the classical long-cylinder force
+\(2\pi E t^2/\sqrt{3(1-\nu^2)}\). The finite ends and updated geometry
+make this a limiting comparison. [NASA SP-8007, section 4.1](https://ntrs.nasa.gov/citations/20205011530)
+
+Run `uv run --extra solver python benchmarks/buckling.py` for the joined
+vessel. Add a 140 in barrel between two 82.5 in deep ellipsoidal heads,
+using the sphere's radius, thickness and material. Each trial starts
+from zero and scans orders 0 through 160 on the perfect shell.
+
+| Elements per head | Barrel elements | Internal pressure bracket (psi) | External pressure magnitude bracket (psi) |
+|---:|---:|---:|---:|
+| 48 | 74 | 46.7997–46.8018 | 0.56756–0.56759 |
+| 96 | 148 | 46.7997–46.8018 | 0.56756–0.56759 |
+| 144 | 222 | 46.7997–46.8018 | 0.56756–0.56759 |
+
+The three meshes agree at the resolution of the search. Internal pressure
+selects order 87. External pressure selects order 15. These are numerical
+checks for a homogeneous wall. A grid, a different barrel length or an
+actual end fixture changes the problem.
