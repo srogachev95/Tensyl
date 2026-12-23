@@ -2,14 +2,13 @@
 
 from tensyl.walls.drawing import Orthogrid, Ribs, Skin
 from tensyl.walls.section import PreparedSection, prepare
-from tensyl.walls.state import MemberResponse, PlateStress, SectionState
+from tensyl.walls.state import MemberResponse, SectionState
 
 __all__ = [
     "Skin",
     "Ribs",
     "Orthogrid",
     "MemberResponse",
-    "PlateStress",
     "SectionState",
     "PreparedSection",
     "prepare",

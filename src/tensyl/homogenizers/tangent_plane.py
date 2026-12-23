@@ -570,11 +570,11 @@ class EnergyHomogenizer:
         diagnostics = _diagnostics(
             stiffness.C8, member_count=len(cell.members), cell_area=cell.area
         )
-        diagnostics["neutral_surface_offset"] = _neutral_surface_offset(stiffness.C8)
+        diagnostics["neutral_surface_offset"] = _neutral_surface_offset(stiffness)
         return HomogenizationResult(
             stiffness=stiffness,
             validity=_validity_report(
-                stiffness.C8,
+                stiffness,
                 context=_context_with_cell_pitch(cell, validity_context),
                 thresholds=self.thresholds,
             ),

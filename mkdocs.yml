@@ -54,8 +54,6 @@ nav:
       - Modeling Choices: theory/validity.md
   - Building a Model:
       - Prepare a Wall: user-guide/prepared-wall.md
-      - Periodic Orthogrid: user-guide/periodic.md
-      - Skin and Rib Buckling: user-guide/local-stability.md
       - Search Orthogrids: user-guide/design-sweeps.md
       - Materials and Laminates: user-guide/materials-and-laminates.md
       - Rib Sections: user-guide/beam-sections-and-cells.md

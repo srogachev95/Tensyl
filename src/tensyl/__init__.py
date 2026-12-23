@@ -94,7 +94,6 @@ from tensyl.materials import (
     layup,
 )
 from tensyl.materials.thermal import laminate_thermal_resultants
-from tensyl.periodic.phases import LocalBuckling, LocalMode, phase_grid
 from tensyl.sections import (
     BeamSection,
     SectionProperties,
@@ -121,7 +120,6 @@ from tensyl.shells.loads import (
 from tensyl.walls import (
     MemberResponse,
     Orthogrid,
-    PlateStress,
     PreparedSection,
     Ribs,
     SectionState,
@@ -138,9 +136,6 @@ __all__ = [
     "LateralForce",
     "Torque",
     "RingLoad",
-    "LocalMode",
-    "LocalBuckling",
-    "phase_grid",
     "ConvergenceError",
     "Case",
     "Edge",
@@ -156,7 +151,6 @@ __all__ = [
     "Ribs",
     "Orthogrid",
     "MemberResponse",
-    "PlateStress",
     "SectionState",
     "PreparedSection",
     "prepare",

@@ -159,9 +159,6 @@ class HarmonicSolution:
             strain=eta[..., :3],
             curvature=eta[..., 3:],
             delta_temperature=self.case.delta_temperature,
-            bay_pressure=self.case.pressure
-            if shell.section.pressure_resultants is not None
-            else 0.0,
         )
         return ShellState(
             state.section,
@@ -170,7 +167,6 @@ class HarmonicSolution:
             state.membrane_force,
             state.moment,
             state.delta_temperature,
-            state.bay_pressure,
             part,
             _readonly(coords),
             _readonly(np.asarray(positions.x)),

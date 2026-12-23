@@ -51,8 +51,8 @@ With `steps` and no initial state the loads scale together from zero.
 `result.at("barrel", u=..., theta=...)` broadcasts fractions and angles.
 Use one column of fractions and one row of angles for a rectangular grid.
 The resulting `ShellState` retains both coordinates and supports section
-recovery. For instance, on a periodic orthogrid, `state[20, 36].recover()`
-integrates the web loads at midspan and angle π. Strains and stresses
+recovery. For instance, on an orthogrid, `state[20, 36].recover()`
+returns the rib loads at midspan and angle π. Strains and stresses
 follow the wall frame, whose second axis points against increasing theta.
 Exact poles have no unique meridional basis. Query a nearby station for
 coupled strains.

@@ -92,8 +92,7 @@ def test_many_loads_and_temperatures_share_one_section():
     loads[:] = 0
     assert r.delta_temperature[0, 1] == 45 and r.membrane_force[0, 0, 0] < 0
     assert not r.moment.flags.writeable
-    torque = r.recover().torque
-    assert torque is not None and not torque.flags.writeable
+    assert not r.recover().torque.flags.writeable
 
 
 def test_skin_outer_fiber_bending_and_imposed_thermal_stress():

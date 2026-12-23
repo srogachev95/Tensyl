@@ -2,6 +2,13 @@
 
 23 December 2026 · Starting point `e073c0576e66e27bef3eba23f77e8fbb2628d3dc` (0.4.0)
 
+The product is a Fourier shell solver for preliminary strength and
+buckling of structures of revolution. Both analyses use the same smeared
+section, the same meridian, the same loads and the same equilibrium. Recover
+skin and member stresses from that state. The grid pattern describes
+stiffness and real dimensions for recovery. There is no second periodic
+plate solver or explicitly repeated orthogrid in the design path.
+
 A drawing of a stiffened wall should answer three questions. How much load does
 it carry for a given change in shape? Which skin bays and ribs carry that load?
 How does changing one dimension move a limit elsewhere in the structure?
@@ -29,8 +36,8 @@ in order. The public handbook describes shipped behavior on this branch.
 | C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Sealed pressure, uniform temperature and end actions implemented. Offset pressure surfaces remain open. |
 | D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) implemented. Continuation remains open. |
-| F. Periodic sections, recovery and local modes | A | [Periodic orthogrid and stress recovery](docs/user-guide/periodic.md) implemented. Optional local pressure transfer implemented. [Direct phase searches](docs/user-guide/local-stability.md) implemented. [Reduced case sweeps and direct audits](docs/user-guide/local-stability.md#screen-many-loads-on-the-same-drawing) implemented. Other topologies remain. |
-| G. Coupled harmonics, joints and sectors | D, E, F | [Nonlinear coupled loads and repeating responses](docs/user-guide/coupled.md) implemented. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. Resolved lands, runouts and discrete joints remain. |
+| F. Strength and applicability of smearing | A, D, E | Member loads and skin faces implemented. Feature stress and resolution checks follow. |
+| G. Coupled harmonics and load transfer | D, E | [Nonlinear coupled loads and repeating responses](docs/user-guide/coupled.md) implemented. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. Continue with ring connections and load transfer. |
 | H. Sensitivities and design selection | B, D, E, F | Planned |
 | I. Analyst and automation workflows | Each working slice | Planned |
 | J. Verification and performance | Every change | Baseline passed |
@@ -156,35 +163,37 @@ assumptions explicit. Results that need unsupported physics must say so.
    the distinction between a barrel mode and a dome mode. Then preload
    with pressure and add axial compression.
 
-## F. Local cell and failure modes
+## F. Recover feature stresses from smeared shell fields
 
-1. Retain the inexpensive analytical section. Develop a periodic plate
-   model of the skin and actual web midsurfaces with compatible crossings,
-   eccentric joints, rotation conventions and translation gauges.
-2. Solve for the independent strain bases together. Store localization L
-   and obtain C = Lᵀ K L / area, with curvature and engineering shear
-   included. Integrate feature forces and moments back to the surface.
-   Add a work-consistent particular solution for pressure on skin bays.
-3. Linearize the cell about recovered stress for periodic perturbations.
-   Search complex phases in the reciprocal cell, including interior points.
-   Track skin, rib and interacting modes, reduced-basis error and phase
-   refinement. A restricted basis can miss a lower critical mode.
-4. Extend the geometric construction to skew cells, triangulated and star
-   grids, then sandwich shear and face modes. Require a physical repeat
-   for periodic analysis. Independent family densities alone cannot
-   determine rib intersections. Verify each topology against resolved
-   panels before using its local results for sizing.
+1. Use one recovery law per physical feature across all grid patterns.
+   Resolve strains and curvatures along each member, carry its signed
+   offset, recover axial force, bending moment, torque and the axial
+   stress distribution where the physical section is known.
+2. Expose both skin faces, principal and von Mises plane stress and
+   extrema with case, part, station, angle and component identity.
+   Keep application allowables, local panel and crippling checks separate.
+3. Report directional pitch relative to local curvature, meridional and
+   hoop half waves, strain variation and changes of stiffness. Preserve
+   unknown scales and unresolved cases as explicit findings. Compare
+   placement-sensitive benchmarks as external verification.
+4. The scope decision on 23 December supersedes the periodic plate work
+   in commits 68ac6c3 through e76b1be. Those experiments remain in Git.
+   Do not build a repeated-pattern solver for individual grids. If a
+   controlling wave or stress field resolves individual bays, recommend
+   a separate detailed analysis. Never count a short-wave smearing
+   failure as a passing local strength or stability check.
 
-## G. Coupled response and transitions
+## G. Coupled Fourier response and load transfer
 
 1. Reconstruct angular fields, evaluate nonlinear kinematics at angular
    quadrature points and project work back onto the harmonics. Refine
    quadrature separately from Fourier order. Azimuthal loading and
    nonuniform prestress can couple orders even on a surface of revolution.
-2. Use a resolved repeated sector at ribs, lands and runouts where justified
-   by the physical symmetry. Study when explicitly modeled bays can connect
-   to homogeneous acreage. Check interface work, clocking, cut resultants,
-   one-sided stress and the mode shape, including mode localization.
+2. Model changing reference sections, ring restraints and cut forces
+   within the smeared Fourier formulation. Retain one-sided quantities,
+   physical end work and checks for load transfer, including bending,
+   shear and torsion. Symmetry reduction must retain both phases and
+   admit symmetry-breaking perturbations.
 3. Benchmark against Thornburgh and Hilburger, NASA/TM-2010-216876,
    sections 2, 5 and 6. Vary rib placement and end bands independently on
    Design 1, both rib sides. Keep the separate Hilburger 2018 Table 4
@@ -239,5 +248,4 @@ publish packages, deploy documentation or tag a release during this work.
 - [NASA nonlinear shell formulation](https://ntrs.nasa.gov/citations/19720015267)
 - [Thornburgh and Hilburger, NASA/TM-2010-216876](https://ntrs.nasa.gov/citations/20110004012)
 - [Hilburger, AIAA 2018-1697](https://doi.org/10.2514/6.2018-1697)
-- [Zhang and colleagues, periodic stability](https://doi.org/10.1002/nme.6802)
 - [JAX implicit differentiation](https://docs.jax.dev/en/latest/_autosummary/jax.lax.custom_root.html)

@@ -107,7 +107,7 @@ class PreparedAssembly:
             m.reference,
             m.weights,
             m.abd,
-            m.thermal * (fraction * case.delta_temperature) + m.bay * (fraction * case.pressure),
+            m.thermal * (fraction * case.delta_temperature),
             np.full(len(m.indices), fraction * case.pressure),
         )
 
