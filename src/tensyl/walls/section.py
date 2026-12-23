@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.cells import CanonicalUnitCell
 from tensyl.core.constitutive import ABDStiffness
-from tensyl.core.conventions import DEFAULT_STRAIN_CONVENTION, Frame2D
+from tensyl.core.conventions import DEFAULT_FRAME, DEFAULT_STRAIN_CONVENTION, Frame2D
 from tensyl.core.thermal import ThermalResultants
 from tensyl.core.typing import FloatArray
-from tensyl.core.validity import ValidityContext, ValidityReport
-from tensyl.core.validity_checks import validity_report_for_stiffness
+from tensyl.core.validity import ValidityContext, ValidityReport, ValidityThresholds
+from tensyl.core.validity_checks import _validity_report, validity_report_for_stiffness
 from tensyl.homogenizers import EnergyHomogenizer
 from tensyl.homogenizers.tangent_plane import _beam_stiffness, _member_transform
 from tensyl.materials import isotropic_plate
 from tensyl.walls.drawing import Orthogrid, Skin
 from tensyl.walls.state import MemberResponse, SectionState, _components, _readonly, _real
+
+if TYPE_CHECKING:
+    from tensyl.periodic._orthogrid import OrthogridCell
 
 type Wall = Skin | Orthogrid | CanonicalUnitCell | ABDStiffness
 
@@ -55,6 +58,13 @@ class PreparedSection:
     cell: CanonicalUnitCell | None = None
     _members: FloatArray | None = field(default=None, repr=False)
 
+    _periodic: OrthogridCell | None = field(default=None, repr=False)
+
+    @property
+    def cell_residual(self) -> float | None:
+        """Relative unbalanced free forces in the six periodic cell tests."""
+        return None if self._periodic is None else self._periodic.residual
+
     def __repr__(self) -> str:
         return (
             f"PreparedSection({type(self.wall).__name__}, model={self.model!r}, "
@@ -89,6 +99,8 @@ class PreparedSection:
             names.append("member_loads")
         if isinstance(self.wall, (Skin, Orthogrid)):
             names.append("skin_stress")
+        if self._periodic is not None:
+            names.append("plate_stress")
         return tuple(names)
 
     def _states(
@@ -169,6 +181,12 @@ class PreparedSection:
         )
 
     def _recover(self, state: SectionState) -> MemberResponse:
+        if self._periodic is not None and self._members is not None:
+            loads = state._mechanical() @ self._members.T
+            values = _readonly(loads.reshape(*state.strain.shape[:-1], 2, 3))
+            return MemberResponse(
+                ("stringer", "ring"), values[..., 0], values[..., 1], values[..., 2]
+            )
         if self.cell is None or self._members is None:
             raise ValueError("Member recovery requires a cell with rib sections and offsets.")
         combined = np.concatenate(
@@ -180,8 +198,9 @@ class PreparedSection:
             if isinstance(self.wall, Orthogrid)
             else tuple(m.label for m in self.cell.members)
         )
+        loads = _readonly(values.reshape(*combined.shape[:-1], len(labels), 5))
         return MemberResponse(
-            labels, _readonly(values.reshape(*combined.shape[:-1], len(labels), 5))
+            labels, loads[..., 0], loads[..., 3], loads[..., 2], loads[..., 1], loads[..., 4]
         )
 
 
@@ -197,10 +216,63 @@ def _member_map(cell: CanonicalUnitCell) -> FloatArray:
     return _readonly(np.vstack(rows))
 
 
+def _periodic_section(
+    wall: Orthogrid,
+    context: ValidityContext,
+    spans: tuple[int, int, int] | None,
+    crossing: str | None,
+) -> PreparedSection:
+    if spans is None:
+        spans = (10, 6, 3)
+    if (
+        not isinstance(spans, tuple)
+        or len(spans) != 3
+        or any(type(n) is not int or n < 1 for n in spans)
+    ):
+        raise ValueError("spans must be three positive integer counts along 1, 2 and web depth.")
+    if crossing is None:
+        crossing = "rigid"
+    if crossing not in ("rigid", "released"):
+        raise ValueError("Choose a 'rigid' or 'released' web crossing.")
+    try:
+        from tensyl.periodic._orthogrid import OrthogridCell
+    except ModuleNotFoundError as exc:
+        if exc.name == "scipy":
+            raise ImportError("Periodic sections require SciPy. Install tensyl[solver].") from exc
+        raise
+    cell = OrthogridCell(wall, spans, crossing)
+    if context.pitch is None:
+        context = replace(context, pitch=max(wall.rings.pitch, wall.stringers.pitch))
+    thermal = None
+    alpha = wall.material.alpha
+    if alpha is not None:
+        offset = cell.abd[:, :3] @ np.array([alpha, alpha, 0.0])
+        thermal = ThermalResultants(offset[:3], offset[3:])
+    return PreparedSection(
+        wall=wall,
+        model="periodic",
+        abd=cell.abd,
+        As=None,
+        areal_mass=wall.areal_mass,
+        frame=DEFAULT_FRAME,
+        reference="skin_midplane",
+        validity=_validity_report(cell.abd, context=context, thresholds=ValidityThresholds()),
+        assumptions=(
+            f"Kirchhoff-Love skin and webs on {spans} cubic spans, {crossing} crossing.",
+            "Rigid skin offsets. Plate energies add through the crossing. Mass counts it once.",
+        ),
+        thermal=thermal,
+        _members=_readonly(cell.web_loads()),
+        _periodic=cell,
+    )
+
+
 def prepare(
     wall: Wall,
     *,
-    model: Literal["analytical"] = "analytical",
+    model: Literal["analytical", "periodic"] = "analytical",
+    spans: tuple[int, int, int] | None = None,
+    crossing: Literal["rigid", "released"] | None = None,
     context: ValidityContext | None = None,
     thermal: ThermalResultants | None = None,
 ) -> PreparedSection:
@@ -211,9 +283,17 @@ def prepare(
     supplied stiffness or general cell, thermal must describe the entire
     section in the same frame and at the same datum. Member recovery also
     needs each member's axial expansion coefficient.
+
+    For an Orthogrid, model="periodic" condenses a skin and two webs.
+    spans gives cubic spline intervals along axes 1, 2 and depth, default
+    (10, 6, 3). A released crossing relaxes the rotation tie between webs.
     """
-    if model != "analytical":
-        raise ValueError("Choose model='analytical' for affine section analysis.")
+    if model not in ("analytical", "periodic"):
+        raise ValueError("Choose model='analytical' or model='periodic'.")
+    if model == "periodic" and not isinstance(wall, Orthogrid):
+        raise ValueError("The periodic solver requires an Orthogrid drawing.")
+    if model == "analytical" and (spans is not None or crossing is not None):
+        raise ValueError("spans and crossing require model='periodic'.")
     if not isinstance(wall, (Orthogrid, Skin, CanonicalUnitCell, ABDStiffness)):
         raise TypeError("Expected a Skin, Orthogrid, CanonicalUnitCell or ABDStiffness.")
     if isinstance(wall, (Skin, Orthogrid)):
@@ -224,6 +304,8 @@ def prepare(
         if context.characteristic_height is None:
             height = wall.total_height if isinstance(wall, Orthogrid) else wall.thickness
             context = replace(context, characteristic_height=height)
+        if model == "periodic" and isinstance(wall, Orthogrid):
+            return _periodic_section(wall, context, spans, crossing)
     cell = None
     assumptions = ()
     if isinstance(wall, (Orthogrid, CanonicalUnitCell)):

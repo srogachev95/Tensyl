@@ -112,6 +112,7 @@ from tensyl.shells.loads import Case, ConvergenceError, Edge
 from tensyl.walls import (
     MemberResponse,
     Orthogrid,
+    PlateStress,
     PreparedSection,
     Ribs,
     SectionState,
@@ -139,6 +140,7 @@ __all__ = [
     "Ribs",
     "Orthogrid",
     "MemberResponse",
+    "PlateStress",
     "SectionState",
     "PreparedSection",
     "prepare",

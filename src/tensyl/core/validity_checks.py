@@ -37,10 +37,10 @@ def _normalized_coupling(A: FloatArray, B: FloatArray, D: FloatArray) -> float:
     return float(norm_B / np.sqrt(norm_A) / np.sqrt(norm_D))
 
 
-def _neutral_surface_offset(stiffness: ABDStiffness) -> float:
+def _neutral_surface_offset(matrix: FloatArray) -> float:
     weights = np.array([1.0, 1.0, np.sqrt(2.0)])
-    A = weights[:, None] * stiffness.A * weights[None, :]
-    B = weights[:, None] * stiffness.B * weights[None, :]
+    A = weights[:, None] * matrix[:3, :3] * weights[None, :]
+    B = weights[:, None] * matrix[:3, 3:6] * weights[None, :]
     scale = float(np.max(np.abs(A)))
     if scale == 0.0:
         # No membrane stiffness means there is no preferred neutral surface.
@@ -49,22 +49,22 @@ def _neutral_surface_offset(stiffness: ABDStiffness) -> float:
     return float(np.sum(normalized_A * (B / scale)) / np.sum(normalized_A**2))
 
 
-def _residual_coupling_ratio(stiffness: ABDStiffness) -> float:
-    offset = _neutral_surface_offset(stiffness)
-    residual_B = stiffness.B - offset * stiffness.A
-    neutral_D = stiffness.D - offset * (stiffness.B + residual_B)
+def _residual_coupling_ratio(matrix: FloatArray) -> float:
+    offset = _neutral_surface_offset(matrix)
+    residual_B = matrix[:3, 3:6] - offset * matrix[:3, :3]
+    neutral_D = matrix[3:6, 3:6] - offset * (matrix[3:6, :3] + residual_B)
     weights = np.array([1.0, 1.0, np.sqrt(2.0)])
     # Mandel components use an orthonormal tensor basis. Engineering shear
     # components do not, so their unweighted norm changes with in-plane axes.
     return _normalized_coupling(
-        weights[:, None] * stiffness.A * weights[None, :],
+        weights[:, None] * matrix[:3, :3] * weights[None, :],
         weights[:, None] * residual_B * weights[None, :],
         weights[:, None] * neutral_D * weights[None, :],
     )
 
 
 def _validity_report(
-    stiffness: ABDStiffness,
+    matrix: FloatArray,
     *,
     context: ValidityContext | None,
     thresholds: ValidityThresholds,
@@ -97,10 +97,9 @@ def _validity_report(
         else:
             warnings.append("p_over_L_response_unavailable")
 
-    coupling = _residual_coupling_ratio(stiffness)
+    coupling = _residual_coupling_ratio(matrix)
     if coupling >= thresholds.coupling_ratio:
         warnings.append("membrane_bending_coupling_exceeds_threshold")
-    matrix = stiffness.C8
     eigenvalues, spectral_tolerance, rank = _spectral_properties(matrix)
     if rank < matrix.shape[0]:
         warnings.append("rank_deficient_tangent")
@@ -112,7 +111,7 @@ def _validity_report(
         p_over_L_response=p_over_L_response,
         coupling_ratios=MappingProxyType(
             {
-                "B_fro": _normalized_coupling(stiffness.A, stiffness.B, stiffness.D),
+                "B_fro": _normalized_coupling(matrix[:3, :3], matrix[:3, 3:6], matrix[3:6, 3:6]),
                 "B_residual": coupling,
             }
         ),
@@ -139,7 +138,7 @@ def validity_report_for_stiffness(
     """
 
     return _validity_report(
-        stiffness,
+        stiffness.C8,
         context=context,
         thresholds=ValidityThresholds() if thresholds is None else thresholds,
     )

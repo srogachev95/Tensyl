@@ -29,7 +29,7 @@ in order. The public handbook describes shipped behavior on this branch.
 | C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Sealed pressure, uniform temperature and end actions implemented. Offset pressure surfaces remain open. |
 | D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) implemented. Continuation remains open. |
-| F. Periodic sections, recovery and local modes | A | Planned |
+| F. Periodic sections, recovery and local modes | A | [Periodic orthogrid and stress recovery](docs/user-guide/periodic.md) implemented. Local modes and pressure recovery follow. |
 | G. Coupled harmonics, joints and sectors | D, E, F | Planned |
 | H. Sensitivities and design selection | B, D, E, F | Planned |
 | I. Analyst and automation workflows | Each working slice | Planned |

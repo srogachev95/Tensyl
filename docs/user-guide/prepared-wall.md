@@ -36,6 +36,9 @@ supplies the transverse shear block. For a general beam cell the mass
 also follows its additive member definition. Use the physical orthogrid
 drawing for the mass of an integral crossing. Unknown density gives `None`.
 
+For the stress distribution in a bay or an individual web, use the
+[periodic plate model](periodic.md) with the same drawing.
+
 You can also prepare a `Skin`, any [cell pattern](rib-patterns.md), or an
 `ABDStiffness` in the engineering shear convention. Use `section.capabilities`
 to see which responses the supplied information supports. The drawing or
