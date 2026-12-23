@@ -30,6 +30,14 @@ class ShellState(SectionState):
     radius: FloatArray
     displacement: FloatArray
 
+    def _select(self, index, vector):
+        return {
+            "u": _readonly(np.asarray(self.u[index])),
+            "x": _readonly(np.asarray(self.x[index])),
+            "radius": _readonly(np.asarray(self.radius[index])),
+            "displacement": _readonly(self.displacement[vector]),
+        }
+
     @property
     def axial(self) -> FloatArray:
         """Displacement along the assembly axis."""

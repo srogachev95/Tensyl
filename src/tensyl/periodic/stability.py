@@ -22,6 +22,7 @@ from tensyl.periodic.phases import LocalBuckling, LocalMode, phase_grid
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
+    from tensyl.periodic.reduced import RitzSearch
     from tensyl.walls.section import PreparedSection
 
 
@@ -217,6 +218,17 @@ class LocalStability:
             if len(self._cache) > self.cache_phases:
                 self._cache.popitem(last=False)
         return result
+
+    def reduce(self, training: SectionState | None = None, *, modes: int = 5) -> RitzSearch:
+        """Build a reusable Ritz basis for many states on this same drawing.
+
+        Default training directions are axial, hoop and equibiaxial
+        compression and both signs of shear, all at fixed curvature.
+        Rerun governing rows with the direct solver before accepting them.
+        """
+        from tensyl.periodic.reduced import build
+
+        return build(self, training, modes)
 
     def solve(self, increment: SectionState) -> LocalBuckling:
         """Check preload + factor * increment at the specified phase samples."""

@@ -100,3 +100,61 @@ crippling, manufacturing and empirical checks required by your application.
 a complex phase to a dense generalized eigensolve using a singular value
 decomposition of the constraints, checks displacement continuity through
 a tile boundary and verifies the shift under proportional preload.
+
+## Screen many loads on the same drawing
+
+If hundreds of cases use one wall, build a smaller problem for each phase.
+Keep the same wall, mesh, preload and support throughout. Start with the
+`section` in the example above.
+
+```python
+local = section.prepare_local(support="grid_lines", phases=ts.phase_grid(4))
+reduced = local.reduce(modes=5)
+loads = [[-100_000, -30_000, 25_000], [-60_000, -60_000, 50_000]]
+states = section.solve(membrane_force=loads, curvature=[0, 0, 0])
+screen = reduced.screen(states)
+row = int(np.argmin(screen.factors))
+check = screen.audit(row)
+print(check.estimate, check.direct.factor, check.relative_excess, check.residual)
+```
+
+`states.shape` has the case and station axes. Indexing `states[row]` picks
+one state and retains all components, the wall and, for shell results,
+the coordinates. `screen.factors` and `screen.phase_indices` follow those
+same axes. For a multidimensional result pass an index tuple to `audit`.
+Index −1 and factor infinity mean that the chosen subspace found no
+positive root. Use `chunk_size` to bound the number of simultaneous
+dense matrices.
+
+The default directions are axial, hoop and equal biaxial compression,
+plus each sign of shear at zero curvature. Supply `local.reduce(training,
+modes=5)` with a batch of your own states to include, for example, pressure
+or bending. Tensyl solves each phase for the leading modes of each training
+direction, drops dependent vectors and orthonormalizes the remaining
+columns \(V\) in the preloaded stiffness. If \(\eta\) is the mechanical
+state including optional bay pressure, the projected matrix is
+
+\[
+ H(\eta)=\sum_j \eta_j V^* Z_\phi^* (-G_j) Z_\phi V.
+\]
+
+Its largest positive eigenvalue gives a reciprocal factor. Restricting
+the displacement space can only increase the first positive factor
+for the same stable preload and discrete phases, up to numerical error.
+Even a small residual cannot exclude a missed lower mode. Recheck
+governing rows and a sample away from them, then refine the full model.
+`audit` repeats every phase on the full cell, reports the relative excess
+of the estimate and evaluates the omitted force in the full equations
+at the winning reduced vector. Include the missed directions in training
+if the error matters.
+
+Run `uv run --extra solver python benchmarks/local_loads.py` to reproduce
+the timing study. The 9, 5, 3 span wall with ten phase pairs retained 25
+vectors per phase. On an Apple M5 Pro with Python 3.12.13, NumPy 2.5.1
+and SciPy 1.18.1, building the bases and factors took 516 ms after cell
+preparation. Eight independent load directions took 313 ms directly with
+the factors already built. Warm screening took 1.03 ms for eight cases
+and 115 ms for 1,024 cases, medians of five runs. The largest relative
+excess for the eight checks was 0.0301% or less, with relative omitted
+force 0.0532 at that row. These measurements apply to this drawing and
+load study. A different drawing requires a new basis.

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -88,6 +88,28 @@ class SectionState:
     moment: FloatArray
     delta_temperature: FloatArray = field(repr=False)
     bay_pressure: FloatArray = field(repr=False)
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """Broadcast shape of cases and stations, excluding the three components."""
+        return self.strain.shape[:-1]
+
+    def _select(self, index, vector):
+        return {}
+
+    def __getitem__(self, index) -> Self:
+        """Index case and station axes together, preserving the section and all components."""
+        vector = (index if isinstance(index, tuple) else (index,)) + (slice(None),)
+        return replace(
+            self,
+            strain=_readonly(self.strain[vector]),
+            curvature=_readonly(self.curvature[vector]),
+            membrane_force=_readonly(self.membrane_force[vector]),
+            moment=_readonly(self.moment[vector]),
+            delta_temperature=_readonly(np.asarray(self.delta_temperature[index])),
+            bay_pressure=_readonly(np.asarray(self.bay_pressure[index])),
+            **self._select(index, vector),
+        )
 
     @property
     def bay_deflection(self) -> FloatArray:
