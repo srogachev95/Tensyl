@@ -61,10 +61,19 @@ def eliminate(constraints, rhs=None):
 class OrthogridCell:
     """Three plate midsurfaces with continuous line junctions and periodic traces."""
 
-    def __init__(self, wall: Orthogrid, spans: tuple[int, int, int], crossing: str):
+    def __init__(
+        self,
+        wall: Orthogrid,
+        spans: tuple[int, int, int],
+        crossing: str,
+        stringer_pressure_share: float | None = None,
+    ):
         self.wall = wall
         self.spans = spans
         self.crossing = crossing
+        self.stringer_pressure_share = stringer_pressure_share
+        self.pressure_resultants = None
+        self.compliance = None
         self.scale = max(wall.rings.pitch, wall.stringers.pitch, wall.web_height)
         self.side = -1 if wall.side == "inward" else 1
         self.X = wall.rings.pitch / self.scale
@@ -149,6 +158,26 @@ class OrthogridCell:
             rows.append(self.pins)
         return sp.vstack(rows, format="csr")
 
+    def _bay_force(self, share: float):
+        """Unit normal pressure less its distributed reactions on the grid.
+
+        Integrate each edge with half its tributary fraction. The opposing
+        edges then cancel first moments as well as rigid translations.
+        """
+        p = self.plates[0]
+        x = p.A.w @ p.A.eval[0]
+        y = p.B.w @ p.B.eval[0]
+        x_edge = p.A.edge[:, 0, :].mean(axis=0)
+        y_edge = p.B.edge[:, 0, :].mean(axis=0)
+        w = (
+            np.kron(x, y)
+            - share * self.Y * np.kron(x, y_edge)
+            - (1 - share) * self.X * np.kron(x_edge, y)
+        )
+        force = np.zeros(self.size)
+        force[2 * len(w) : 3 * len(w)] = self.side * w
+        return force
+
     def homogenize(self):
         """Minimize strain energy in all six unit tests with one factorization."""
         trial = np.vstack([p.trial() for p in self.plates])
@@ -156,10 +185,12 @@ class OrthogridCell:
         rhs = np.zeros((constraints.shape[0], 6))
         rhs[: self.eq.shape[0]] = -(self.eq @ trial)
         Z, lift = eliminate(constraints, rhs)
+        macro = trial.copy()
         trial += lift
         K = sym(Z.T @ self.K @ Z)
         try:
-            basis = trial - Z @ splu(K).solve(Z.T @ (self.K @ trial))
+            factor = splu(K)
+            basis = trial - Z @ factor.solve(Z.T @ (self.K @ trial))
         except RuntimeError as exc:
             raise ArithmeticError("Periodic displacement problem is singular.") from exc
         forces = self.K @ basis
@@ -176,6 +207,23 @@ class OrthogridCell:
         abd = (abd + abd.T) * 0.5
         np.linalg.cholesky(abd)
         abd.setflags(write=False)
+        if self.stringer_pressure_share is not None:
+            f = self._bay_force(self.stringer_pressure_share)
+            particular = Z @ factor.solve(Z.T @ f)
+            residual = np.linalg.norm(Z.T @ (self.K @ particular - f)) / np.linalg.norm(f)
+            if not np.isfinite(residual) or residual > 1e-7:
+                raise ArithmeticError(f"Unbalanced bay load, relative residual {residual:.3g}.")
+            macro[:, 3:] *= -self.side * self.scale
+            # Subtract the smooth pressure displacement already represented
+            # by the global volume work. The remaining load is conjugate
+            # to the periodic fluctuation (see handbook).
+            unit = self.scale / self.area
+            coupling = ((basis - macro).T @ f) * unit
+            coupling.setflags(write=False)
+            self.pressure_resultants = coupling
+            self.compliance = float(f @ particular) * unit / self.wall.material.E
+            basis = np.column_stack([basis, particular / self.wall.material.E])
+        basis.setflags(write=False)
         return basis, abd
 
     def web_loads(self):

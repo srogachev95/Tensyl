@@ -87,6 +87,17 @@ class SectionState:
     membrane_force: FloatArray
     moment: FloatArray
     delta_temperature: FloatArray = field(repr=False)
+    bay_pressure: FloatArray = field(repr=False)
+
+    @property
+    def bay_deflection(self) -> FloatArray:
+        """Work-conjugate mean outward displacement of the skin relative
+        to the grid after subtracting the smooth shell deformation."""
+        cell = self.section._periodic
+        if cell is None or cell.pressure_resultants is None or cell.compliance is None:
+            raise ValueError("Prepare the periodic section with stringer_pressure_share.")
+        value = self._mechanical()[..., :6] @ cell.pressure_resultants
+        return _readonly(np.asarray(value + self.bay_pressure * cell.compliance))
 
     def strain_at(self, z: ArrayLike) -> FloatArray:
         """Return total in-plane strain at signed distance z along +n.
@@ -100,8 +111,8 @@ class SectionState:
         """Area-average plane stress at the inward or outward skin face.
 
         The result uses (sigma11, sigma22, tau12). Subtract free expansion
-        before applying the isotropic plane-stress law. Pressure bending
-        within a pocket is outside this section approximation.
+        before applying the isotropic plane-stress law. Use plate_stress to resolve
+        local pressure bending within a pocket.
         """
         wall = self.section.wall
         if not isinstance(wall, (Skin, Orthogrid)):
@@ -119,6 +130,8 @@ class SectionState:
         eta = np.concatenate([self.strain, self.curvature], axis=-1)
         if isinstance(wall, (Skin, Orthogrid)) and wall.material.alpha is not None:
             eta[..., :2] -= (wall.material.alpha * self.delta_temperature)[..., None]
+        if self.section.pressure_resultants is not None:
+            return np.concatenate([eta, self.bay_pressure[..., None]], axis=-1)
         return eta
 
     def plate_stress(self, plate: str, *, offset: float = 0.0) -> PlateStress:
@@ -142,7 +155,7 @@ class SectionState:
             raise ValueError("Use one offset for all requested states.")
         factor = cell.side if i == 0 else 1
         operator = patch.stress(cell.recovery[cell.sl[i]], factor * float(z) / cell.scale)
-        stress = self._mechanical() @ operator.reshape(-1, 6).T
+        stress = self._mechanical() @ operator.reshape(-1, cell.recovery.shape[1]).T
         stress = (
             stress.reshape(*self.strain.shape[:-1], 3, patch.weight.size) * cell.wall.material.E
         )

@@ -73,6 +73,7 @@ class Mesh:
     weights: FloatArray
     abd: FloatArray
     thermal: FloatArray
+    bay: FloatArray
     has_thermal: bool
     indices: np.ndarray
     spans: dict[str, slice]
@@ -94,6 +95,7 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
     nodes = []
     matrices = []
     offsets = []
+    bays = []
     has_thermal = True
     spans = {}
     pos = 0
@@ -116,6 +118,8 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
             np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
         )
         offsets.append(np.broadcast_to(thermal, (n, 6)))
+        bay = section.pressure_resultants
+        bays.append(np.zeros((n, 6)) if bay is None else np.broadcast_to(bay, (n, 6)))
         profile = assembly.at(name, u=np.arange(n + 1) / n)
         points = np.stack(
             (profile.x, profile.radius, *np.moveaxis(profile.tangent, -1, 0)), axis=-1
@@ -131,6 +135,7 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         np.concatenate(weights),
         np.concatenate(matrices),
         np.concatenate(offsets),
+        np.concatenate(bays),
         has_thermal,
         indices,
         spans,

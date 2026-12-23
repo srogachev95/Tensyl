@@ -158,3 +158,78 @@ def test_periodic_wall_under_closed_end_pressure(section):
         10000 * (3 + state.radial) ** 2 / 6,
         rtol=2e-4,
     )
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_bay_force_resultant_work_and_thermal_superposition(side):
+    wall = replace(WALL, side=side)
+    s = ts.prepare(wall, model="periodic", stringer_pressure_share=0.5)
+    pressure = np.array([-1e5, 0.0, 1e5])
+    held = s.evaluate(strain=ZERO, curvature=ZERO, bay_pressure=pressure)
+    np.testing.assert_allclose(held.bay_deflection, pressure * 1.381305816e-9, rtol=1.0e-7)
+    ribs = held.recover()
+    np.testing.assert_allclose(
+        held.membrane_force[:, :2], ribs.axial_force / [0.1, 0.15], atol=1e-7
+    )
+    np.testing.assert_allclose(
+        held.moment[:, :2],
+        (ribs.bending_moment + wall.eccentricity * ribs.axial_force) / [0.1, 0.15],
+        atol=1e-7,
+    )
+    # Maxwell reciprocity between the six boundary actions and normal pressure.
+    eta = np.array([-0.002, 0.003, 0.004, 0.02, -0.03, 0.08])
+    mixed = s.evaluate(strain=eta[:3], curvature=eta[3:])
+    work = np.r_[held.membrane_force[-1], held.moment[-1]] @ eta
+    assert work == pytest.approx(-mixed.bay_deflection * 1e5, rel=1e-10)
+    r = s.solve(
+        membrane_force=held.membrane_force,
+        moment=held.moment,
+        delta_temperature=[[0], [10]],
+        bay_pressure=pressure,
+    )
+    assert r.bay_deflection.shape == (2, 3)
+    for i in (0, 1):
+        np.testing.assert_allclose(
+            r.plate_stress("skin", offset=0.001).stress[i],
+            held.plate_stress("skin", offset=0.001).stress,
+            atol=2e-6,
+        )
+
+
+def test_pressure_reaction_limit_is_the_clamped_strip():
+    # In the zero ring-width limit all load travels between parallel
+    # stringers. By reflection the slope vanishes on either side. Integrate
+    # D w''''=p with w=w'=0 at both ends to find the mean and peak stress.
+    t, b, p = 0.002, 0.1, 1e5
+    D = 70e9 * t**3 / (12 * (1 - 0.33**2))
+    expected = p * b**4 / (720 * D)
+    errors = []
+    for width in (2e-6, 2e-7):
+        wall = replace(WALL, rings=ts.Ribs(width=width, pitch=0.15))
+        s = ts.prepare(wall, model="periodic", stringer_pressure_share=1.0, spans=(10, 16, 4))
+        r = s.evaluate(strain=ZERO, curvature=ZERO, bay_pressure=p)
+        errors.append(abs(r.bay_deflection / expected - 1))
+        surface = r.plate_stress("skin", offset=t / 2)
+        # The nearest Gauss station is just inside the clamped edge.
+        assert np.min(surface.stress[:, 1]) == pytest.approx(-p * b**2 / (2 * t**2), rel=0.03)
+    # Finite ring stiffness accounts for most of the remaining difference.
+    assert errors[1] < 0.003 and errors[1] < errors[0] / 8
+
+
+def test_bay_transfer_is_explicit_and_passes_through_the_shell(section):
+    with pytest.raises(ValueError, match="stringer_pressure_share"):
+        section.evaluate(strain=ZERO, curvature=ZERO, bay_pressure=1)
+    with pytest.raises(ValueError, match="fraction"):
+        ts.prepare(WALL, model="periodic", stringer_pressure_share=1.1)
+    pytest.importorskip("jax")
+    s = ts.prepare(WALL, model="periodic", stringer_pressure_share=0.6)
+    model = ts.Assembly(
+        {"wall": ts.Shell(surface=ts.Cylinder(3.0, 10.0), section=s, elements=48)}
+    ).prepare(start=ts.Edge(), end=ts.Edge())
+    r = model.solve(ts.Case(name="fluid", pressure=1e4, caps=True), geometry="linear").at(
+        "wall", u=0.5
+    )
+    assert r.bay_pressure == 1e4
+    assert r.bay_deflection > 0
+    # The global pressure still contributes exactly one end thrust.
+    np.testing.assert_allclose(r.membrane_force[0], 1.5e4, rtol=1e-9)

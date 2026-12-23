@@ -9,17 +9,17 @@ import numpy as np
 from tensyl.shells.kinematics import measures
 
 
-def _density(field, reference, abd, thermal, pressure):
+def _density(field, reference, abd, offset, pressure):
     strain, dv = measures(field, reference, xp=jnp)
     stress = jnp.einsum("ij,...j->...i", abd, strain)
-    return jnp.sum(strain * (0.5 * stress - thermal), axis=-1) - pressure * dv
+    return jnp.sum(strain * (0.5 * stress - offset), axis=-1) - pressure * dv
 
 
-def _potential(q, shape, reference, weights, abd, thermal, pressure):
+def _potential(q, shape, reference, weights, abd, offset, pressure):
     # The axisymmetric block includes twist when extension couples to shear.
     value = jnp.einsum("qijk,k->qij", shape, q)
     field = jnp.concatenate((value, jnp.zeros_like(value)), axis=1)
-    return jnp.dot(weights, _density(field, reference, abd, thermal, pressure))
+    return jnp.dot(weights, _density(field, reference, abd, offset, pressure))
 
 
 _force = jax.grad(_potential)
@@ -34,17 +34,17 @@ _response = jax.jit(jax.vmap(_element))
 _residual = jax.jit(jax.vmap(_force))
 
 
-def derivatives(q, shape, reference, weights, abd, thermal, pressure):
+def derivatives(q, shape, reference, weights, abd, offset, pressure):
     """Return every 12-vector and consistent tangent in one synchronized call."""
     with jax.enable_x64():
-        forces, matrices = _response(q, shape, reference, weights, abd, thermal, pressure)
+        forces, matrices = _response(q, shape, reference, weights, abd, offset, pressure)
         return np.asarray(forces), np.asarray(matrices)
 
 
-def residual(q, shape, reference, weights, abd, thermal, pressure):
+def residual(q, shape, reference, weights, abd, offset, pressure):
     """Use the same residual without forming tangents for rejected trial steps."""
     with jax.enable_x64():
-        return np.asarray(_residual(q, shape, reference, weights, abd, thermal, pressure))
+        return np.asarray(_residual(q, shape, reference, weights, abd, offset, pressure))
 
 
 # A Fourier displacement has angular derivatives i*n and -n². Form the
@@ -52,10 +52,10 @@ def residual(q, shape, reference, weights, abd, thermal, pressure):
 _density_hessian = jax.vmap(jax.hessian(_density), in_axes=(0, 0, None, None, None))
 
 
-def _coefficients(q, shape, reference, weights, abd, thermal, pressure):
+def _coefficients(q, shape, reference, weights, abd, offset, pressure):
     value = jnp.einsum("qijk,k->qij", shape, q)
     field = jnp.concatenate((value, jnp.zeros_like(value)), axis=1)
-    H = _density_hessian(field, reference, abd, thermal, pressure).reshape((-1, 18, 18))
+    H = _density_hessian(field, reference, abd, offset, pressure).reshape((-1, 18, 18))
     F = shape.reshape((-1, 9, 12))
 
     def block(i, j):
@@ -77,7 +77,7 @@ def _coefficients(q, shape, reference, weights, abd, thermal, pressure):
 _modal = jax.jit(jax.vmap(_coefficients))
 
 
-def modal_coefficients(q, shape, reference, weights, abd, thermal, pressure):
+def modal_coefficients(q, shape, reference, weights, abd, offset, pressure):
     """Return real coefficients H0, H1, ..., H4, with odd powers multiplied by i."""
     with jax.enable_x64():
-        return np.asarray(_modal(q, shape, reference, weights, abd, thermal, pressure))
+        return np.asarray(_modal(q, shape, reference, weights, abd, offset, pressure))

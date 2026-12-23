@@ -102,3 +102,53 @@ needs a separate model of the actual detail. Use a representative flat
 repeat away from changes in layout and check the pitch against curvature
 and load variation. These six unit tests omit local normal pressure,
 plasticity, damage, fillets and imperfections.
+
+## How much does pressure bend the bay?
+
+The global shell applies pressure through the change in enclosed volume.
+You can add a local calculation when you can estimate how the ribs pick
+up that pressure. Set the fraction carried by the stringers explicitly.
+The remainder goes to the rings. Omit `stringer_pressure_share` to leave
+this effect out. Treat the fraction as a modeling assumption and vary it
+if the load transfer is uncertain.
+
+```python
+section = ts.prepare(wall, model="periodic", stringer_pressure_share=0.5)
+held = section.evaluate(strain=[0, 0, 0], curvature=[0, 0, 0], bay_pressure=100_000)
+print(held.bay_deflection)  # about 0.000138 m
+print(held.plate_stress("skin", offset=0.001).stress[:, 1].min())
+```
+
+Positive pressure acts outward. The assembled solver uses the case pressure
+automatically where this option is active. The cell treats it as a dead
+load on the flat skin at small local deflection. `bay_deflection` is the
+area mean relative to the weighted grid lines after removing the smooth
+shell displacement. A center deflection will generally differ.
+
+For unit pressure let \(f\) integrate outward skin displacement less the
+weighted line means times the bay area. Split each family's reaction equally
+between its two edges so the load has zero net force and first moment.
+If \(T\eta\) is the imposed smooth polynomial and \(Z\) spans the free
+periodic fluctuations, the additional work is \(p f^T (q-T\eta)\).
+The same elastic factorization gives a seventh field
+
+\[
+ P=Z(Z^T K Z)^{-1}Z^T f,\qquad
+ q=L\eta+Pp,\qquad h=(L-T)^T f/S .
+\]
+
+The work-conjugate section loads become \(C\eta-hp\) for mechanical
+strain \(\eta\). The small extra displacement is
+\(h^T\eta+p f^T P/S\). Tensyl includes this load in the equilibrium
+and stability calculations. The tests check reciprocity, physical
+force and moment cuts, and the single thrust on closed cylinder ends.
+
+A useful limiting case directs all the pressure to the stringers while
+the ring width approaches zero. Symmetry gives zero slope at each
+stringer. Integrating \(D w''''=p\) for a strip of span \(b\) with zero
+end displacement and slope gives \(w=p y^2(b-y)^2/(24D)\). Its mean
+\(pb^4/(720D)\) is 0.26521 mm for the example skin and 100 kPa. A
+16-span calculation across the strip at a ring width of 0.2 μm gives
+0.26454 mm. This artificial thin-ring limit checks the pressure work.
+Use a resolved panel if the load path, curvature or large local
+deflection matters to the decision.

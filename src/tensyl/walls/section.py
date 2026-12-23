@@ -65,6 +65,11 @@ class PreparedSection:
         """Relative unbalanced free forces in the six periodic cell tests."""
         return None if self._periodic is None else self._periodic.residual
 
+    @property
+    def pressure_resultants(self) -> FloatArray | None:
+        """Six equivalent section loads per unit outward bay pressure."""
+        return None if self._periodic is None else self._periodic.pressure_resultants
+
     def __repr__(self) -> str:
         return (
             f"PreparedSection({type(self.wall).__name__}, model={self.model!r}, "
@@ -101,41 +106,65 @@ class PreparedSection:
             names.append("skin_stress")
         if self._periodic is not None:
             names.append("plate_stress")
+        if self.pressure_resultants is not None:
+            names.append("bay_pressure")
         return tuple(names)
 
     def _states(
-        self, first: FloatArray, second: FloatArray, delta_temperature: ArrayLike
-    ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
+        self,
+        first: FloatArray,
+        second: FloatArray,
+        delta_temperature: ArrayLike,
+        bay_pressure: ArrayLike,
+    ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray]:
         delta = _real(delta_temperature, "delta_temperature")
+        pressure = _real(bay_pressure, "bay_pressure")
+        if self.pressure_resultants is None and np.any(pressure != 0):
+            raise ValueError("Set stringer_pressure_share on a periodic section for bay_pressure.")
         if self.thermal is None and np.any(delta != 0):
             raise ValueError("Temperature changes require known thermal expansion for this wall.")
         try:
-            shape = np.broadcast_shapes(first.shape[:-1], second.shape[:-1], delta.shape)
+            shape = np.broadcast_shapes(
+                first.shape[:-1], second.shape[:-1], delta.shape, pressure.shape
+            )
         except ValueError as exc:
             raise ValueError(
                 f"State axes {first.shape[:-1]}, {second.shape[:-1]} and temperature "
-                f"{delta.shape} cannot broadcast."
+                f"{delta.shape} and bay pressure {pressure.shape} cannot broadcast."
             ) from exc
         thermal = np.zeros(6) if self.thermal is None else self.thermal.equivalent_load(1.0)[:6]
+        offset = delta[..., None] * thermal
+        if self.pressure_resultants is not None:
+            offset = offset + pressure[..., None] * self.pressure_resultants
         return (
             np.broadcast_to(first, shape + (3,)),
             np.broadcast_to(second, shape + (3,)),
             np.broadcast_to(delta, shape),
-            delta[..., None] * thermal,
+            np.broadcast_to(pressure, shape),
+            offset,
         )
 
     def evaluate(
-        self, *, strain: ArrayLike, curvature: ArrayLike, delta_temperature: ArrayLike = 0.0
+        self,
+        *,
+        strain: ArrayLike,
+        curvature: ArrayLike,
+        delta_temperature: ArrayLike = 0.0,
+        bay_pressure: ArrayLike = 0.0,
     ) -> SectionState:
         """Apply total midplane strain and curvature to get mechanical resultants.
 
         Each component array has shape (..., 3) in 11, 22, engineering 12
-        order. Leading axes broadcast with the uniform temperature increment.
+        order. Leading axes broadcast with temperature change and outward
+        bay pressure. Pressure requires the periodic transfer model.
         """
-        eps, k, dt, offset = self._states(
-            _components(strain, "strain"), _components(curvature, "curvature"), delta_temperature
+        eps, k, dt, pressure, offset = self._states(
+            _components(strain, "strain"),
+            _components(curvature, "curvature"),
+            delta_temperature,
+            bay_pressure,
         )
-        return self._response(np.concatenate((eps, k), axis=-1), dt, offset)
+        return self._response(np.concatenate((eps, k), axis=-1), dt, pressure, offset)
 
     def solve(
         self,
@@ -144,13 +173,14 @@ class PreparedSection:
         moment: ArrayLike | None = None,
         curvature: ArrayLike | None = None,
         delta_temperature: ArrayLike = 0.0,
+        bay_pressure: ArrayLike = 0.0,
     ) -> SectionState:
         """Solve for strain given line forces and either moment or curvature.
 
         Set moment to three zeros for free bending. Set curvature to three
         zeros to hold the wall flat and obtain the reaction moment. Each
         triple ends in (11, 22, 12), with tension positive. Leading axes
-        broadcast with one another and with delta_temperature.
+        broadcast with one another, delta_temperature and bay_pressure.
         """
         if moment is not None and curvature is None:
             constraint = _components(moment, "moment")
@@ -158,17 +188,22 @@ class PreparedSection:
             constraint = _components(curvature, "curvature")
         else:
             raise ValueError("Supply exactly one of moment (free to bend) or curvature (held).")
-        force, other, dt, offset = self._states(
-            _components(membrane_force, "membrane_force"), constraint, delta_temperature
+        force, other, dt, pressure, offset = self._states(
+            _components(membrane_force, "membrane_force"),
+            constraint,
+            delta_temperature,
+            bay_pressure,
         )
         if moment is not None:
             eta = _solve(self.abd, np.concatenate((force, other), axis=-1) + offset)
         else:
             eps = _solve(self.A, force + offset[..., :3] - other @ self.B.T)
             eta = np.concatenate((eps, other), axis=-1)
-        return self._response(eta, dt, offset)
+        return self._response(eta, dt, pressure, offset)
 
-    def _response(self, eta: FloatArray, dt: FloatArray, offset: FloatArray) -> SectionState:
+    def _response(
+        self, eta: FloatArray, dt: FloatArray, pressure: FloatArray, offset: FloatArray
+    ) -> SectionState:
         eta = _readonly(eta)
         resultant = _readonly(eta @ self.abd.T - offset)
         return SectionState(
@@ -178,6 +213,7 @@ class PreparedSection:
             resultant[..., :3],
             resultant[..., 3:],
             _readonly(dt.copy()),
+            _readonly(pressure.copy()),
         )
 
     def _recover(self, state: SectionState) -> MemberResponse:
@@ -221,6 +257,7 @@ def _periodic_section(
     context: ValidityContext,
     spans: tuple[int, int, int] | None,
     crossing: str | None,
+    stringer_pressure_share: float | None,
 ) -> PreparedSection:
     if spans is None:
         spans = (10, 6, 3)
@@ -240,7 +277,12 @@ def _periodic_section(
         if exc.name == "scipy":
             raise ImportError("Periodic sections require SciPy. Install tensyl[solver].") from exc
         raise
-    cell = OrthogridCell(wall, spans, crossing)
+    if stringer_pressure_share is not None:
+        share = _real(stringer_pressure_share, "stringer_pressure_share")
+        if share.ndim or not 0.0 <= share <= 1.0:
+            raise ValueError("stringer_pressure_share must be a fraction in [0, 1].")
+        stringer_pressure_share = float(share)
+    cell = OrthogridCell(wall, spans, crossing, stringer_pressure_share)
     if context.pitch is None:
         context = replace(context, pitch=max(wall.rings.pitch, wall.stringers.pitch))
     thermal = None
@@ -260,6 +302,13 @@ def _periodic_section(
         assumptions=(
             f"Kirchhoff-Love skin and webs on {spans} cubic spans, {crossing} crossing.",
             "Rigid skin offsets. Plate energies add through the crossing. Mass counts it once.",
+        )
+        + (
+            ()
+            if stringer_pressure_share is None
+            else (
+                f"Bay pressure reacts on grid lines, stringer fraction {stringer_pressure_share}.",
+            )
         ),
         thermal=thermal,
         _members=_readonly(cell.web_loads()),
@@ -273,6 +322,7 @@ def prepare(
     model: Literal["analytical", "periodic"] = "analytical",
     spans: tuple[int, int, int] | None = None,
     crossing: Literal["rigid", "released"] | None = None,
+    stringer_pressure_share: float | None = None,
     context: ValidityContext | None = None,
     thermal: ThermalResultants | None = None,
 ) -> PreparedSection:
@@ -287,13 +337,17 @@ def prepare(
     For an Orthogrid, model="periodic" condenses a skin and two webs.
     spans gives cubic spline intervals along axes 1, 2 and depth, default
     (10, 6, 3). A released crossing relaxes the rotation tie between webs.
+    Set stringer_pressure_share in [0, 1] for local pressure work, with
+    the remaining fraction transferred to the rings. Omit for global only.
     """
     if model not in ("analytical", "periodic"):
         raise ValueError("Choose model='analytical' or model='periodic'.")
     if model == "periodic" and not isinstance(wall, Orthogrid):
         raise ValueError("The periodic solver requires an Orthogrid drawing.")
-    if model == "analytical" and (spans is not None or crossing is not None):
-        raise ValueError("spans and crossing require model='periodic'.")
+    if model == "analytical" and (
+        spans is not None or crossing is not None or stringer_pressure_share is not None
+    ):
+        raise ValueError("spans, crossing and pressure transfer require model='periodic'.")
     if not isinstance(wall, (Orthogrid, Skin, CanonicalUnitCell, ABDStiffness)):
         raise TypeError("Expected a Skin, Orthogrid, CanonicalUnitCell or ABDStiffness.")
     if isinstance(wall, (Skin, Orthogrid)):
@@ -305,7 +359,7 @@ def prepare(
             height = wall.total_height if isinstance(wall, Orthogrid) else wall.thickness
             context = replace(context, characteristic_height=height)
         if model == "periodic" and isinstance(wall, Orthogrid):
-            return _periodic_section(wall, context, spans, crossing)
+            return _periodic_section(wall, context, spans, crossing, stringer_pressure_share)
     cell = None
     assumptions = ()
     if isinstance(wall, (Orthogrid, CanonicalUnitCell)):
