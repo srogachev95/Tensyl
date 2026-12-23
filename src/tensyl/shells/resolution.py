@@ -41,6 +41,7 @@ class Resolution:
     p_over_response: tuple[float, float] | None
     elements_per_half_wave: float | None
     findings: tuple[str, ...]
+    strain_jump: float | None = None
 
     @property
     def half_wave(self) -> tuple[float, float] | None:
@@ -121,7 +122,7 @@ def _report(
     variation,
     thresholds,
     elements=None,
-    extra: tuple[str, ...] = (),
+    strain_jump: float | None = None,
 ):
     section = mesh.assembly.parts[part].section
     pitch, source, height = _geometry(section)
@@ -130,7 +131,7 @@ def _report(
     h_ratio = None if height is None else float(max(ks, kh) * height)
     p_ratio = None if pitch is None else (float(ks * pitch[0]), float(kh * pitch[1]))
     response_ratio = None
-    findings = list(extra)
+    findings: list[str] = []
     if height is None:
         findings.append("height_unknown")
     elif h_ratio is not None and h_ratio >= thresholds.h_over_R:
@@ -165,6 +166,7 @@ def _report(
         response_ratio,
         elements,
         tuple(dict.fromkeys(findings)),
+        strain_jump,
     )
 
 
@@ -210,3 +212,67 @@ def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThreshold
             _report(mesh, part, "mode", norm / total, peak, variation, thresholds, elements)
         )
     return tuple(reports)
+
+
+def _strain_rates(mesh, state, period):
+    """Peak one-sided rates in the section's elastic energy norm.
+
+    Whiten mechanical resultants with ABD = L L.T, so ||L^-1 r||²
+    equals twice the strain energy of the effective elastic section.
+    No ratio of a force to a moment is needed.
+    """
+    sec = state.section
+    forces = np.concatenate((state.membrane_force, state.moment), axis=-1)
+    factor = np.linalg.cholesky(sec.abd)
+    elastic = np.linalg.solve(factor, forces.reshape(-1, 6).T).T.reshape(forces.shape)
+    magnitude = np.linalg.norm(elastic, axis=-1)
+    peak = float(np.max(magnitude))
+    u = state.u[:, :, 0]
+    profile = mesh.assembly.at(state.part, u=u)
+    s_step = np.diff(u, axis=1) * mesh.assembly.at(state.part, u=0.5 * (u[:, :-1] + u[:, 1:])).speed
+    linear_density = profile.radius * np.mean(magnitude**2, axis=2)
+    work = 0.5 * float(np.sum(s_step * (linear_density[:, :-1] + linear_density[:, 1:])))
+    if peak == 0:
+        return work, None, None, None
+    i, j, _ = np.unravel_index(np.argmax(magnitude), magnitude.shape)
+    peak_u = float(u[i, j]) if np.ptp(magnitude) > 1e-10 * peak else None
+    ds = np.linalg.norm(np.diff(elastic, axis=1), axis=-1) / s_step[:, :, None]
+    meridian = float(np.max(ds) / peak)
+    hoop = 0.0
+    if elastic.shape[2] > 1:
+        delta = np.roll(elastic, -1, axis=2) - elastic
+        step = profile.radius[:, :, None] * (period / elastic.shape[2])
+        rate = np.divide(
+            np.linalg.norm(delta, axis=-1), step, out=np.zeros_like(magnitude), where=step > 0
+        )
+        hoop = float(np.max(rate) / peak)
+    jump = np.linalg.norm(elastic[:-1, -1] - elastic[1:, 0], axis=-1)
+    return work, peak_u, (meridian, hoop), float(np.max(jump, initial=0.0) / peak)
+
+
+def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
+    """Consume one part at a time, optionally sharing samples with strength reporting."""
+    from tensyl.shells.sampling import base_model
+
+    mesh = base_model(solution)._mesh
+    rates = {}
+    period = 2 * np.pi / getattr(solution.model, "repeats", 1)
+    for name in mesh.assembly.parts:
+        state = solution.sample(name, samples_per_element=samples, angles=angles)
+        rates[name] = _strain_rates(mesh, state, period)
+        if on_sample is not None:
+            on_sample(state)
+    total = sum(row[0] for row in rates.values())
+    return tuple(
+        _report(
+            mesh,
+            name,
+            "strain",
+            work / total if total else 0.0,
+            peak,
+            rate,
+            thresholds,
+            strain_jump=jump,
+        )
+        for name, (work, peak, rate, jump) in rates.items()
+    )

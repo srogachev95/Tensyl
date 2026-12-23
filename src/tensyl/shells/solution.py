@@ -13,6 +13,7 @@ from tensyl.core.typing import FloatArray
 from tensyl.shells._mesh import interpolate
 from tensyl.shells.kinematics import measures
 from tensyl.shells.loads import Case
+from tensyl.shells.sampling import FieldQueries
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
@@ -99,7 +100,7 @@ def station(model, part, *, u, side):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class Solution:
+class Solution(FieldQueries):
     """One equilibrated case. The reported tangent check covers order zero only."""
 
     model: PreparedAssembly = field(repr=False)
@@ -119,15 +120,25 @@ class Solution:
         return self._q.reshape(-1, 6)[:, ::2]
 
     def at(
-        self, part: str, *, u: ArrayLike, side: Literal["left", "right"] = "right"
+        self,
+        part: str,
+        *,
+        u: ArrayLike,
+        theta: ArrayLike = 0.0,
+        side: Literal["left", "right"] = "right",
     ) -> ShellState:
         """Evaluate the solution at part fractions u, retaining the supplied shape.
 
-        Choose a part to select the side of a joint. Within a part, curvature
+        The response is independent of theta in radians. Supply angles
+        for replay with the same query as a harmonic solution. Their shape
+        broadcasts with u. Choose a part to select the side of a joint. Within a part, curvature
         can have two values at an element boundary. Pick the left or right
         element. At the two ends only the incident element is used.
         """
-        coords, positions, shell, ref, shape, elements = station(self.model, part, u=u, side=side)
+        coordinates, angles = np.broadcast_arrays(_real(u, "u"), _real(theta, "theta"))
+        coords, positions, shell, ref, shape, elements = station(
+            self.model, part, u=coordinates, side=side
+        )
         q = self._q[self.model._mesh.indices[elements]]
         value = np.einsum("aijk,ak->aij", shape[:, 0], q)
         eta = _strain(value, ref[:, 0], self.geometry == "linear").reshape(coords.shape + (6,))
@@ -148,7 +159,7 @@ class Solution:
             _readonly(np.asarray(positions.x)),
             _readonly(np.asarray(positions.radius)),
             _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
-            _readonly(np.zeros_like(coords)),
+            _readonly(angles.copy()),
         )
 
     def stability(self, *, orders: Iterable[int]) -> StabilityCheck:

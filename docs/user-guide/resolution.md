@@ -80,3 +80,33 @@ a closer look at load introduction. The one-pitch distance is a screening
 choice. The actual influence of a boundary can extend farther. Use
 `thresholds=ts.ValidityThresholds(...)` to change the ratio warnings.
 An empty finding list does not establish local strength or stability.
+
+## How fast does the strain change under load?
+
+Call `solution.resolution()` at equilibrium. Use the same
+`samples_per_element` and `angles` as in the
+[strength envelope](strength.md) for a direct comparison. For the
+mechanical resultant vector \(r=(N,M)\) and the positive definite
+section tangent \(C=LL^\mathsf T\), Tensyl uses
+
+\[
+ a=L^{-1}r,\qquad
+ g_s=\frac{\max\|\Delta_s a\|/\Delta s}{\max\|a\|},\qquad
+ g_\theta=\frac{\max\|\Delta_\theta a\|/(R\Delta\theta)}{\max\|a\|}.
+\]
+
+Each maximum of a rate uses the local interval length, with \(R\) the
+local distance to the axis. The norm squared is twice the recoverable
+energy density measured from the effective stress-free section state.
+This weights extension, bending and twist without comparing unlike
+units. It excludes self-equilibrating thermal stresses within the section.
+Review the actual ply and member stresses as well.
+
+`variation` returns the two rates. `p_over_response` multiplies each by
+its directional pitch. `participation` uses an approximate surface
+integral of this squared norm. A zero field has no identified response
+length. `strain_jump` compares both values at an element interface in
+the same part using the same norm and peak. A large jump calls for
+mesh refinement. Changes across a part boundary are kept separate.
+This finite sampling can underresolve a sharp gradient. Check
+convergence before relying on a small ratio.

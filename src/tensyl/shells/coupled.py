@@ -17,6 +17,7 @@ from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
 from tensyl.shells.kinematics import measures
 from tensyl.shells.loads import Case, EndLoad
+from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
 
@@ -80,7 +81,7 @@ class _Layout:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class HarmonicSolution:
+class HarmonicSolution(FieldQueries):
     """One finite Fourier equilibrium, with both phases at every nonzero order.
 
     positive_definite refers to the retained coupled subspace. Higher
