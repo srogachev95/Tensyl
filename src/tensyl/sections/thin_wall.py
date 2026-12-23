@@ -15,7 +15,7 @@ from tensyl.core._validation import (
     readonly_mapping,
 )
 from tensyl.materials import IsotropicMaterial
-from tensyl.sections.beam import BeamSection
+from tensyl.sections.beam import BeamProfile, BeamSection
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,7 +234,22 @@ class ThinWallSection:
         # Optional shear corrections are deliberately opt-in. Missing
         # corrections become None and later appear as homogenizer assumptions
         # instead of guessed stiffness.
+        # Project the thickness of each rectangular strip onto the wall
+        # normal. Midline endpoints alone miss the flange outer fibers.
+        bounds = []
+        for segment in segments:
+            dz = 0.5 * segment.thickness * abs(segment.end_y - segment.start_y) / segment.length
+            bounds.extend(
+                (min(segment.start_z, segment.end_z) - dz, max(segment.start_z, segment.end_z) + dz)
+            )
+        profile = BeamProfile(
+            area=properties.area,
+            Iy=properties.Iy,
+            z_min=min(bounds) - properties.centroid_z,
+            z_max=max(bounds) - properties.centroid_z,
+        )
         section = BeamSection(
+            profile=profile,
             thermal_expansion=self.material.alpha,
             EA=self.material.E * properties.area,
             EIy=self.material.E * properties.Iy,

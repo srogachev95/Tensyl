@@ -186,3 +186,102 @@ def test_ambiguous_or_nonphysical_input_fails_early():
         s.evaluate(strain=[1.0, 2.0], curvature=ZERO)
     with pytest.raises(ValueError, match="broadcast"):
         s.evaluate(strain=np.zeros((2, 3)), curvature=np.zeros((4, 3)))
+
+
+def test_axial_stress_at_member_faces_and_thermal_offset():
+    wall = ts.prepare(GRID)
+    assert "member_stress" in wall.capabilities
+    state = wall.evaluate(
+        strain=[[0, 0, 0], [0.00015, 0.0001, -0.001]],
+        curvature=[0.003, -0.01, 0.002],
+        delta_temperature=[0.0, 50.0],
+    )
+    r = state.recover()
+    for fiber, z in [("inward", -0.026), ("centroid", -0.0135), ("outward", -0.001)]:
+        # With inward blades the inward fiber is the tip and the
+        # outward fiber is the root at the negative skin face.
+        expected = AL.E * (
+            state.strain[:, :2]
+            + z * state.curvature[:, :2]
+            - state.delta_temperature[:, None] * 23.0e-6
+        )
+        np.testing.assert_allclose(r.axial_stress(fiber=fiber), expected, rtol=1.0e-12)
+        np.testing.assert_allclose(r.axial_stress(fiber=fiber, member="stringer"), expected[:, 0])
+        np.testing.assert_allclose(r.axial_stress(fiber=fiber, member=1), expected[:, 1])
+        assert not r.axial_stress(fiber=fiber).flags.writeable
+    split = state.load_split()
+    n = (
+        (state.strain - state.delta_temperature[:, None] * 23.0e-6 * [1, 1, 0])
+        @ AL.plane_stress_stiffness()
+        * 0.002
+    )
+    np.testing.assert_allclose(split.skin[:, :3], n, atol=1.0e-8)
+    np.testing.assert_allclose(split.members[:, 0, 0], r.axial_force[:, 0] / 0.1)
+    np.testing.assert_allclose(
+        split.members[:, 1, 4], (r.bending_moment[:, 1] - 0.0135 * r.axial_force[:, 1]) / 0.15
+    )
+
+
+def test_oblique_strain_and_load_split_for_every_named_pattern():
+    gallery = runpy.run_path(str(ROOT / "docs/examples/scripts/pattern_gallery.py"))
+    # Include engineering in-plane shear and twist. Independently project
+    # the tensor onto the member axis and integrate the original skin.
+    for pattern in gallery["build_patterns"]():
+        cell = pattern.cell
+        s = ts.prepare(cell)
+        eta = np.array(
+            [[0.002, 0.01, 0.01, 0.1, -0.1, 0.03], [0.0002, 0.0001, -0.0007, -0.01, 0.005, -0.01]]
+        )
+        state = s.evaluate(strain=eta[:, :3], curvature=eta[:, 3:])
+        split = state.load_split()
+        stress = state.recover().axial_stress()
+        for i, m in enumerate(cell.members):
+            angle = m.angle_rad
+            c = np.cos(angle)
+            d = np.sin(angle)
+            extension = state.strain_at(m.axial_eccentricity) @ np.array([c * c, d * d, c * d])
+            profile = m.section.profile
+            assert profile is not None
+            np.testing.assert_allclose(
+                stress[..., i], extension * m.section.EA / profile.area, rtol=2.0e-12, atol=1.0e-6
+            )
+        np.testing.assert_allclose(
+            split.skin, eta @ cell.skin.C8[:6, :6], rtol=1.0e-11, atol=3.0e-9
+        )
+        np.testing.assert_allclose(
+            split.total, np.c_[state.membrane_force, state.moment], atol=3.0e-9
+        )
+
+
+def test_flange_thickness_and_incomplete_members():
+    tee = ts.tee_section(
+        material=AL,
+        web_height=0.025,
+        web_thickness=0.002,
+        flange_width=0.012,
+        flange_thickness=0.003,
+    )
+    p = tee.section.profile
+    assert p is not None
+    assert p.z_min == -tee.centroid_z
+    assert p.z_max == pytest.approx(0.028 - tee.centroid_z)
+    with pytest.raises(ValueError, match="moduli"):
+        replace(tee.section, profile=replace(p, Iy=p.Iy * 0.5))
+    with pytest.raises(ValueError, match="straddle"):
+        replace(p, z_min=0.01)
+    only_stiffness = replace(tee.section, profile=None)
+    cell = ts.stiffener_family_cell(
+        skin=ts.isotropic_plate(AL, 0.002),
+        families=(
+            ts.StiffenerFamily(only_stiffness, 0.1, 0.0, 0.02, label="rib"),
+            ts.StiffenerFamily(tee.section, 0.1, 1.0, 0.02, label="rib"),
+        ),
+    )
+    section = ts.prepare(cell)
+    assert "member_stress" not in section.capabilities
+    r = section.evaluate(strain=[0.001, 0.001, 0.0], curvature=ZERO).recover()
+    with pytest.raises(ValueError, match="BeamProfile"):
+        r.axial_stress()
+    with pytest.raises(ValueError, match="index"):
+        r.axial_stress(member="rib")
+    assert r.axial_stress(member=1) == pytest.approx(0.001 * AL.E)

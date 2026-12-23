@@ -79,3 +79,59 @@ the affine strain, with zero transverse shear strain. A recovered skin
 stress is the in-plane plane-stress response at the indicated face.
 Pressure bending within a bay, joint stresses and local instability
 require additional analysis.
+
+## Follow the load from the shell into each rib
+
+Use the original drawing from the example above. Both the isolated
+section and `solution.at(...)` from a [Fourier shell](coupled.md) expose
+the same recovery.
+
+```python
+members = free.recover()
+print(members.labels)
+print(members.axial_stress(member="stringer", fiber="outward"))  # root
+print(members.axial_stress(member="stringer", fiber="inward"))   # tip
+print(members.axial_stress())  # centroid stress in every member
+split = free.load_split()
+print(split.skin, split.members, split.total)
+```
+
+The fibers are ordered along the wall normal, so the inward fiber is
+the tip on this inward grid. On an outward grid the tip is the outward
+fiber. With no `member` selection the final axis is the original
+member index. An integer index works even when labels are repeated.
+
+For a member with angle \(\theta\), project the wall strain along
+\((c,s)=(\cos\theta,\sin\theta)\). The axial strain at any occupied
+height is \(c^2\epsilon_{11}(z)+s^2\epsilon_{22}(z)+cs\gamma_{12}(z)\).
+The factor on engineering shear is \(cs\). Subtract the member's free
+thermal strain. For a homogeneous member this gives the same axial stress
+as the centroidal force and moment formula
+
+\[
+ \sigma_x(z)= F/A + M_y(z-z_c)/I_y.
+\]
+
+The [affine member law](../theory/tangent-plane-homogenization.md)
+sets in-plane bending curvature to zero. The reported axial stress
+excludes any contribution from local distortion, torsional warping,
+rib intersections or fillets. Check torque separately. A physical
+`BeamProfile` holds area, centroidal inertia and both signed extents
+from the centroid. All isotropic thin-wall builders preserve those
+data, including the actual outer edges of flanges. Orient the section
+drawing's positive z along the wall normal when using an asymmetric
+profile. A change in centroid offset alone translates a profile.
+
+`load_split()` transforms each rib's five work-conjugate actions back
+to the six shell resultants, multiplying by its total represented length
+per cell area. This includes the eccentric axial moment, member torsion
+and both shear and orientation transformations. The remaining load belongs
+to the baseline plate, which may itself be a sandwich. Each row ends in
+\(N_{11},N_{22},N_{12},M_{11},M_{22},M_{12}\) per unit width. The tests
+check that remainder against a direct calculation on the unstiffened
+plate for every named pattern.
+
+A raw `BeamSection` supplies actions. To obtain axial stress too, retain
+the geometry or attach a compatible homogeneous `BeamProfile`. The
+coefficient-only interchange format carries no physical profiles. Keep
+the drawing for strength recovery.

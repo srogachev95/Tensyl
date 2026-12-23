@@ -36,7 +36,7 @@ in order. The public handbook describes shipped behavior on this branch.
 | C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Sealed pressure, uniform temperature and end actions implemented. Offset pressure surfaces remain open. |
 | D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) implemented. Continuation remains open. |
-| F. Strength and applicability of smearing | A, D, E | Member loads and skin faces implemented. Feature stress and resolution checks follow. |
+| F. Strength and applicability of smearing | A, D, E | [Member stress, load split and skin faces](docs/user-guide/prepared-wall.md) implemented. Resolution checks follow. |
 | G. Coupled harmonics and load transfer | D, E | [Nonlinear coupled loads and repeating responses](docs/user-guide/coupled.md) implemented. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. Continue with ring connections and load transfer. |
 | H. Sensitivities and design selection | B, D, E, F | Planned |
 | I. Analyst and automation workflows | Each working slice | Planned |

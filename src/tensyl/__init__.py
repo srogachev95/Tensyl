@@ -95,6 +95,7 @@ from tensyl.materials import (
 )
 from tensyl.materials.thermal import laminate_thermal_resultants
 from tensyl.sections import (
+    BeamProfile,
     BeamSection,
     SectionProperties,
     ThinWallSection,
@@ -118,6 +119,7 @@ from tensyl.shells.loads import (
     Torque,
 )
 from tensyl.walls import (
+    LoadSplit,
     MemberResponse,
     Orthogrid,
     PreparedSection,
@@ -150,6 +152,7 @@ __all__ = [
     "Skin",
     "Ribs",
     "Orthogrid",
+    "LoadSplit",
     "MemberResponse",
     "SectionState",
     "PreparedSection",
@@ -166,6 +169,7 @@ __all__ = [
     "DEFAULT_FRAME",
     "DEFAULT_STRAIN_CONVENTION",
     "BeamMember",
+    "BeamProfile",
     "BeamSection",
     "CanonicalUnitCell",
     "CellEdge",

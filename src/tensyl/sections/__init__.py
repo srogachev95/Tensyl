@@ -1,6 +1,6 @@
 """Section stiffness value objects."""
 
-from tensyl.sections.beam import BeamSection
+from tensyl.sections.beam import BeamProfile, BeamSection
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.sections.thin_wall import (
     SectionProperties,
@@ -17,6 +17,7 @@ from tensyl.sections.thin_wall import (
 __all__ = [
     "LaminatedThinWallSection",
     "LaminatedWallSegment",
+    "BeamProfile",
     "BeamSection",
     "SectionProperties",
     "ThinWallSection",

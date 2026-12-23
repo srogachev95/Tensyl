@@ -54,6 +54,8 @@ class PreparedSection:
     cell: CanonicalUnitCell | None = None
     _members: FloatArray | None = field(default=None, repr=False)
 
+    _projection: FloatArray | None = field(default=None, repr=False)
+
     def __repr__(self) -> str:
         return (
             f"PreparedSection({type(self.wall).__name__}, model={self.model!r}, "
@@ -85,7 +87,11 @@ class PreparedSection:
         if self.thermal is not None:
             names.append("uniform_temperature")
         if self._members is not None:
-            names.append("member_loads")
+            names.extend(("member_loads", "load_split"))
+            if self.cell is not None and all(
+                m.section.profile is not None for m in self.cell.members
+            ):
+                names.append("member_stress")
         if isinstance(self.wall, (Skin, Orthogrid)):
             names.append("skin_stress")
         return tuple(names)
@@ -180,20 +186,25 @@ class PreparedSection:
             else tuple(m.label for m in self.cell.members)
         )
         return MemberResponse(
-            labels, _readonly(values.reshape(*combined.shape[:-1], len(labels), 5))
+            labels,
+            _readonly(values.reshape(*combined.shape[:-1], len(labels), 5)),
+            tuple(m.section.profile for m in self.cell.members),
         )
 
 
-def _member_map(cell: CanonicalUnitCell) -> FloatArray:
+def _member_map(cell: CanonicalUnitCell) -> tuple[FloatArray, FloatArray]:
     rows = []
+    projection = []
     for m in cell.members:
         matrix = np.empty((5, 7))
-        matrix[:, :6] = _beam_stiffness(m.section) @ _member_transform(m)[:, :6]
+        T = _member_transform(m)[:, :6]
+        matrix[:, :6] = _beam_stiffness(m.section) @ T
+        projection.append(T * (m.multiplicity * m.length / cell.area))
         matrix[:, 6] = 0.0
         if m.section.thermal_expansion is not None:
             matrix[0, 6] = -m.section.EA * m.section.thermal_expansion
         rows.append(matrix)
-    return _readonly(np.vstack(rows))
+    return _readonly(np.vstack(rows)), _readonly(np.stack(projection))
 
 
 def prepare(
@@ -257,6 +268,7 @@ def prepare(
             raise ValueError("Thermal frame and convention must match the wall.")
         if cell and any(m.section.thermal_expansion is None for m in cell.members):
             raise ValueError("Thermal recovery requires thermal_expansion for each member.")
+    members, projection = (None, None) if cell is None else _member_map(cell)
     return PreparedSection(
         wall=wall,
         model="supplied" if isinstance(wall, ABDStiffness) else "analytical",
@@ -269,5 +281,6 @@ def prepare(
         assumptions=assumptions,
         thermal=thermal,
         cell=cell,
-        _members=None if cell is None else _member_map(cell),
+        _members=members,
+        _projection=projection,
     )

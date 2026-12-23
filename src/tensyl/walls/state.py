@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
+from tensyl.sections import BeamProfile
 from tensyl.walls.drawing import Orthogrid, Skin
 
 if TYPE_CHECKING:
@@ -50,6 +51,50 @@ class MemberResponse:
 
     labels: tuple[str, ...]
     _values: FloatArray = field(repr=False)
+    profiles: tuple[BeamProfile | None, ...] = field(repr=False)
+
+    def axial_stress(
+        self, *, fiber: str = "centroid", member: int | str | None = None
+    ) -> FloatArray:
+        """Axial stress F/A + M z/Iy. Tension and z toward the outward normal are positive.
+
+        Keep the member axis by omitting member. Use an index or unique
+        label for a single member. The inward and outward fibers are the
+        physical section limits, independent of the sign of eccentricity.
+        """
+        if fiber not in ("inward", "centroid", "outward"):
+            raise ValueError("Choose fiber='inward', 'centroid' or 'outward'.")
+        if member is None:
+            indices = range(len(self.labels))
+        elif isinstance(member, str):
+            if self.labels.count(member) != 1:
+                raise ValueError(f"Expected one member named {member!r}. Use a member index.")
+            indices = [self.labels.index(member)]
+        elif (
+            isinstance(member, (int, np.integer))
+            and not isinstance(member, (bool, np.bool_))
+            and (0 <= member < len(self.labels))
+        ):
+            indices = [int(member)]
+        else:
+            raise IndexError("Member index outside the prepared section.")
+        axial = []
+        moment = []
+        for i in indices:
+            profile = self.profiles[i]
+            if profile is None:
+                raise ValueError(f"Member {i} ({self.labels[i]!r}) needs a physical BeamProfile.")
+            z = {"inward": profile.z_min, "centroid": 0.0, "outward": profile.z_max}[fiber]
+            axial.append(1.0 / profile.area)
+            moment.append(z / profile.Iy)
+        if member is not None:
+            i = indices[0]
+            return _readonly(
+                np.asarray(
+                    self.axial_force[..., i] * axial[0] + self.bending_moment[..., i] * moment[0]
+                )
+            )
+        return _readonly(self.axial_force * axial + self.bending_moment * moment)
 
     @property
     def axial_force(self) -> FloatArray:
@@ -70,6 +115,23 @@ class MemberResponse:
     @property
     def torque(self) -> FloatArray:
         return self._values[..., 4]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class LoadSplit:
+    """Section forces and moments carried by skin and individual member families.
+
+    The final axis is N11, N22, N12, M11, M22, M12 per unit width.
+    The penultimate axis of members is the original member index.
+    """
+
+    labels: tuple[str, ...]
+    skin: FloatArray
+    members: FloatArray
+
+    @property
+    def total(self) -> FloatArray:
+        return _readonly(self.skin + self.members.sum(axis=-2))
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -134,6 +196,21 @@ class SectionState:
         if wall.material.alpha is not None:
             strain[..., :2] -= (wall.material.alpha * self.delta_temperature)[..., None]
         return _readonly(strain @ wall.material.plane_stress_stiffness().T)
+
+    def load_split(self) -> LoadSplit:
+        """Resolve the skin and rib content of all six section resultants.
+
+        Member forces, centroid moments and torques are returned to the
+        wall basis by virtual work, accounting for offsets, orientations,
+        length density and multiplicity. The skin is the remaining load.
+        """
+        ribs = self.recover()
+        transform = self.section._projection
+        if transform is None:
+            raise ValueError("A member load split requires a stiffened section.")
+        members = _readonly(np.einsum("...ij,ijk->...ik", ribs._values, transform))
+        total = np.concatenate((self.membrane_force, self.moment), axis=-1)
+        return LoadSplit(ribs.labels, _readonly(total - members.sum(axis=-2)), members)
 
     def recover(self) -> MemberResponse:
         """Recover the affine beam loads for each member of the original cell.
