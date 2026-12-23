@@ -14,9 +14,11 @@ from tensyl.core.thermal import ThermalResultants
 from tensyl.core.typing import FloatArray
 from tensyl.core.validity import ValidityContext, ValidityReport
 from tensyl.core.validity_checks import validity_report_for_stiffness
-from tensyl.homogenizers import EnergyHomogenizer
+from tensyl.homogenizers import EnergyHomogenizer, cell_thermal_resultants
 from tensyl.homogenizers.tangent_plane import _beam_stiffness, _member_transform
 from tensyl.materials import isotropic_plate
+from tensyl.materials.laminates import PlateLayer
+from tensyl.walls._layers import LayerMap, layer_map
 from tensyl.walls.drawing import Orthogrid, Skin
 from tensyl.walls.state import MemberResponse, SectionState, _components, _readonly, _real
 
@@ -51,6 +53,8 @@ class PreparedSection:
     validity: ValidityReport
     assumptions: tuple[str, ...]
     thermal: ThermalResultants | None
+    layers: tuple[PlateLayer, ...] = ()
+    _stress: LayerMap | None = field(default=None, repr=False)
     cell: CanonicalUnitCell | None = None
     _members: FloatArray | None = field(default=None, repr=False)
 
@@ -92,8 +96,8 @@ class PreparedSection:
                 m.section.profile is not None for m in self.cell.members
             ):
                 names.append("member_stress")
-        if isinstance(self.wall, (Skin, Orthogrid)):
-            names.append("skin_stress")
+        if self._stress is not None:
+            names.extend(("skin_stress", "ply_stress"))
         return tuple(names)
 
     def _states(
@@ -216,10 +220,9 @@ def prepare(
     """Prepare a physical wall, a general cell or a supplied plate stiffness.
 
     The analytical cell uses Nemeth's tangent-plane energy model. A uniform
-    Skin or Orthogrid derives thermal resultants from material.alpha. For a
-    supplied stiffness or general cell, thermal must describe the entire
-    section in the same frame and at the same datum. Member recovery also
-    needs each member's axial expansion coefficient.
+    change in temperature uses the expansion of every layer and member.
+    For an imported matrix, supply thermal resultants for the entire
+    section in the same frame and at the same datum.
     """
     if not isinstance(wall, (Orthogrid, Skin, CanonicalUnitCell, ABDStiffness)):
         raise TypeError("Expected a Skin, Orthogrid, CanonicalUnitCell or ABDStiffness.")
@@ -254,21 +257,34 @@ def prepare(
         )
     if stiffness.convention != DEFAULT_STRAIN_CONVENTION:
         raise ValueError("Use Tensyl's default engineering shear convention.")
-    if isinstance(wall, (Skin, Orthogrid)) and wall.material.alpha is not None:
-        # A uniform free temperature increment causes no force in any constituent.
-        expansion = np.array([wall.material.alpha, wall.material.alpha, 0.0])
-        thermal = ThermalResultants(
-            stiffness.A @ expansion, stiffness.B.T @ expansion, frame=stiffness.frame
-        )
+    members, projection = (None, None) if cell is None else _member_map(cell)
+    skin = cell.skin if cell is not None else stiffness
+    recovery = layer_map(skin)
+    member_expansion = cell is None or all(
+        m.section.thermal_expansion is not None for m in cell.members
+    )
     if thermal is not None:
         if (
             not thermal.frame.is_close(stiffness.frame)
             or thermal.convention != stiffness.convention
         ):
             raise ValueError("Thermal frame and convention must match the wall.")
-        if cell and any(m.section.thermal_expansion is None for m in cell.members):
+        if not member_expansion:
             raise ValueError("Thermal recovery requires thermal_expansion for each member.")
-    members, projection = (None, None) if cell is None else _member_map(cell)
+    if recovery is not None and recovery.thermal is not None and member_expansion:
+        load = recovery.thermal
+        derived = ThermalResultants(load[:3], load[3:], frame=stiffness.frame)
+        if cell is not None:
+            derived = cell_thermal_resultants(cell, skin=derived)
+        if thermal is not None:
+            for supplied, expected in ((thermal.N_T, derived.N_T), (thermal.M_T, derived.M_T)):
+                if not np.allclose(
+                    supplied, expected, rtol=1e-10, atol=1e-12 * np.max(abs(expected))
+                ):
+                    raise ValueError(
+                        "Supplied thermal resultants disagree with the physical section."
+                    )
+        thermal = derived
     return PreparedSection(
         wall=wall,
         model="supplied" if isinstance(wall, ABDStiffness) else "analytical",
@@ -281,6 +297,8 @@ def prepare(
         assumptions=assumptions,
         thermal=thermal,
         cell=cell,
+        layers=() if recovery is None else recovery.layers,
+        _stress=recovery,
         _members=members,
         _projection=projection,
     )

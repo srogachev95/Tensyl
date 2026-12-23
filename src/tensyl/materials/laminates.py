@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -87,6 +87,24 @@ class Ply:
         object.__setattr__(self, "angle_rad", angle)
 
 
+@dataclass(frozen=True, slots=True)
+class PlateLayer:
+    """One physical ply and the signed position of its inward face in the wall frame."""
+
+    ply: Ply
+    inward: float
+
+    @property
+    def outward(self) -> float:
+        return self.inward + self.ply.thickness
+
+    def shifted(self, offset: float) -> PlateLayer:
+        return PlateLayer(self.ply, self.inward - offset)
+
+    def rotated(self, angle_rad: float) -> PlateLayer:
+        return PlateLayer(replace(self.ply, angle_rad=self.ply.angle_rad - angle_rad), self.inward)
+
+
 def isotropic_plate(
     material: IsotropicMaterial,
     thickness: float,
@@ -133,6 +151,7 @@ def isotropic_plate(
         convention=convention,
         areal_mass=areal_mass,
         metadata=_metadata(metadata, source="isotropic_plate"),
+        layers=(PlateLayer(Ply(material, h), -0.5 * h),),
     )
 
 
@@ -182,8 +201,10 @@ def laminate_plate(
     mass = 0.0
     has_complete_density = True
 
+    layers = []
     z0 = z_bottom
     for ply in ply_tuple:
+        layers.append(PlateLayer(ply, z0))
         z1 = z0 + ply.thickness
         Qbar = _transformed_q(ply.material, ply.angle_rad)
         shear = _transformed_shear(ply.material, ply.angle_rad)
@@ -213,7 +234,8 @@ def laminate_plate(
         convention=convention,
         areal_mass=areal_mass,
         metadata=MappingProxyType(data),
+        layers=tuple(layers),
     )
 
 
-__all__ = ["Ply", "PlyMaterial", "isotropic_plate", "laminate_plate"]
+__all__ = ["PlateLayer", "Ply", "PlyMaterial", "isotropic_plate", "laminate_plate"]

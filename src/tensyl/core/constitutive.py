@@ -32,6 +32,18 @@ from tensyl.core.typing import (
 )
 from tensyl.core.validity import ValidityReport
 
+
+class _LayerGeometry(Protocol):
+    """Only datum and orientation operations are needed by the constitutive core."""
+
+    @property
+    def inward(self) -> float: ...
+    @property
+    def outward(self) -> float: ...
+    def shifted(self, offset: float) -> _LayerGeometry: ...
+    def rotated(self, angle_rad: float) -> _LayerGeometry: ...
+
+
 _ROUNDOFF_RELATIVE_TOLERANCE = float(64.0 * np.finfo(np.float64).eps)
 GeneralizedStrainInput = GeneralizedStrain | FloatArray
 _REDUCTION_WARNING_B = "membrane_bending_coupling_discarded"
@@ -407,6 +419,7 @@ class ABDStiffness:
     areal_mass: float | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
     validity: ValidityReport | None = None
+    layers: tuple[_LayerGeometry, ...] = field(default=(), kw_only=True, repr=False, compare=False)
     _c8: FloatArray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -441,6 +454,7 @@ class ABDStiffness:
                 nonnegative_number(self.areal_mass, name="areal_mass"),
             )
 
+        object.__setattr__(self, "layers", tuple(self.layers))
         object.__setattr__(self, "_c8", c8)
         object.__setattr__(self, "A", c8[0:3, 0:3])
         object.__setattr__(self, "B", c8[0:3, 3:6])
@@ -458,6 +472,7 @@ class ABDStiffness:
         areal_mass: float | None = None,
         metadata: Mapping[str, Any] | None = None,
         validity: ValidityReport | None = None,
+        layers: tuple[_LayerGeometry, ...] = (),
     ) -> ABDStiffness:
         """Build a linear ABD stiffness from the canonical ``8x8`` tangent.
 
@@ -472,6 +487,7 @@ class ABDStiffness:
             areal_mass: Optional nonnegative mass per unit area.
             metadata: Optional provenance metadata.
             validity: Optional validity report to attach.
+            layers: Inward-to-outward plies retained by a physical plate transformation.
 
         Returns:
             ``ABDStiffness`` with readonly block views of the supplied tangent.
@@ -496,6 +512,7 @@ class ABDStiffness:
             areal_mass=areal_mass,
             metadata={} if metadata is None else metadata,
             validity=validity,
+            layers=layers,
         )
 
     @classmethod
@@ -571,7 +588,10 @@ class ABDStiffness:
             "absolute_corrections": corrections,
         }
         return cls(
-            **blocks,
+            A=blocks["A"],
+            B=blocks["B"],
+            D=blocks["D"],
+            As=blocks["As"],
             frame=frame,
             convention=convention,
             areal_mass=areal_mass,
@@ -596,6 +616,7 @@ class ABDStiffness:
             areal_mass=self.areal_mass,
             metadata=self.metadata,
             validity=validity,
+            layers=self.layers,
         )
 
     def __repr__(self) -> str:
@@ -1109,6 +1130,7 @@ def shift_reference_surface(stiffness: ABDStiffness, offset: float) -> ABDStiffn
         areal_mass=stiffness.areal_mass,
         metadata=metadata,
         validity=stiffness.validity,
+        layers=tuple(p.shifted(checked_offset) for p in stiffness.layers),
     )
 
 
@@ -1158,12 +1180,26 @@ def superpose_abd_stiffnesses(
     }
     if metadata is not None:
         combined_metadata.update(metadata)
+    # Preserve distinct sheets including gaps. An algebraic superposition
+    # of coincident skins has no unambiguous physical through-thickness stack.
+    layers = ()
+    if all(s.layers for s in stiffnesses):
+        ordered = sorted((p for s in stiffnesses for p in s.layers), key=lambda p: p.inward)
+        if all(
+            a.outward
+            <= b.inward
+            + _ROUNDOFF_RELATIVE_TOLERANCE
+            * max(abs(a.outward), abs(b.inward), a.outward - a.inward, b.outward - b.inward)
+            for a, b in zip(ordered, ordered[1:], strict=False)
+        ):
+            layers = tuple(ordered)
     return ABDStiffness.from_tangent(
         sum((stiffness.C8 for stiffness in stiffnesses), start=np.zeros((8, 8))),
         frame=first.frame,
         convention=first.convention,
         areal_mass=areal_mass,
         metadata=combined_metadata,
+        layers=layers,
         validity=(
             first.validity
             if all(stiffness.validity == first.validity for stiffness in stiffnesses)

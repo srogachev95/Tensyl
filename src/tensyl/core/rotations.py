@@ -187,6 +187,7 @@ def rotate_abd_stiffness(stiffness: ABDStiffness, angle_rad: float) -> ABDStiffn
         areal_mass=stiffness.areal_mass,
         metadata=dict(stiffness.metadata),
         validity=stiffness.validity,
+        layers=tuple(p.rotated(angle_rad) for p in stiffness.layers),
     )
 
 

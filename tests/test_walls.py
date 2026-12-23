@@ -159,7 +159,7 @@ def test_prepare_every_constructor_preserves_member_information():
 
 def test_shifted_import_and_missing_information():
     skin = ts.isotropic_plate(AL, 0.002)
-    moved = ts.prepare(ts.shift_reference_surface(skin, 0.01))
+    moved = ts.prepare(ts.ABDStiffness.from_tangent(ts.shift_reference_surface(skin, 0.01).C8))
     assert moved.capabilities == ("membrane", "bending", "shear_stiffness")
     r = moved.evaluate(strain=[0.01, 0, 0], curvature=[1, 0, 0])
     np.testing.assert_allclose(r.membrane_force, ZERO, atol=1.0e-9)
@@ -234,6 +234,8 @@ def test_oblique_strain_and_load_split_for_every_named_pattern():
         )
         state = s.evaluate(strain=eta[:, :3], curvature=eta[:, 3:])
         split = state.load_split()
+        assert s.layers
+        np.testing.assert_allclose(integrated_faces(state), split.skin, rtol=1e-11, atol=3e-9)
         stress = state.recover().axial_stress()
         for i, m in enumerate(cell.members):
             angle = m.angle_rad
@@ -285,3 +287,84 @@ def test_flange_thickness_and_incomplete_members():
     with pytest.raises(ValueError, match="index"):
         r.axial_stress(member="rib")
     assert r.axial_stress(member=1) == pytest.approx(0.001 * AL.E)
+
+
+def integrated_faces(state):
+    """Simpson integration through the actual layers, retaining gaps."""
+    result = np.zeros((*state.shape, 6))
+    faces = state.ply_stress()
+    for i, layer in enumerate(state.section.layers):
+        a, b = layer.inward, layer.outward
+        left, right = faces[..., i, 0, :], faces[..., i, 1, :]
+        mid = (left + right) / 2
+        result[..., :3] += (b - a) / 6 * (left + 4 * mid + right)
+        result[..., 3:] += (b - a) / 6 * (a * left + 2 * (a + b) * mid + b * right)
+    return result
+
+
+def test_material_axes_thermal_and_unequal_layers_at_an_offset():
+    from tensyl.core.rotations import engineering_strain_transform, rotate_abd_stiffness
+
+    ply = ts.OrthotropicPlyMaterial(130e9, 9e9, 4e9, 0.25, 5e9, 4e9, alpha1=1e-6, alpha2=22e-6)
+    plies = [ts.Ply.from_degrees(ply, 0.002, 45, "bias"), ts.Ply(AL, 0.003)]
+    skin = ts.laminate_plate(plies)
+    wall = ts.prepare(skin)
+    assert wall.thermal is not None
+    np.testing.assert_allclose(
+        wall.thermal.equivalent_load(1),
+        ts.laminate_thermal_resultants(plies).equivalent_load(1),
+        atol=2e-14,
+    )
+    strain = np.array([[0.001, 0, 0.0003], [-0.002, 0.001, 0.0008]])
+    curvature = np.array([0.03, -0.05, 0.02])
+    temp = [0, -20]
+    state = wall.evaluate(strain=strain, curvature=curvature, delta_temperature=temp)
+    assert state.ply_stress().shape == (2, 2, 2, 3)
+    assert wall.layers[0].ply.label == "bias"
+    # Independent 45 degree change of basis with the traction tensor.
+    x, y, xy = state.ply_stress()[:, 0].T
+    expected = np.stack(((x + y) / 2 + xy, (x + y) / 2 - xy, (y - x) / 2)).T
+    np.testing.assert_allclose(state.ply_stress(axes="material")[:, 0], expected, rtol=5e-14)
+    for j, face in ((0, "inward"), (-1, "outward")):
+        np.testing.assert_allclose(state.skin_stress(face=face), state.ply_stress()[:, j, j, :])
+    angle = 0.32
+    shift = -0.02
+    moved = ts.prepare(rotate_abd_stiffness(ts.shift_reference_surface(skin, shift), angle))
+    T = engineering_strain_transform(angle)
+    result = moved.evaluate(
+        strain=(strain + shift * curvature) @ T.T, curvature=T @ curvature, delta_temperature=temp
+    )
+    np.testing.assert_allclose(
+        result.ply_stress(axes="material"), state.ply_stress(axes="material"), rtol=5e-13
+    )
+    np.testing.assert_allclose(
+        integrated_faces(result), np.c_[result.membrane_force, result.moment], rtol=1e-12
+    )
+
+
+def test_unknown_layups_and_thermal_coefficients_do_not_produce_false_face_stress():
+    known = ts.isotropic_plate(AL, 0.005)
+    stacked = ts.superpose_abd_stiffnesses(known, known)
+    assert not ts.prepare(stacked).layers
+    with pytest.raises(ValueError, match="do not reproduce"):
+        ts.prepare(replace(known, A=known.A * 1.1))
+    with pytest.raises(ValueError, match="disagree"):
+        ts.prepare(known, thermal=ts.ThermalResultants(np.zeros(3), np.zeros(3)))
+    unknown = ts.isotropic_plate(replace(AL, alpha=None), 0.005)
+    state = ts.prepare(unknown, thermal=ts.ThermalResultants(np.ones(3), np.zeros(3))).evaluate(
+        strain=ZERO, curvature=ZERO, delta_temperature=1.0
+    )
+    with pytest.raises(ValueError, match="every ply"):
+        state.ply_stress()
+    with pytest.raises(ValueError, match="axes"):
+        state.ply_stress(axes="xyz")
+
+
+def test_plane_stress_invariants_and_in_plane_ordering():
+    stress = np.array([[10.0, 0.0, 0.0], [-4.0, -4.0, 0.0], [0.0, 0.0, -3.0], [2.0, -3.0, 4.0]])
+    np.testing.assert_allclose(ts.von_mises(stress), [10.0, 4.0, 3 * np.sqrt(3), np.sqrt(67)])
+    for sample, pair in zip(stress, ts.principal_stresses(stress), strict=True):
+        a, b, t = sample
+        eigen = np.linalg.eigvalsh([[a, t], [t, b]])
+        np.testing.assert_allclose(pair, eigen[::-1], atol=1e-14)
+    assert ts.von_mises(stress[0]).shape == ()

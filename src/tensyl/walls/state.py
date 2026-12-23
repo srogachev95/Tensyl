@@ -10,7 +10,6 @@ from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
 from tensyl.sections import BeamProfile
-from tensyl.walls.drawing import Orthogrid, Skin
 
 if TYPE_CHECKING:
     from tensyl.walls.section import PreparedSection
@@ -179,23 +178,42 @@ class SectionState:
         """
         return _readonly(self.strain + _real(z, "z")[..., None] * self.curvature)
 
-    def skin_stress(self, *, face: str) -> FloatArray:
-        """Affine plane stress at the inward or outward skin face.
+    def _stress_map(self, axes: str) -> FloatArray:
+        mapping = self.section._stress
+        if mapping is None:
+            raise ValueError("Skin stress requires a physical plate or laminate drawing.")
+        if axes not in ("wall", "material"):
+            raise ValueError("Use axes='wall' or 'material'.")
+        if mapping.thermal is None and np.any(self.delta_temperature != 0):
+            raise ValueError("Thermal stress requires known expansion in every ply.")
+        return mapping.wall if axes == "wall" else mapping.material
 
-        The result uses (sigma11, sigma22, tau12). Subtract free expansion
-        before applying the isotropic plane-stress law. Pressure bending
-        within a pocket is outside this section approximation.
+    def _stress_at(self, matrix: FloatArray) -> FloatArray:
+        eta = np.concatenate(
+            (self.strain, self.curvature, self.delta_temperature[..., None]), axis=-1
+        )
+        return _readonly((eta @ matrix.reshape(-1, 7).T).reshape(*self.shape, *matrix.shape[:-1]))
+
+    def skin_stress(self, *, face: str, axes: str = "wall") -> FloatArray:
+        """Plane stress at the innermost or outermost physical skin face.
+
+        Return (..., 3) in (sigma11, sigma22, tau12) order. For separated
+        face sheets these are the two *external* faces of the sandwich.
+        Use ply_stress to see both stresses at each interface.
         """
-        wall = self.section.wall
-        if not isinstance(wall, (Skin, Orthogrid)):
-            raise ValueError("Skin stress requires a physical Skin or Orthogrid drawing.")
         if face not in ("inward", "outward"):
             raise ValueError("Specify the skin face as 'inward' or 'outward'.")
-        t = wall.thickness if isinstance(wall, Skin) else wall.skin_thickness
-        strain = self.strain_at((0.5 if face == "outward" else -0.5) * t).copy()
-        if wall.material.alpha is not None:
-            strain[..., :2] -= (wall.material.alpha * self.delta_temperature)[..., None]
-        return _readonly(strain @ wall.material.plane_stress_stiffness().T)
+        index = 0 if face == "inward" else -1
+        return self._stress_at(self._stress_map(axes)[index, index])
+
+    def ply_stress(self, *, axes: str = "wall") -> FloatArray:
+        """Classical laminate stress at every ply face, in wall or material axes.
+
+        The result has shape (..., layer, 2, 3) ordered inward to outward,
+        then inward and outward limits of each layer, then 11, 22, 12.
+        It excludes local pressure bending and interlaminar stresses.
+        """
+        return self._stress_at(self._stress_map(axes))
 
     def load_split(self) -> LoadSplit:
         """Resolve the skin and rib content of all six section resultants.
@@ -220,3 +238,27 @@ class SectionState:
         are the same ones used to form the section.
         """
         return self.section._recover(self)
+
+
+def principal_stresses(stress: ArrayLike) -> FloatArray:
+    """In-plane principal stresses, largest first, from (..., 3) in 11, 22, 12 order.
+
+    Eigenvalues of the symmetric plane stress tensor. Tension is positive.
+    The out-of-plane zero is excluded. The result ends in a pair.
+    """
+    x, y, xy = np.moveaxis(_components(stress, "stress"), -1, 0)
+    center = 0.5 * x + 0.5 * y
+    radius = np.hypot(0.5 * x - 0.5 * y, xy)
+    return _readonly(np.stack((center + radius, center - radius), axis=-1))
+
+
+def von_mises(stress: ArrayLike) -> FloatArray:
+    """Plane stress von Mises equivalent stress from (..., 3) in 11, 22, 12 order.
+
+    Square root of three times the second deviatoric invariant with zero
+    through-thickness stress and shear. Use for isotropic material screening.
+    """
+    x, y, xy = np.moveaxis(_components(stress, "stress"), -1, 0)
+    return _readonly(
+        np.asarray(np.hypot(0.5 * x + 0.5 * y, np.sqrt(3.0) * np.hypot(0.5 * x - 0.5 * y, xy)))
+    )

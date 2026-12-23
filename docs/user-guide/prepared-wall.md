@@ -56,11 +56,11 @@ The freely bending panel takes a curvature of −0.03858 per meter in
 direction 1. Use `section.evaluate(strain=..., curvature=...)` when both
 kinematic quantities are already known.
 
-A temperature increment uses the material's `alpha`. For a supplied
-stiffness or generic cell provide the entire section's `thermal` resultants
-per unit change, about the same datum. Every member also needs its own
-thermal expansion for recovery. Unknown expansion cannot stand in for
-zero.
+A uniform temperature increment uses the expansion of each layer and
+member. Given an imported matrix, supply `thermal` resultants for the
+entire section per unit change about the same datum. To recover thermal
+stress every layer and member also needs its own expansion. Set a known
+zero explicitly.
 
 ## Evaluate multiple cases together
 
@@ -135,3 +135,44 @@ A raw `BeamSection` supplies actions. To obtain axial stress too, retain
 the geometry or attach a compatible homogeneous `BeamProfile`. The
 coefficient-only interchange format carries no physical profiles. Keep
 the drawing for strength recovery.
+
+## What happens at a ply interface?
+
+The two plies have the same total strain at the interface. They can have
+different stresses there. Inspect both limits before choosing a governing
+face. The same call works for a state returned by `solution.at(...)`.
+
+```python
+stress = states.ply_stress(axes="material")
+for i, layer in enumerate(section.layers):
+    print(layer.ply.label, layer.inward, layer.outward)
+    print(stress[..., i, 0, :])  # inward limit of this layer
+    print(stress[..., i, 1, :])  # outward limit of this layer
+outer = states.skin_stress(face="outward")
+print(ts.principal_stresses(outer))
+print(ts.von_mises(outer))
+```
+
+The final three axes of `ply_stress()` are layer, face and component.
+Layers run from inward to outward, including separated sandwich skins.
+The components are \((\sigma_{11},\sigma_{22},\tau_{12})\) in the wall
+frame by default. Use `axes="material"` for the fiber and transverse
+directions in each ply. For a sandwich, `skin_stress` picks the exposed
+face of the innermost or outermost sheet.
+
+Classical laminate theory gives the stress in the wall axes as
+\(\bar Q(\epsilon+z\kappa-\bar\alpha\Delta T)\). See
+[NASA RP-1351](../references.md#plates-shells-and-laminates).
+The plate builders keep the signed position and orientation of each
+ply through changes of frame and datum. A stack can contain gaps.
+A bare matrix, including a coefficient-only interchange record, cannot
+identify physical faces. Superposing overlapping sheets also discards
+their through-thickness interpretation. Preparation checks that the
+retained stack integrates to the supplied plate stiffness.
+
+`principal_stresses` returns the two in-plane eigenvalues in descending
+order. The through-thickness principal stress is zero in plane stress.
+For ductile isotropic stock `von_mises` gives
+\(\sqrt{\sigma_{11}^2-\sigma_{11}\sigma_{22}+\sigma_{22}^2+3\tau_{12}^2}\).
+Choose material-specific criteria for a composite. Interface peel, local
+pocket bending and rib junction concentrations require additional analysis.

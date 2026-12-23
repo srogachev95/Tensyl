@@ -93,6 +93,7 @@ from tensyl.materials import (
     laminate_plate,
     layup,
 )
+from tensyl.materials.laminates import PlateLayer
 from tensyl.materials.thermal import laminate_thermal_resultants
 from tensyl.sections import (
     BeamProfile,
@@ -128,12 +129,16 @@ from tensyl.walls import (
     Skin,
     prepare,
 )
+from tensyl.walls.state import principal_stresses, von_mises
 from tensyl.walls.sweep import OrthogridSweep, SweepResponse
 from tensyl.workflows import sweep
 
 __version__ = tensyl_version()
 
 __all__ = [
+    "PlateLayer",
+    "principal_stresses",
+    "von_mises",
     "BendingMoment",
     "LateralForce",
     "Torque",

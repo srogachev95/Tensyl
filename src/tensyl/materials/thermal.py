@@ -18,6 +18,20 @@ from tensyl.materials.base import IsotropicMaterial
 from tensyl.materials.laminates import Ply, _transformed_q
 
 
+def _ply_expansion(ply: Ply):
+    """Free engineering strain, expressed in the plate frame, per unit temperature."""
+    material = ply.material
+    if isinstance(material, IsotropicMaterial):
+        if material.alpha is None:
+            return None
+        return np.array([material.alpha, material.alpha, 0.0])
+    if material.alpha1 is None or material.alpha2 is None:
+        return None
+    return engineering_strain_transform(-ply.angle_rad) @ np.array(
+        [material.alpha1, material.alpha2, 0.0]
+    )
+
+
 def laminate_thermal_resultants(
     plies: Iterable[Ply],
     *,
@@ -37,18 +51,10 @@ def laminate_thermal_resultants(
     membrane = np.zeros(3)
     bending = np.zeros(3)
     for ply in layers:
-        material = ply.material
-        if isinstance(material, IsotropicMaterial):
-            if material.alpha is None:
-                raise ValueError("Every ply requires known alpha for thermal loading.")
-            expansion = np.array([material.alpha, material.alpha, 0.0])
-        else:
-            if material.alpha1 is None or material.alpha2 is None:
-                raise ValueError("Every orthotropic ply requires known alpha1 and alpha2.")
-            expansion = engineering_strain_transform(-ply.angle_rad) @ np.array(
-                [material.alpha1, material.alpha2, 0.0]
-            )
-        stress = _transformed_q(material, ply.angle_rad) @ expansion
+        expansion = _ply_expansion(ply)
+        if expansion is None:
+            raise ValueError("Every ply requires known alpha or both alpha1 and alpha2.")
+        stress = _transformed_q(ply.material, ply.angle_rad) @ expansion
         top = z + ply.thickness
         membrane += stress * ply.thickness
         bending += stress * (top**2 - z**2) / 2
