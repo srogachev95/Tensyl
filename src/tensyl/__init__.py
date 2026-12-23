@@ -115,11 +115,14 @@ from tensyl.walls import (
     Skin,
     prepare,
 )
+from tensyl.walls.sweep import OrthogridSweep, SweepResponse
 from tensyl.workflows import sweep
 
 __version__ = tensyl_version()
 
 __all__ = [
+    "OrthogridSweep",
+    "SweepResponse",
     "Skin",
     "Ribs",
     "Orthogrid",

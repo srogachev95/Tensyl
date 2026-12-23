@@ -57,3 +57,11 @@
         - sandwich_hexagonal_core_cell
         - sandwich_orthogrid_core_cell
         - sandwich_star_core_cell
+
+## Orthogrid design populations
+
+::: tensyl.walls.sweep
+    options:
+      members:
+        - OrthogridSweep
+        - SweepResponse
