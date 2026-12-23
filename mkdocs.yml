@@ -52,6 +52,7 @@ nav:
       - Units: user-guide/units-and-consistency.md
       - Modeling Choices: theory/validity.md
   - Building a Model:
+      - Prepare a Wall: user-guide/prepared-wall.md
       - Materials and Laminates: user-guide/materials-and-laminates.md
       - Rib Sections: user-guide/beam-sections-and-cells.md
       - Rib Patterns: user-guide/rib-patterns.md

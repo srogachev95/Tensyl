@@ -1,5 +1,20 @@
 # Cells and Sections API
 
+## Physical walls and section loads
+
+::: tensyl.walls
+    options:
+      members:
+        - Skin
+        - Ribs
+        - Orthogrid
+        - prepare
+        - PreparedSection
+        - SectionState
+        - MemberResponse
+
+## Thin-wall sections
+
 ::: tensyl.sections
     options:
       show_source: false

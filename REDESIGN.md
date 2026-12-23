@@ -24,7 +24,7 @@ in order. The public handbook describes shipped behavior on this branch.
 
 | Work | Depends on | State |
 |---|---|---|
-| A. Physical wall and prepared section | Existing constitutive tests | Planned |
+| A. Physical wall and prepared section | Existing constitutive tests | [Analytical sections and recovery](docs/user-guide/prepared-wall.md) implemented |
 | B. Large design and load sweeps | A | Planned |
 | C. Bounded shell geometry and load definitions | A | Planned |
 | D. Nonlinear equilibrium and field queries | C | Planned |

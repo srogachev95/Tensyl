@@ -106,11 +106,27 @@ from tensyl.sections import (
     zee_section,
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
+from tensyl.walls import (
+    MemberResponse,
+    Orthogrid,
+    PreparedSection,
+    Ribs,
+    SectionState,
+    Skin,
+    prepare,
+)
 from tensyl.workflows import sweep
 
 __version__ = tensyl_version()
 
 __all__ = [
+    "Skin",
+    "Ribs",
+    "Orthogrid",
+    "MemberResponse",
+    "SectionState",
+    "PreparedSection",
+    "prepare",
     "cell_thermal_resultants",
     "laminate_thermal_resultants",
     "ThermalResultants",
