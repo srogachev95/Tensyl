@@ -69,6 +69,7 @@ from tensyl.geometry import (
     Surface,
     SurfacePoint,
 )
+from tensyl.geometry.meridian import CircularArc, EllipsoidalHead, Meridian, meridian
 from tensyl.homogenizers import (
     EnergyHomogenizer,
     HomogenizationFailure,
@@ -106,6 +107,7 @@ from tensyl.sections import (
     zee_section,
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
+from tensyl.shells import Assembly, Shell
 from tensyl.walls import (
     MemberResponse,
     Orthogrid,
@@ -121,6 +123,12 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "Assembly",
+    "Shell",
+    "CircularArc",
+    "EllipsoidalHead",
+    "Meridian",
+    "meridian",
     "OrthogridSweep",
     "SweepResponse",
     "Skin",

@@ -1,0 +1,123 @@
+"""Ordered, tangent-continuous chains of shells of revolution."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from tensyl.geometry.meridian import Meridian, Profile, meridian
+from tensyl.walls import PreparedSection
+
+# Smooth, bounded meridians only. The integrands do not depend on the mesh.
+_POINTS, _WEIGHTS = np.polynomial.legendre.leggauss(48)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Shell:
+    """A bounded reference surface carrying a constant prepared section.
+
+    The radius locates the section datum, normally the skin midplane.
+    Axis 1 runs toward increasing axial station and axis 2 toward
+    decreasing azimuth. Elements count meridional intervals only.
+    """
+
+    surface: Profile
+    section: PreparedSection
+    elements: int = 32
+    length: float = field(init=False, repr=False)
+    arc_length: float = field(init=False, repr=False)
+    area: float = field(init=False, repr=False)
+    volume: float = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.section, PreparedSection):
+            raise TypeError("Use section=ts.prepare(wall) to attach a section to a shell.")
+        if (
+            isinstance(self.elements, bool)
+            or not isinstance(self.elements, int)
+            or self.elements < 1
+        ):
+            raise ValueError("elements must be a positive integer.")
+        profile = meridian(self.surface, (_POINTS + 1) / 2)
+        speed = profile.speed
+        r = profile.radius
+        object.__setattr__(self, "length", float(meridian(self.surface, 1.0).x))
+        object.__setattr__(self, "arc_length", float(_WEIGHTS @ speed / 2))
+        object.__setattr__(self, "area", float(np.pi * (_WEIGHTS @ (r * speed))))
+        object.__setattr__(self, "volume", float(0.5 * np.pi * (_WEIGHTS @ (r * r * profile.x_u))))
+
+    @property
+    def mass(self) -> float | None:
+        """Use the section areal mass at the reference surface."""
+        density = self.section.areal_mass
+        return None if density is None else density * self.area
+
+
+@dataclass(frozen=True, slots=True)
+class Assembly:
+    """Weld named shells together in mapping order, from smaller to larger x.
+
+    An interface shares the radius, displacement and meridional slope.
+    Section properties and reference curvature may change. Sharp corners,
+    offsets, branches and flexible joints need separate connection models.
+    """
+
+    parts: Mapping[str, Shell]
+    _origins: Mapping[str, float] = field(init=False, repr=False)
+    length: float = field(init=False)
+    area: float = field(init=False)
+    volume: float = field(init=False)
+    mass: float | None = field(init=False)
+    closed: bool = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not self.parts:
+            raise ValueError("An assembly needs at least one named shell.")
+        parts = dict(self.parts)
+        x = 0.0
+        origins = {}
+        last = None
+        previous = ""
+        start_is_pole = False
+        for name, part in parts.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Each shell needs a nonempty name.")
+            if not isinstance(part, Shell):
+                raise TypeError(f"{name!r} must be a Shell.")
+            boundary = meridian(part.surface, [0.0, 1.0])
+            if last is None:
+                start_is_pole = bool(boundary.radius[0] == 0)
+            else:
+                joint = f"Joint {previous!r} to {name!r}"
+                a, b = last.radius[1], boundary.radius[0]
+                if a == 0.0 or b == 0.0:
+                    raise ValueError(f"{joint} cannot join two parts at a pole.")
+                if not np.isclose(a, b, rtol=1.0e-11, atol=0.0):
+                    raise ValueError(f"{joint} has unequal reference radii {a:g} and {b:g}.")
+                if not np.allclose(last.tangent[1], boundary.tangent[0], rtol=0.0, atol=1.0e-11):
+                    raise ValueError(f"{joint} has a corner. Supply a tangent transition.")
+            origins[name] = x
+            x += part.length
+            previous = name
+            last = boundary
+        assert last is not None
+        object.__setattr__(self, "parts", MappingProxyType(parts))
+        object.__setattr__(self, "_origins", MappingProxyType(origins))
+        object.__setattr__(self, "length", x)
+        object.__setattr__(self, "area", sum(p.area for p in parts.values()))
+        object.__setattr__(self, "volume", sum(p.volume for p in parts.values()))
+        masses = [part.mass for part in parts.values()]
+        mass = None if None in masses else sum(m for m in masses if m is not None)
+        object.__setattr__(self, "mass", mass)
+        object.__setattr__(self, "closed", start_is_pole and bool(last.radius[1] == 0))
+
+    def at(self, part: str, *, u: ArrayLike) -> Meridian:
+        """Evaluate a named part on the assembly axis, including either side of a joint."""
+        if part not in self.parts:
+            raise KeyError(f"Unknown part {part!r}. Choose one of {tuple(self.parts)}.")
+        local = meridian(self.parts[part].surface, u)
+        return replace(local, x=local.x + self._origins[part])

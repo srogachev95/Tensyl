@@ -22,3 +22,19 @@
         - HomogenizedStiffnessField
         - StiffnessCache
         - ABDAtlas
+
+## Bounded meridians and joined shells
+
+::: tensyl.geometry.meridian
+    options:
+      members:
+        - EllipsoidalHead
+        - CircularArc
+        - Meridian
+        - meridian
+
+::: tensyl.shells
+    options:
+      members:
+        - Shell
+        - Assembly

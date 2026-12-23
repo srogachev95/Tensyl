@@ -58,6 +58,7 @@ nav:
       - Rib Sections: user-guide/beam-sections-and-cells.md
       - Rib Patterns: user-guide/rib-patterns.md
       - Surfaces and Fields: user-guide/geometry-and-fields.md
+      - Assemble a Vessel: user-guide/assembly.md
   - Using the Results:
       - Loads, Mass, and Reports: user-guide/homogenization.md
       - Files and Design Sweeps: user-guide/external-workflows.md
