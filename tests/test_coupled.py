@@ -260,3 +260,48 @@ def test_additional_orders_reveal_equilibrium_error_and_reduce_ritz_ratio(couple
     assert wide.dominant_order == 4
     assert 0.0 < wide.ratio < original.ratio
     assert refined.ratio == pytest.approx(wide.ratio, rel=0.003)
+
+
+def test_symmetry_breaking_under_combined_pressure_and_nonuniform_preload():
+    m = beam(24)
+    path = ts.Case(name="vacuum", pressure=-12000.0, caps=True)
+    direction = ts.RingLoad(order=2, cosine=(0.0, 1000.0, 0.0))
+
+    def study(highest):
+        model = m.fourier(orders=range(0, highest + 1, 2))
+        return model.buckling(
+            path, preload_loads=[direction], orders=range(11), angles=41, intervals=2, rtol=0.002
+        )
+
+    coarse = study(2)
+    assert coarse.status == "unresolved_equilibrium" and coarse.factor is None
+    assert coarse.upper is not None
+    assert max(s.equilibrium_residual for s in coarse.samples) > 0.1
+    result = study(8)
+    assert result.status == "bracketed" and result.factor is not None
+    assert result.upper_check is not None and result.lower_work is not None
+    assert result.lower_work > 0.0 > result.upper_check.ratio
+    assert result.upper_check.dominant_order == 3
+    assert result.upper is not None and result.upper - result.lower <= 0.002 * result.upper
+    assert result.upper_state is not None
+    assert result.upper_state.loads == (direction,) and result.lower_state.loads == (direction,)
+    # Refining the equilibrium leaves the bracket close to the
+    # independent-order loss without the small ring preload.
+    plain = m.buckling(path, orders=range(11), intervals=2, rtol=0.002)
+    assert plain.factor is not None
+    assert result.factor == pytest.approx(plain.factor, rel=0.01)
+
+
+def test_increasing_ring_load_only():
+    model = beam(12).fourier(orders=[0, 2, 4])
+    with pytest.raises(ValueError, match="nonzero"):
+        model.buckling(UNPRESSURIZED, orders=[0, 2, 4])
+    result = model.buckling(
+        UNPRESSURIZED,
+        orders=[0, 2, 4],
+        intervals=1,
+        loads=[ts.RingLoad(order=2, sine=(0.0, 5.0, 0.0))],
+        max_factor=2.0,
+    )
+    assert result.status == "no_loss_sampled" and result.factor is None
+    assert result.lower_state.loads == (ts.RingLoad(order=2, sine=(0.0, 10.0, 0.0)),)

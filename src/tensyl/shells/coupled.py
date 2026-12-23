@@ -21,6 +21,7 @@ from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
 
 if TYPE_CHECKING:
+    from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.equilibrium import PreparedAssembly
 
@@ -327,4 +328,40 @@ class HarmonicModel:
             _readonly(reactions),
             _readonly(layout.expand(result.q)),
             _readonly(result.tangent),
+        )
+
+    def buckling(
+        self,
+        increment: Case,
+        *,
+        orders: Iterable[int],
+        loads: Iterable[EndLoad] = (),
+        preload: Case | None = None,
+        preload_loads: Iterable[EndLoad] = (),
+        angles: int | None = None,
+        max_factor: float = 1.0,
+        intervals: int = 8,
+        rtol: float = 1.0e-4,
+        equilibrium_tolerance: float = 1.0e-5,
+    ) -> CoupledBuckling:
+        """Find a sampled loss of stiffness under combined axisymmetric and end loads.
+
+        Hold preload and preload_loads fixed. Scale increment and loads
+        together. Supply perturbation orders including the equilibrium
+        orders. Excess imbalance on that space withholds the factor.
+        """
+        from tensyl.shells._coupled_path import scan
+
+        return scan(
+            self,
+            increment,
+            orders=orders,
+            loads=loads,
+            preload=preload,
+            preload_loads=preload_loads,
+            angles=angles,
+            max_factor=max_factor,
+            intervals=intervals,
+            rtol=rtol,
+            equilibrium_tolerance=equilibrium_tolerance,
         )

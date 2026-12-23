@@ -30,7 +30,7 @@ in order. The public handbook describes shipped behavior on this branch.
 | D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) implemented. Continuation remains open. |
 | F. Periodic sections, recovery and local modes | A | [Periodic orthogrid and stress recovery](docs/user-guide/periodic.md) implemented. Optional local pressure transfer implemented. [Direct phase searches](docs/user-guide/local-stability.md) implemented. [Reduced case sweeps and direct audits](docs/user-guide/local-stability.md#screen-many-loads-on-the-same-drawing) implemented. Other topologies remain. |
-| G. Coupled harmonics, joints and sectors | D, E, F | [Nonlinear coupled loads and repeating responses](docs/user-guide/coupled.md) implemented. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. Resolved lands, runouts and discrete joints remain. |
+| G. Coupled harmonics, joints and sectors | D, E, F | [Nonlinear coupled loads and repeating responses](docs/user-guide/coupled.md) implemented. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. Resolved lands, runouts and discrete joints remain. |
 | H. Sensitivities and design selection | B, D, E, F | Planned |
 | I. Analyst and automation workflows | Each working slice | Planned |
 | J. Verification and performance | Every change | Baseline passed |

@@ -169,3 +169,45 @@ residual evaluates the middle product without storing pairwise harmonic
 blocks. The work in this form is checked against direct assembly including
 pole constraints. For an axisymmetric load the tests compare both sides
 of a pressure instability with the independent [order scan](stability.md).
+
+## Follow a load path that can break symmetry
+
+Consider the same cantilever with a two-lobed radial preload at its free
+edge. Increase the external pressure and hold the ring load constant.
+Allow odd orders in the stability search even though the equilibrium
+was solved on two identical halves.
+
+```python
+even = tube.fourier(orders=[0, 2, 4, 6, 8])
+path = even.buckling(
+    ts.Case(name="drawdown", pressure=-12_000, caps=True),
+    preload_loads=[ts.RingLoad(order=2, cosine=(0.0, 1000.0, 0.0))],
+    orders=range(13),
+    angles=55,
+    intervals=3,
+    rtol=1e-4,
+)
+print(path.status, path.lower, path.upper)
+if path.factor is not None and path.upper_check is not None:
+    print("Pressure (Pa)", -12_000 * path.factor)
+    print("Dominant order", path.upper_check.dominant_order)
+```
+
+The bracket is approximately 10,502.9 to 10,503.9 Pa of external pressure.
+Order three carries most of the mode energy. The same perturbation does
+positive work at the lower end and negative work at the upper end.
+
+`preload` and `preload_loads` stay fixed. The increment case and `loads`
+scale together. All end forces are dead loads. The first sampled interval
+with a change of sign is refined by bisection. Check `samples`, including
+the two residuals, and `rejected` for failed equilibrium trials. A coarse
+scan can skip a crossing. Force control can fail at a limit point.
+
+The default `equilibrium_tolerance=1e-5` is a numerical reporting threshold.
+If any accepted equilibrium exceeds this relative imbalance on the wider
+perturbation space, the bracket stays visible, `status` becomes
+`"unresolved_equilibrium"` and `factor` is withheld. Truncating the same
+equilibrium at order two gives almost the same apparent pressure but a
+maximum relative imbalance of 0.185. Retaining the even orders through
+eight brings it below 5 × 10⁻⁷. `"unresolved_mode"` flags a missing signed
+witness. `"no_loss_sampled"` carries no multiplier.

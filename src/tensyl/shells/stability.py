@@ -178,51 +178,19 @@ def _combine(preload: Case, increment: Case, factor: float) -> Case:
     )
 
 
-def search(
-    model: PreparedAssembly,
-    increment: Case,
-    *,
-    preload: Case | None,
-    orders: Iterable[int],
-    max_factor: float,
-    intervals: int,
-    rtol: float,
-) -> BucklingResult:
-    orders = orders_tuple(orders)
+def _bracket(test, max_factor, intervals, rtol):
+    """Advance monotonically until a signed loss, then bisect from the stable side."""
     limit = positive_number(max_factor, name="max_factor")
     tolerance = positive_number(rtol, name="rtol")
     if tolerance >= 1.0 or tolerance < 1.0e-10:
         raise ValueError("Choose 1e-10 <= rtol < 1 for a resolved factor bracket.")
     if isinstance(intervals, bool) or not isinstance(intervals, int) or intervals < 1:
         raise ValueError("intervals must be a positive integer.")
-    if preload is None:
-        preload = Case(name="unloaded")
-    if not isinstance(increment, Case) or not isinstance(preload, Case):
-        raise TypeError("Supply the increment and preload as Case objects.")
-    if not any(
-        (
-            increment.pressure,
-            increment.axial_force,
-            increment.extension,
-            increment.delta_temperature,
-        )
-    ):
-        raise ValueError("Specify a nonzero load increment.")
-    samples = []
     rejected = []
-
-    def test(factor, initial):
-        case = _combine(preload, increment, factor)
-        solution = model.solve(case, initial=initial, tolerance=1.0e-10)
-        tangent = FourierTangent(solution)
-        failed = tangent.unstable(orders)
-        samples.append((factor, failed))
-        return tangent, failed
-
     lo = 0.0
     positive, failed = test(lo, None)
     if failed:
-        raise ValueError(f"Preload already has a nonpositive tangent at orders {failed}.")
+        raise ValueError("Preload already has a nonpositive tangent.")
 
     def advance(target):
         # A large trial can jump past a bifurcation into a region where
@@ -251,18 +219,7 @@ def search(
         if failed:
             break
     else:
-        return BucklingResult(
-            preload,
-            increment,
-            orders,
-            lo,
-            None,
-            (),
-            tuple(samples),
-            tuple(rejected),
-            positive.solution,
-            None,
-        )
+        return lo, None, positive, None, (), tuple(rejected)
     while hi - lo > tolerance * hi:
         mid = lo + (hi - lo) / 2.0
         if mid in (lo, hi):
@@ -272,6 +229,57 @@ def search(
             hi, negative, failed = mid, trial, bad
         else:
             lo, positive = mid, trial
+    return lo, hi, positive, negative, failed, tuple(rejected)
+
+
+def search(
+    model: PreparedAssembly,
+    increment: Case,
+    *,
+    preload: Case | None,
+    orders: Iterable[int],
+    max_factor: float,
+    intervals: int,
+    rtol: float,
+) -> BucklingResult:
+    orders = orders_tuple(orders)
+    if preload is None:
+        preload = Case(name="unloaded")
+    if not isinstance(increment, Case) or not isinstance(preload, Case):
+        raise TypeError("Supply the increment and preload as Case objects.")
+    if not any(
+        (
+            increment.pressure,
+            increment.axial_force,
+            increment.extension,
+            increment.delta_temperature,
+        )
+    ):
+        raise ValueError("Specify a nonzero load increment.")
+    samples = []
+
+    def test(factor, initial):
+        case = _combine(preload, increment, factor)
+        solution = model.solve(case, initial=initial, tolerance=1.0e-10)
+        tangent = FourierTangent(solution)
+        failed = tangent.unstable(orders)
+        samples.append((factor, failed))
+        return tangent, failed
+
+    lo, hi, positive, negative, failed, rejected = _bracket(test, max_factor, intervals, rtol)
+    if hi is None:
+        return BucklingResult(
+            preload,
+            increment,
+            orders,
+            lo,
+            None,
+            (),
+            tuple(samples),
+            rejected,
+            positive.solution,
+            None,
+        )
     modes = tuple(_mode(positive, negative, n) for n in failed)
     return BucklingResult(
         preload,

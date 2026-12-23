@@ -38,6 +38,7 @@ class CoupledStability:
     products: int
     energy_fractions: np.ndarray = field(repr=False)
     _shape: np.ndarray = field(repr=False)
+    _direction: np.ndarray = field(repr=False)
 
     @property
     def dominant_order(self) -> int:
@@ -122,7 +123,7 @@ class _Metric:
 class CoupledTangent(LinearOperator):
     """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
 
-    def __init__(self, state: HarmonicSolution, orders, angles=None):
+    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None):
         if state.geometry != "nonlinear":
             raise ValueError("Use a nonlinear equilibrium before testing stability.")
         self.orders = tuple(sorted(orders_tuple(orders)))
@@ -141,7 +142,11 @@ class CoupledTangent(LinearOperator):
         self.angles = angles
         base = model.base
         m = base._mesh
-        self.metric = _Metric(base, state.case, self.orders)
+        if metric is not None and state.case.axial_force and 1 in self.orders:
+            # Validate the tilt condition when axial loading begins at
+            # a nonzero increment. Valid supports preserve the same map.
+            restriction(base, state.case, 1)
+        self.metric = _Metric(base, state.case, self.orders) if metric is None else metric
         super().__init__(np.dtype(float), (self.metric.size,) * 2)
         self.products = 0
         q = np.zeros(self.metric.raw)
@@ -208,4 +213,5 @@ class CoupledTangent(LinearOperator):
             self.products,
             _readonly(self.metric.fractions(v)),
             _readonly(nodal / peak),
+            _readonly(v),
         )

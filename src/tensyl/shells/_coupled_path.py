@@ -1,0 +1,161 @@
+"""Sample an updated coupled equilibrium path and check broader perturbations."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from tensyl.core._validation import positive_number
+from tensyl.shells._fourier import orders_tuple
+from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.loads import Case, EndLoad, RingLoad
+from tensyl.shells.stability import _bracket, _combine
+
+if TYPE_CHECKING:
+    from tensyl.shells.coupled import HarmonicSolution
+
+
+@dataclass(frozen=True, slots=True)
+class StabilitySample:
+    factor: float
+    ratio: float
+    residual: float
+    equilibrium_residual: float
+    dominant_order: int
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CoupledBuckling:
+    """Sampled bracket on one nonlinear solution branch.
+
+    Inspect the equilibrium error, tested order range and sampling before
+    using any factor. A positive Ritz value does not certify a lower bound.
+    """
+
+    preload: Case
+    increment: Case
+    preload_loads: tuple[EndLoad, ...]
+    loads: tuple[EndLoad, ...]
+    lower: float
+    upper: float | None
+    lower_state: HarmonicSolution = field(repr=False)
+    upper_state: HarmonicSolution | None = field(repr=False)
+    lower_check: CoupledStability = field(repr=False)
+    upper_check: CoupledStability | None = field(repr=False)
+    lower_work: float | None
+    samples: tuple[StabilitySample, ...] = field(repr=False)
+    rejected: tuple[tuple[float, str], ...] = field(repr=False)
+    equilibrium_tolerance: float
+
+    @property
+    def status(self) -> str:
+        """Distinguish failed resolution, unsampled loss and a signed trial mode."""
+        if any(s.equilibrium_residual > self.equilibrium_tolerance for s in self.samples):
+            return "unresolved_equilibrium"
+        if self.upper_check is None:
+            return "no_loss_sampled"
+        if self.lower_work is None or not self.lower_work > 0.0 > self.upper_check.ratio:
+            return "unresolved_mode"
+        return "bracketed"
+
+    @property
+    def factor(self) -> float | None:
+        if self.upper is None or self.status != "bracketed":
+            return None
+        return (self.lower + self.upper) / 2.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Point:
+    solution: HarmonicSolution
+    check: CoupledStability
+    tangent: CoupledTangent
+
+
+def _scale(load: RingLoad, factor: float):
+    return replace(
+        load,
+        cosine=tuple(factor * x for x in load.cosine),
+        sine=tuple(factor * x for x in load.sine),
+    )
+
+
+def scan(
+    model,
+    increment,
+    *,
+    orders,
+    loads,
+    preload,
+    preload_loads,
+    angles,
+    max_factor,
+    intervals,
+    rtol,
+    equilibrium_tolerance,
+):
+    preload = Case(name="unloaded") if preload is None else preload
+    if not isinstance(preload, Case) or not isinstance(increment, Case):
+        raise TypeError("Supply the increment and preload as Case objects.")
+    equilibrium_tolerance = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
+    orders = tuple(sorted(orders_tuple(orders)))
+    preload_loads = tuple(preload_loads)
+    loads = tuple(loads)
+    start = _combine(preload, increment, 0.0)
+    model._forces(start, preload_loads)
+    action = model._forces(_combine(preload, increment, 1.0), loads)
+    if not (
+        increment.pressure
+        or increment.axial_force
+        or increment.extension
+        or increment.delta_temperature
+        or np.any(action - model._forces(_combine(preload, increment, 1.0), ()))
+    ):
+        raise ValueError("Specify a nonzero load increment.")
+    radii = model.base._mesh.nodes[:, 1]
+    rings = tuple(load._ring(float(radii[0 if load.at == "start" else -1])) for load in loads)
+    samples = []
+    metric = None
+
+    def test(factor, initial):
+        nonlocal metric
+        case = _combine(preload, increment, factor)
+        actions = preload_loads + tuple(_scale(r, factor) for r in rings)
+        solution = model.solve(case, loads=actions, initial=initial, tolerance=1.0e-10)
+        tangent = CoupledTangent(solution, orders, angles, metric=metric)
+        metric = tangent.metric
+        check = tangent.minimum(tolerance=1.0e-8)
+        samples.append(
+            StabilitySample(
+                factor,
+                check.ratio,
+                check.residual,
+                check.equilibrium_residual,
+                check.dominant_order,
+            )
+        )
+        return _Point(solution, check, tangent), check.ratio <= 0.0
+
+    lo, hi, left, right, _, rejected = _bracket(test, max_factor, intervals, rtol)
+    work = None
+    if right is not None:
+        v = right.check._direction
+        work = float(np.dot(v, left.tangent @ v) / np.dot(v, v))
+    return CoupledBuckling(
+        preload,
+        increment,
+        preload_loads,
+        loads,
+        lo,
+        hi,
+        left.solution,
+        right.solution if right is not None else None,
+        left.check,
+        right.check if right is not None else None,
+        work,
+        tuple(samples),
+        rejected,
+        equilibrium_tolerance,
+    )
