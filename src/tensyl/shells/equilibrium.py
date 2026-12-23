@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from copy import copy
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from tensyl.shells import _kernel
 from tensyl.shells._band import Band
-from tensyl.shells._mesh import discretize
+from tensyl.shells._mesh import discretize, section_data
 from tensyl.shells._newton import iterate
 from tensyl.shells.assembly import Assembly
 from tensyl.shells.loads import Case, Edge
 from tensyl.shells.solution import Solution
+from tensyl.walls.section import PreparedSection
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
@@ -81,6 +84,30 @@ class PreparedAssembly:
     def free_dofs(self) -> int:
         """Number of unconstrained order-zero unknowns, including torsion."""
         return self._mesh.size - len(self._band.fixed)
+
+    def with_sections(self, sections: Mapping[str, PreparedSection]) -> PreparedAssembly:
+        """Return an independent model on the same meridian, restraints and quadrature.
+
+        Only the named sections change. The physical datum remains at the same
+        radius. Old stiffnesses, numerical factors and equilibrium seeds never
+        carry over. Geometry interpolation and the assembly indices are shared.
+        """
+        if not sections:
+            raise ValueError("Specify at least one named section to replace.")
+        parts = dict(self.assembly.parts)
+        for name, section in sections.items():
+            if name not in parts:
+                raise KeyError(f"Unknown part {name!r}. Choose from {tuple(parts)}.")
+            parts[name] = replace(parts[name], section=section)
+        assembly = Assembly(parts)
+        abd, thermal, has_thermal = section_data(assembly)
+        model = copy(self)
+        model.assembly = assembly
+        model._mesh = replace(
+            self._mesh, assembly=assembly, abd=abd, thermal=thermal, has_thermal=has_thermal
+        )
+        model._linear = None
+        return model
 
     def _check_case(self, case: Case):
         if not isinstance(case, Case):

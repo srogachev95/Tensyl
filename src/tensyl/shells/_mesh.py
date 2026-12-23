@@ -83,6 +83,27 @@ class Mesh:
         return 6 * len(self.nodes)
 
 
+def section_data(assembly: Assembly) -> tuple[FloatArray, FloatArray, bool]:
+    """Update the constitutive data without rebuilding the integration geometry."""
+    matrices = []
+    offsets = []
+    has_thermal = True
+    for name, part in assembly.parts.items():
+        section = part.section
+        try:
+            np.linalg.cholesky(section.abd)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError(f"{name!r} requires a positive definite elastic ABD.") from exc
+        n = part.elements
+        matrices.append(np.broadcast_to(section.abd, (n, 6, 6)))
+        has_thermal = has_thermal and section.thermal is not None
+        thermal = (
+            np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
+        )
+        offsets.append(np.broadcast_to(thermal, (n, 6)))
+    return np.concatenate(matrices), np.concatenate(offsets), has_thermal
+
+
 def discretize(assembly: Assembly, quadrature: int) -> Mesh:
     """Prepare the integration points and station lookup once per drawing."""
     if isinstance(quadrature, bool) or not isinstance(quadrature, int) or not 4 <= quadrature <= 16:
@@ -92,17 +113,9 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
     references = []
     weights = []
     nodes = []
-    matrices = []
-    offsets = []
-    has_thermal = True
     spans = {}
     pos = 0
     for name, part in assembly.parts.items():
-        section = part.section
-        try:
-            np.linalg.cholesky(section.abd)
-        except np.linalg.LinAlgError as exc:
-            raise ValueError(f"{name!r} requires a positive definite elastic ABD.") from exc
         n = part.elements
         spans[name] = slice(pos, pos + n)
         reference, shape, jac = interpolate(part, np.arange(n), (1 + g) / 2)
@@ -110,12 +123,6 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         weights.append(jac * reference[..., 0] * w / 2)
         references.append(reference)
         shapes.append(shape)
-        matrices.append(np.broadcast_to(section.abd, (n, 6, 6)))
-        has_thermal = has_thermal and section.thermal is not None
-        thermal = (
-            np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
-        )
-        offsets.append(np.broadcast_to(thermal, (n, 6)))
         profile = assembly.at(name, u=np.arange(n + 1) / n)
         points = np.stack(
             (profile.x, profile.radius, *np.moveaxis(profile.tangent, -1, 0)), axis=-1
@@ -123,14 +130,15 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         nodes.append(points[1:] if pos else points)
         pos += n
     indices = 6 * np.arange(pos)[:, None] + np.arange(12)
+    abd, thermal, has_thermal = section_data(assembly)
     return Mesh(
         assembly,
         quadrature,
         np.concatenate(shapes),
         np.concatenate(references),
         np.concatenate(weights),
-        np.concatenate(matrices),
-        np.concatenate(offsets),
+        abd,
+        thermal,
         has_thermal,
         indices,
         spans,

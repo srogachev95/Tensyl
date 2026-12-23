@@ -79,3 +79,20 @@ screening and a two-load envelope separately. The benchmark checks the
 first thousand designs against individually prepared sections. These times
 measure analytical sections. A nonlinear shell or cell stability analysis
 has a separate cost.
+
+## Reuse an assembly at fixed geometry
+
+On a [prepared assembly](equilibrium.md), use `with_sections` for a
+single redesign. Keep the same physical reference radius, support
+conditions and station coordinates. Supply only the sections that change.
+
+```python
+alternative = model.with_sections({"barrel": ts.prepare(study.design(47))})
+result = alternative.solve(ts.Case(name="proof", pressure=40_000))
+print(alternative.assembly.mass, result.at("barrel", u=0.5).radial)
+```
+
+The models share interpolation, integration points and assembly indices.
+Each owns its stiffness, thermal data and linearization. Earlier solutions
+remain attached to their original drawing. A change that also moves the
+physical reference surface requires a new meridian.

@@ -174,3 +174,42 @@ def test_vessel_walkthrough():
     state = runpy.run_path(str(script))["state"]
     assert state.membrane_force[50, 1] == pytest.approx(60_000.0, rel=2.0e-4)
     assert state.radial[0] < 0.0 < state.radial[50]
+
+
+def test_new_sections_reuse_geometry_and_replace_all_material_data():
+    original = heads(n=20)
+    model = original.prepare(quadrature=6)
+    case = ts.Case(name="proof", pressure=12.0, delta_temperature=10.0)
+    before = model.solve(case, geometry="linear")
+    changed = ts.prepare(ts.Skin(thickness=0.25, material=replace(AL, E=11.2e6, alpha=1.4e-5)))
+    alternate = model.with_sections({"end": changed})
+    assert alternate._mesh.shape is model._mesh.shape
+    assert alternate._mesh.weights is model._mesh.weights
+    assert alternate._mesh.abd is not model._mesh.abd
+    assert alternate.assembly.mass == pytest.approx(1.125 * float(original.mass))
+    assert alternate.assembly.parts["start"].section is SKIN
+    rebuilt = ts.Assembly(
+        {"start": original.parts["start"], "end": replace(original.parts["end"], section=changed)}
+    ).prepare(quadrature=6)
+    for geometry in ("linear", "nonlinear"):
+        reference = rebuilt.solve(case, geometry=geometry)
+        result = alternate.solve(case, geometry=geometry)
+        np.testing.assert_allclose(
+            result.displacements, reference.displacements, rtol=1e-11, atol=1e-13
+        )
+        np.testing.assert_allclose(
+            result.at("end", u=0.0).moment,
+            reference.at("end", u=0.0).moment,
+            rtol=1e-11,
+            atol=1e-12,
+        )
+    np.testing.assert_array_equal(
+        model.solve(case, geometry="linear").displacements, before.displacements
+    )
+    with pytest.raises(ValueError, match="same prepared model"):
+        alternate.solve(case, initial=before)
+    with pytest.raises(KeyError, match="Unknown part"):
+        model.with_sections({"missing": changed})
+    no_expansion = ts.prepare(ts.Skin(thickness=0.21, material=replace(AL, alpha=None)))
+    with pytest.raises(ValueError, match="thermal"):
+        model.with_sections({"start": no_expansion}).solve(case)
