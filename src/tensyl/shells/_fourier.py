@@ -13,6 +13,8 @@ from tensyl.shells import _kernel
 from tensyl.shells._band import Band
 
 if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.loads import Case
     from tensyl.shells.solution import Solution
 
 
@@ -61,14 +63,13 @@ class Restriction:
         return out
 
 
-def restriction(solution: Solution, n: int) -> Restriction:
+def restriction(model: PreparedAssembly, case: Case, n: int) -> Restriction:
     """Regularity in cylindrical components of Re(q exp(i n theta)).
 
     The Cartesian transverse components contain orders n-1 and n+1.
     A smooth scalar of order m vanishes as r**abs(m). This leaves a
     value for order one and a first derivative for order two at a pole.
     """
-    model = solution.model
     mesh = model._mesh
     if n == 0:
         return Restriction(model._band.fixed, (), model._band.mask)
@@ -88,7 +89,7 @@ def restriction(solution: Solution, n: int) -> Restriction:
             else:
                 fixed.extend(range(j, j + 6))
             continue
-        if edge.axial or solution.case.caps:
+        if edge.axial or case.caps:
             fixed.append(j)
             tilt_held = True
         if edge.radial:
@@ -103,7 +104,7 @@ def restriction(solution: Solution, n: int) -> Restriction:
     if n == 1:
         # Remove only rigid motions left by the support choice. A freely
         # tilting dead-loaded column needs a physical lateral support.
-        if solution.case.axial_force and not tilt_held and len(pin_translation) < 2:
+        if case.axial_force and not tilt_held and len(pin_translation) < 2:
             raise ValueError(
                 "Order 1 under axial force needs a tilt restraint or two lateral supports."
             )
@@ -147,7 +148,7 @@ class FourierTangent:
     def constraints(self, n: int) -> Restriction:
         key = min(3, n)
         if key not in self._restraints:
-            self._restraints[key] = restriction(self.solution, key)
+            self._restraints[key] = restriction(self.solution.model, self.solution.case, key)
         return self._restraints[key]
 
     def band(self, n: int):

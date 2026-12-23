@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from tensyl.core._validation import positive_number
 from tensyl.shells import _kernel
-from tensyl.shells._band import Band, solve
+from tensyl.shells._band import Band
 from tensyl.shells._mesh import discretize
+from tensyl.shells._newton import iterate
 from tensyl.shells.assembly import Assembly
-from tensyl.shells.loads import Case, ConvergenceError, Edge
+from tensyl.shells.loads import Case, Edge
 from tensyl.shells.solution import Solution
 from tensyl.walls.state import _readonly
 
@@ -116,6 +116,18 @@ class PreparedAssembly:
         total[-6] -= case.axial_force * fraction / (2 * np.pi)
         return total
 
+    def _load_scale(self, case: Case):
+        # A restart may have almost zero initial imbalance. Scale the
+        # relative residual by the target case, independent of the seed.
+        m = self._mesh
+        radius = float(m.nodes[:, 1].max())
+        return max(
+            abs(case.axial_force) / (2 * np.pi),
+            abs(case.pressure) * radius**2,
+            abs(case.delta_temperature) * float(np.max(abs(m.thermal[:, :3]))) * radius,
+            abs(case.extension) / self.assembly.length * float(m.abd[:, 0, 0].max()) * radius,
+        )
+
     def _initial_stiffness(self):
         if self._linear is None:
             m = self._mesh
@@ -142,100 +154,46 @@ class PreparedAssembly:
         both a scaled force balance and a small displacement correction.
         """
         self._check_case(case)
-        if geometry not in ("linear", "nonlinear"):
-            raise ValueError("geometry must be 'linear' or 'nonlinear'.")
-        for name, value in (("steps", steps), ("max_iterations", max_iterations)):
-            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-                raise ValueError(f"{name} must be a positive integer.")
-        tolerance = positive_number(tolerance, name="tolerance")
-        if tolerance >= 1.0:
-            raise ValueError("Use a relative tolerance below 1.")
-        if geometry == "linear" and (steps != 1 or initial is not None):
-            raise ValueError("A linear solve takes one step from the reference.")
-        if initial is not None and (initial.model is not self or steps != 1):
-            raise ValueError("Warm starts need the same prepared model and steps=1.")
-        m, band = self._mesh, self._band
-        q = initial._q.copy() if initial is not None else np.zeros(m.size)
-        fixed = band.fixed
-        count = 0
-        for step in range(1, steps + 1):
-            fraction = step / steps
-            q[fixed] = 0.0
-            if case.extension:
-                q[-6] = case.extension * fraction
+        if initial is not None and (not isinstance(initial, Solution) or initial.model is not self):
+            raise ValueError("Warm starts need the same prepared model.")
+        m = self._mesh
+
+        def assemble(q, fraction):
             args = self._args(case, fraction)
-            # A restart may have almost zero initial imbalance. Use the
-            # loads themselves for a repeatable relative residual scale.
-            radius = float(m.nodes[:, 1].max())
-            reference_load = fraction * max(
-                abs(case.axial_force) / (2 * np.pi),
-                abs(case.pressure) * radius**2,
-                abs(case.delta_temperature) * float(np.max(abs(m.thermal[:, :3]))) * radius,
-                abs(case.extension) / self.assembly.length * float(m.abd[:, 0, 0].max()) * radius,
-            )
-            for _ in range(max_iterations):
-                count += 1
-                if geometry == "linear":
-                    # Linearize at the unloaded reference, holding pressure
-                    # and thermal loads independent of the displacement.
-                    k = self._initial_stiffness()
-                    load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
-                    local = load + np.einsum("eij,ej->ei", k, q[m.indices])
-                else:
-                    local, k = _kernel.derivatives(q[m.indices], *args)
-                total = self._balance(local, case, fraction)
-                K = band.assemble(k)
-                if not (np.isfinite(total).all() and np.isfinite(K).all()):
-                    raise ConvergenceError(f"{case.name!r} reached a non-finite shell state.")
-                residual = total.copy()
-                residual[fixed] = 0.0
-                force_norm = float(np.max(np.abs(residual / self._scale)))
-                if reference_load == 0.0:
-                    reference_load = force_norm
-                error = force_norm / reference_load if reference_load else force_norm
-                try:
-                    dq, positive = solve(K, -residual)
-                except np.linalg.LinAlgError as exc:
-                    raise ConvergenceError(
-                        f"{case.name!r} has a singular tangent at step {step}."
-                    ) from exc
-                if not np.isfinite(dq).all():
-                    raise ConvergenceError(f"{case.name!r} produced a non-finite correction.")
-                correction = float(np.max(abs(dq * self._scale))) / self._length
-                if geometry == "linear":
-                    q += dq
-                    total += band.scatter(np.einsum("eij,ej->ei", k, dq[m.indices]))
-                    residual = total.copy()
-                    residual[fixed] = 0.0
-                    norm = float(np.max(np.abs(residual / self._scale)))
-                    error = norm / reference_load if reference_load else norm
-                    correction = 0.0
-                    if error > tolerance:
-                        raise ConvergenceError(f"{case.name!r} linear residual {error:.3g}.")
-                    break
-                if error <= tolerance and correction <= tolerance:
-                    break
-                q += dq
+            if geometry == "linear":
+                k = self._initial_stiffness()
+                load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
+                local = load + np.einsum("eij,ej->ei", k, q[m.indices])
             else:
-                raise ConvergenceError(
-                    f"{case.name!r} failed at step {step}/{steps} after {max_iterations} "
-                    f"iterations, relative residual {error:.3g}, correction {correction:.3g}. "
-                    "Check restraints, step size and mesh."
-                )
-        constrained = np.zeros_like(total)
-        constrained[fixed] = total[fixed]
-        reactions = 2 * np.pi * constrained.reshape(-1, 6)[[0, -1]]
+                local, k = _kernel.derivatives(q[m.indices], *args)
+            return self._balance(local, case, fraction), k
+
+        result = iterate(
+            assemble,
+            case=case,
+            geometry=geometry,
+            steps=steps,
+            max_iterations=max_iterations,
+            tolerance=tolerance,
+            band=self._band,
+            scale=self._scale,
+            length=self._length,
+            load_scale=self._load_scale(case),
+            extension_index=-6,
+            initial=None if initial is None else initial._q,
+        )
+        reactions = 2 * np.pi * result.constrained.reshape(-1, 6)[[0, -1]]
         return Solution(
             self,
             case,
             geometry,
-            count,
-            float(error),
-            correction,
-            positive,
+            result.iterations,
+            result.residual,
+            result.correction,
+            result.positive,
             _readonly(reactions),
-            _readonly(q),
-            _readonly(K),
+            _readonly(result.q),
+            _readonly(result.tangent),
         )
 
     def solve_many(

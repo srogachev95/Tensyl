@@ -78,6 +78,24 @@ def _strain(value, ref, linear):
     return result
 
 
+def station(model, part, *, u, side):
+    """Locate samples on the chosen side of an element or assembly joint."""
+    if side not in ("left", "right"):
+        raise ValueError("Select the 'left' or 'right' element at a mesh node.")
+    coords = _real(u, "u").copy()
+    positions = model.assembly.at(part, u=coords)
+    shell = model.assembly.parts[part]
+    n = shell.elements
+    t = coords.ravel() * n
+    nearest = np.rint(t)
+    t = np.where(np.abs(t - nearest) < 8 * np.finfo(float).eps * n, nearest, t)
+    i = np.floor(t) if side == "right" else np.ceil(t) - 1
+    i = np.clip(i.astype(int), 0, n - 1)
+    ref, shape, _ = interpolate(shell, i, (t - i)[:, None])
+    m = model._mesh
+    return coords, positions, shell, ref, shape, m.spans[part].start + i
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class Solution:
     """One equilibrated case. The reported tangent check covers order zero only."""
@@ -107,20 +125,8 @@ class Solution:
         can have two values at an element boundary. Pick the left or right
         element. At the two ends only the incident element is used.
         """
-        if side not in ("left", "right"):
-            raise ValueError("Select the 'left' or 'right' element at a mesh node.")
-        coords = _real(u, "u").copy()
-        positions = self.model.assembly.at(part, u=coords)
-        shell = self.model.assembly.parts[part]
-        n = shell.elements
-        t = coords.ravel() * n
-        nearest = np.rint(t)
-        t = np.where(np.abs(t - nearest) < 8 * np.finfo(float).eps * n, nearest, t)
-        i = np.floor(t) if side == "right" else np.ceil(t) - 1
-        i = np.clip(i.astype(int), 0, n - 1)
-        ref, shape, _ = interpolate(shell, i, (t - i)[:, None])
-        m = self.model._mesh
-        q = self._q[m.indices[m.spans[part].start + i]]
+        coords, positions, shell, ref, shape, elements = station(self.model, part, u=u, side=side)
+        q = self._q[self.model._mesh.indices[elements]]
         value = np.einsum("aijk,ak->aij", shape[:, 0], q)
         eta = _strain(value, ref[:, 0], self.geometry == "linear").reshape(coords.shape + (6,))
         state = shell.section.evaluate(
