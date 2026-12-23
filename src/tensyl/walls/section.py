@@ -23,6 +23,7 @@ from tensyl.walls.state import MemberResponse, SectionState, _components, _reado
 
 if TYPE_CHECKING:
     from tensyl.periodic._orthogrid import OrthogridCell
+    from tensyl.periodic.stability import LocalStability
 
 type Wall = Skin | Orthogrid | CanonicalUnitCell | ABDStiffness
 
@@ -105,10 +106,31 @@ class PreparedSection:
         if isinstance(self.wall, (Skin, Orthogrid)):
             names.append("skin_stress")
         if self._periodic is not None:
-            names.append("plate_stress")
+            names.extend(("plate_stress", "local_buckling"))
         if self.pressure_resultants is not None:
             names.append("bay_pressure")
         return tuple(names)
+
+    def prepare_local(
+        self,
+        *,
+        support: Literal["grid_lines", "free"],
+        phases: ArrayLike | None = None,
+        preload: SectionState | None = None,
+        cache_phases: int = 12,
+    ) -> LocalStability:
+        """Prepare a local buckling search with fixed supports and optional preload.
+
+        Use radians in (axis 1, axis 2) order. The default ten samples
+        correspond to phase_grid(4). Refine phases and plate spans separately.
+        """
+        if self._periodic is None:
+            raise ValueError("Local stability requires a periodic section.")
+        from tensyl.periodic.stability import LocalStability
+
+        return LocalStability(
+            self, support=support, phases=phases, preload=preload, cache_phases=cache_phases
+        )
 
     def _states(
         self,

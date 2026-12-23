@@ -94,6 +94,7 @@ from tensyl.materials import (
     layup,
 )
 from tensyl.materials.thermal import laminate_thermal_resultants
+from tensyl.periodic.phases import LocalBuckling, LocalMode, phase_grid
 from tensyl.sections import (
     BeamSection,
     SectionProperties,
@@ -125,6 +126,9 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "LocalMode",
+    "LocalBuckling",
+    "phase_grid",
     "ConvergenceError",
     "Case",
     "Edge",
