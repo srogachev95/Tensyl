@@ -243,6 +243,11 @@ def test_matrix_free_pressure_sign_against_independent_order_search(coupled):
         assert check.ratio == pytest.approx(1 - f, abs=0.001)
         if f:
             assert check.dominant_order == ref.order
+            # A purely axisymmetric equilibrium leaves the orders uncoupled.
+            direct = ref.modes[0].resolution()[0].half_wave
+            wave = check.resolution()[0].half_wave
+            assert wave is not None and direct is not None
+            assert wave[1] == pytest.approx(direct[1], rel=1e-9)
         assert check.energy_fractions.sum() == pytest.approx(1.0)
         np.testing.assert_allclose(check.at(0.0), check.at(2.0 * np.pi), atol=1e-12)
 

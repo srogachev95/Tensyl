@@ -14,9 +14,12 @@ from scipy.sparse.linalg import ArpackNoConvergence, eigsh
 
 from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
+from tensyl.core.validity import ValidityThresholds
 from tensyl.shells._band import multiply
 from tensyl.shells._fourier import FourierTangent, orders_tuple
+from tensyl.shells._mesh import Mesh
 from tensyl.shells.loads import Case, ConvergenceError
+from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.shells.solution import Solution
 from tensyl.walls.state import _real
 
@@ -55,7 +58,18 @@ class Mode:
     residual: float
     lower_work: float
     upper_work: float
-    shape: np.ndarray = field(repr=False)
+    _amplitude: np.ndarray = field(repr=False)
+    _mesh: Mesh = field(repr=False)
+
+    @property
+    def shape(self) -> np.ndarray:
+        return self._amplitude.reshape(-1, 6)[:, ::2]
+
+    def resolution(
+        self, *, thresholds: ValidityThresholds = DEFAULT_THRESHOLDS
+    ) -> tuple[Resolution, ...]:
+        """Measure both half waves against the drawing and mesh on each part."""
+        return mode_resolution(self._mesh, (self.order,), self._amplitude[:, None], thresholds)
 
     def at(self, theta: ArrayLike) -> FloatArray:
         """Reconstruct physical displacement at angles in radians.
@@ -158,13 +172,14 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
         raise ArithmeticError(
             f"Order {n} has no resolved sign change. Check conditioning and bracket width."
         )
-    nodal = upper.constraints(n).expand(physical).reshape(-1, 6)[:, ::2]
+    amplitude = upper.constraints(n).expand(physical)
+    nodal = amplitude.reshape(-1, 6)[:, ::2]
     peak = np.unravel_index(np.argmax(abs(nodal)), nodal.shape)
     if abs(nodal[peak]) == 0.0:
         raise ArithmeticError(f"Order {n} has vanishing nodal translations. Refine the mesh.")
-    shape = nodal / nodal[peak]
+    shape = amplitude / nodal[peak]
     shape.setflags(write=False)
-    return Mode(n, float(eigenvalue), residual, before, after, shape)
+    return Mode(n, float(eigenvalue), residual, before, after, shape, upper.solution.model._mesh)
 
 
 def _combine(preload: Case, increment: Case, factor: float) -> Case:

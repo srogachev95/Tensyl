@@ -10,8 +10,11 @@ import numpy as np
 from scipy.linalg import cholesky_banded, get_blas_funcs
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
+from tensyl.core.validity import ValidityThresholds
 from tensyl.shells import _harmonics
 from tensyl.shells._fourier import evaluate, orders_tuple, polynomial, restriction
+from tensyl.shells._mesh import Mesh
+from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.walls.state import _readonly, _real
 
 dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
@@ -37,7 +40,8 @@ class CoupledStability:
     equilibrium_residual: float
     products: int
     energy_fractions: np.ndarray = field(repr=False)
-    _shape: np.ndarray = field(repr=False)
+    _amplitude: np.ndarray = field(repr=False)
+    _mesh: Mesh = field(repr=False)
     _direction: np.ndarray = field(repr=False)
 
     @property
@@ -45,10 +49,19 @@ class CoupledStability:
         """Order carrying most of the reference elastic energy of the mode."""
         return self.orders[int(np.argmax(self.energy_fractions))]
 
+    def resolution(
+        self, *, thresholds: ValidityThresholds = DEFAULT_THRESHOLDS
+    ) -> tuple[Resolution, ...]:
+        """Measure the combined shape including both phases of every trial order."""
+        q = self._amplitude
+        complex_q = np.column_stack((q[:, 0], q[:, 1::2] - 1j * q[:, 2::2]))
+        return mode_resolution(self._mesh, self.orders, complex_q, thresholds)
+
     def at(self, theta):
         """Relative nodal perturbation in axial, radial, positive azimuthal order."""
         basis = _harmonics.basis(self.orders, _real(theta, "theta"))
-        return np.einsum("...k,ijk->...ij", basis[..., 0, :], self._shape)
+        nodal = self._amplitude.reshape(-1, 6, self._amplitude.shape[1])[:, ::2]
+        return np.einsum("...k,ijk->...ij", basis[..., 0, :], nodal)
 
 
 class _Metric:
@@ -158,6 +171,7 @@ class CoupledTangent(LinearOperator):
         self.local = q[m.indices].reshape(len(m.indices), -1)
         self.args = base._args(state.case, 1.0)
         self.phi = _harmonics.basis(self.orders, np.arange(angles) * 2 * np.pi / (angles * repeat))
+        self._mesh = m
         self._indices = m.indices
         # Re-evaluate equilibrium against additional test functions.
         # Dead loads have no second variation.
@@ -200,7 +214,8 @@ class CoupledTangent(LinearOperator):
         error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
         if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
             raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
-        nodal = self.metric.expand(v).reshape((-1, 6, self.metric.columns))[:, ::2]
+        amplitude = self.metric.expand(v)
+        nodal = amplitude.reshape((-1, 6, self.metric.columns))[:, ::2]
         peak = float(np.max(abs(nodal)))
         if not peak:
             raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
@@ -212,6 +227,7 @@ class CoupledTangent(LinearOperator):
             self.equilibrium_residual,
             self.products,
             _readonly(self.metric.fractions(v)),
-            _readonly(nodal / peak),
+            _readonly(amplitude / peak),
+            self._mesh,
             _readonly(v),
         )

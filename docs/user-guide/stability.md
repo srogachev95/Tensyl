@@ -60,6 +60,11 @@ equilibrium branch. Check material strain, imperfections, load control,
 discretization and applicability independently. The solver does not
 continue through limit points or assign empirical design factors.
 
+Check [the number of grid bays in a half wave](resolution.md) with
+`candidate.resolution()`. The same check works with the coupled stability
+result. A well-resolved eigenpair can represent a wave too short for the
+smeared wall.
+
 ## Why a broad search is inexpensive
 
 Use the [same energy](../theory/shell-energy.md) as the equilibrium

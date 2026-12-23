@@ -51,6 +51,7 @@ class PreparedSection:
     frame: Frame2D
     reference: str
     validity: ValidityReport
+    context: ValidityContext | None
     assumptions: tuple[str, ...]
     thermal: ThermalResultants | None
     layers: tuple[PlateLayer, ...] = ()
@@ -294,6 +295,7 @@ def prepare(
         frame=stiffness.frame,
         reference="skin_midplane" if isinstance(wall, (Skin, Orthogrid)) else "as_supplied",
         validity=validity,
+        context=context,
         assumptions=assumptions,
         thermal=thermal,
         cell=cell,
