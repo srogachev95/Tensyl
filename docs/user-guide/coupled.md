@@ -1,0 +1,119 @@
+# How much does bending ovalize the barrel?
+
+A moment at the open end of a round tube puts one side in tension and the
+other in compression. The applied force varies once around the circumference.
+At finite deflection that same load also flattens the section. To see the
+flattening, retain at least order two in the displacement field. To see
+whether the stress has settled, add further orders and refine the meridian.
+
+Run `uv run --extra solver python docs/examples/scripts/bending.py`.
+
+```python
+--8<-- "docs/examples/scripts/bending.py"
+```
+
+The maximum midspan compression is about 245 kN/m. The radial component of
+order two at the free end has an amplitude of 2.26 mm. The 41 stations and
+72 angles in the query are output locations. Changing them does not change
+the numerical solution.
+
+## Use a physical load and a physical restraint
+
+Start with the same [shell and restraints](equilibrium.md) you would
+use for uniform pressure. Add `.fourier(orders=...)` to that prepared
+model. Include zero. Tensyl supplies a cosine and sine for every positive
+order. Give the solve a `Case` for the axisymmetric actions and use
+`loads` for any combination of the following reference loads.
+
+| Load | Physical meaning |
+|---|---|
+| `BendingMoment(moment=M, angle=β)` | An axial force per radian \(M\cos(\theta-\beta)/(\pi R)\) at the cut. Positive axial force peaks at β for positive M. |
+| `LateralForce(force=F, angle=β)` | Total force F uniformly distributed at a fixed spatial angle β in the transverse plane. |
+| `Torque(torque=T)` | A tangential force per radian \(T/(2\pi R)\) toward increasing azimuth. |
+| `RingLoad(order=n, cosine=c, sine=s)` | \(c\cos(n\theta)+s\sin(n\theta)\) in axial, radial and positive azimuthal components, force per reference radian. |
+
+Angles are in radians. The default location is `at="end"`. Select
+`at="start"` for the other cut. Loads are fixed in the reference frame.
+A pole cannot carry a ring load. The transverse force and bending moment
+require supports against lateral rigid motion and tilt. A torque needs
+a circumferential restraint. `caps=True` keeps the cut ends in planes
+normal to the reference axis for pressure work. An imposed axial force
+wave cannot do work there. Use a lateral force, or model an actual closure
+and introduce the load at a suitable cut.
+
+Use `initial=tube.solve(pressure_case)` to start from a pressure equilibrium
+on the same preparation. Supply the full target case and all target loads.
+With `steps` and no initial state the loads scale together from zero.
+`geometry="linear"` uses the tangent at the unloaded reference.
+
+## Read a station or an entire surface
+
+`result.at("barrel", u=..., theta=...)` broadcasts fractions and angles.
+Use one column of fractions and one row of angles for a rectangular grid.
+The resulting `ShellState` retains both coordinates and supports section
+recovery. For instance, on a periodic orthogrid, `state[20, 36].recover()`
+integrates the web loads at midspan and angle π. Strains and stresses
+follow the wall frame, whose second axis points against increasing theta.
+Exact poles have no unique meridional basis. Query a nearby station for
+coupled strains.
+
+`result.amplitude(n)` gives complex nodal displacements in axial, radial
+and positive azimuthal order. The physical contribution is
+\(\mathrm{Re}(q_n e^{in\theta})\). `result.reactions` gives generalized
+support actions with axes cut, nodal component and real wave. Nodal
+components are axial displacement, tangent slope, radial displacement,
+normal slope, azimuthal displacement and azimuthal slope. Real waves run
+\(1,\cos(n\theta),\sin(n\theta),\ldots\) in ascending order. The entries
+are integrated against each wave. In the example, axial reaction times
+radius less the normal slope reaction, both in the cosine of order one,
+balances the applied moment.
+
+## Which harmonics interact?
+
+The weak form follows the [same metric, change of curvature and volume
+potential](equilibrium.md) as the axisymmetric solver. The displacement and
+its two angular derivatives are evaluated in physical angle before computing
+the strains. Integrate the residual and the second variation against the
+retained waves. Newton's method updates all amplitudes together. For
+a nonuniform equilibrium even a uniform wall can couple orders. The
+positive-definiteness check on the returned tangent covers **only this
+retained space**. A bending calculation through order four can miss a
+short-wave instability.
+
+If the orders have a common divisor \(d\), the assumed response repeats
+\(d\) times. Tensyl integrates a sector of angle \(2\pi/d\). For example,
+`orders=[0, 2, 4]` imposes two identical halves. That choice excludes
+antisymmetric responses. It does not resolve individual ribs. The default
+number of samples per sector is \(4n_{\max}/d+1\), enough for the quartic
+membrane energy. The normalized director in bending makes its energy
+nonpolynomial. Increase `angles` to check angular integration.
+
+The implementation differentiates the energy in the physical field,
+then integrates pairs of angular derivatives into the meridian band.
+The cost and memory grow with the number of retained orders. Reserve
+this direct coupled solve for a small set of important harmonics.
+Use the [independent order scan](stability.md) for high-order buckling
+about an axisymmetric equilibrium.
+
+## Check the answer
+
+Run `uv run --extra solver python benchmarks/coupled.py`. This example
+uses the shell above and a 3 MN m moment. Vary one resolution at a time.
+
+| Elements | Orders | Angles | Midspan minimum N11 (kN/m) | End radial order 2 (mm) |
+|---:|---|---:|---:|---:|
+| 40 | 0–1 | 5 | −238.870 | excluded |
+| 40 | 0–2 | 9 | −244.379 | 2.22169 |
+| 40 | 0–3 | 13 | −244.925 | 2.25002 |
+| 40 | 0–4 | 17 | −244.978 | 2.25637 |
+| 80 | 0–4 | 17 | −244.980 | 2.25864 |
+| 80 | 0–4 | 33 | −244.980 | 2.25864 |
+| 80 | 0–6 | 25 | −244.988 | 2.25913 |
+
+At small load the tube formula follows from integrating the axial stress
+times the arm \(R\cos\theta\) over the circumference. The peak line load
+is \(M/(\pi R^2)\). At 1 MN m the linear shell gives 79,577.33 N/m at
+midspan against 79,577.47 N/m by this calculation. The tests also check
+reaction work, rotation of the full solution, the derivative of the
+assembled residual, symmetry between a repeated sector and full revolution,
+and the quadratic growth of ovalization in the small-load limit.

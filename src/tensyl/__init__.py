@@ -109,7 +109,15 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
-from tensyl.shells.loads import Case, ConvergenceError, Edge
+from tensyl.shells.loads import (
+    BendingMoment,
+    Case,
+    ConvergenceError,
+    Edge,
+    LateralForce,
+    RingLoad,
+    Torque,
+)
 from tensyl.walls import (
     MemberResponse,
     Orthogrid,
@@ -126,6 +134,10 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "BendingMoment",
+    "LateralForce",
+    "Torque",
+    "RingLoad",
     "LocalMode",
     "LocalBuckling",
     "phase_grid",

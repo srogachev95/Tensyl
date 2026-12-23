@@ -65,6 +65,7 @@ nav:
   - Using the Results:
       - Tank Equilibrium: user-guide/equilibrium.md
       - Fourier Buckling: user-guide/stability.md
+      - Bending and Ovalization: user-guide/coupled.md
       - Loads, Mass, and Reports: user-guide/homogenization.md
       - Files and Design Sweeps: user-guide/external-workflows.md
       - Sampled Stiffness: examples/sampled-stiffness-atlas.md

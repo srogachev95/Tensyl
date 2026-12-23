@@ -1,0 +1,310 @@
+"""Nonlinear equilibrium of a small set of coupled circumferential harmonics."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from math import gcd
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from tensyl.core.typing import FloatArray
+from tensyl.shells import _harmonics
+from tensyl.shells._band import Band
+from tensyl.shells._fourier import orders_tuple, restriction
+from tensyl.shells._newton import iterate
+from tensyl.shells.kinematics import measures
+from tensyl.shells.loads import Case, EndLoad
+from tensyl.shells.solution import ShellState, Solution, station
+from tensyl.walls.state import _readonly, _real
+
+if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
+
+
+class _Layout:
+    """Node-major harmonic blocks. Ties at poles relate sine and cosine terms."""
+
+    def __init__(self, model: PreparedAssembly, case: Case, orders):
+        m = model._mesh
+        width = 2 * len(orders) - 1
+        self.width = width
+        self.size = m.size * width
+        self.ties = []
+        fixed = []
+        for j, n in enumerate(orders):
+            block = restriction(model, case, n)
+            if not j:
+                fixed.extend(block.fixed * width)
+                continue
+            c = 2 * j - 1
+            fixed.extend(block.fixed * width + c)
+            fixed.extend(block.fixed * width + c + 1)
+            # Re((c-i s) exp(i n theta)). A factor i*r relates the real
+            # and imaginary parts with opposite signs.
+            for a, b, ratio in block.ties:
+                self.ties.extend(
+                    [
+                        (a * width + c + 1, b * width + c, ratio.imag),
+                        (a * width + c, b * width + c + 1, -ratio.imag),
+                    ]
+                )
+        indices = 6 * width * np.arange(len(m.indices))[:, None] + np.arange(12 * width)
+        self.band = Band(indices, self.size, np.asarray(sorted(fixed), dtype=int))
+
+    def expand(self, q):
+        if not self.ties:
+            return q
+        q = q.copy()
+        for kept, removed, ratio in self.ties:
+            q[removed] = ratio * q[kept]
+        return q
+
+    def reduce(self, forces, K):
+        if not self.ties:
+            return forces, K
+        forces = forces.copy()
+        K = K.copy()
+        for kept, removed, ratio in self.ties:
+            e = 0 if kept < 6 * self.width else -1
+            start = self.band.indices[e, 0]
+            a, b = kept - start, removed - start
+            forces[e, a] += ratio * forces[e, b]
+            K[e, :, a] += ratio * K[e, :, b]
+            K[e, a, :] += ratio * K[e, b, :]
+        return forces, K
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class HarmonicSolution:
+    """One finite Fourier equilibrium, with both phases at every nonzero order.
+
+    positive_definite refers to the retained coupled subspace. Higher
+    orders can still contain unstable modes. Reactions are generalized
+    forces at the two cuts, conjugate to 1, cos, sin, ... in model order.
+    """
+
+    model: HarmonicModel = field(repr=False)
+    case: Case
+    loads: tuple[EndLoad, ...]
+    geometry: Literal["linear", "nonlinear"]
+    iterations: int
+    residual: float
+    correction: float
+    positive_definite: bool
+    reactions: FloatArray = field(repr=False)
+    _q: FloatArray = field(repr=False)
+    _tangent: FloatArray = field(repr=False)
+
+    def amplitude(self, order: int) -> np.ndarray:
+        """Nodal displacement vector q_n for Re(q_n exp(i n theta)), in x,r,theta."""
+        if order not in self.model.orders:
+            raise ValueError(f"Order {order} was not retained. Choose from {self.model.orders}.")
+        i = self.model.orders.index(order)
+        q = self._q.reshape((-1, 6, self.model.width))[:, ::2, :]
+        if i == 0:
+            return q[..., 0]
+        amplitude = q[..., 2 * i - 1] - 1j * q[..., 2 * i]
+        amplitude.setflags(write=False)
+        return amplitude
+
+    def at(
+        self, part: str, *, u: ArrayLike, theta: ArrayLike, side: Literal["left", "right"] = "right"
+    ) -> ShellState:
+        """Sample in physical space before computing strains. u and theta broadcast.
+
+        Use radians for theta. The meridional basis at a pole is undefined
+        for general harmonics, so request a station away from the exact pole.
+        """
+        coordinates, angles = np.broadcast_arrays(_real(u, "u"), _real(theta, "theta"))
+        base = self.model.base
+        coords, positions, shell, ref, shape, elements = station(
+            base, part, u=coordinates, side=side
+        )
+        if np.any(ref[:, 0, 0] == 0.0):
+            raise ValueError("Sample coupled strains away from the exact pole.")
+        q = self._q.reshape((-1, self.model.width))[base._mesh.indices[elements]]
+        value = np.einsum("aijk,akm->aijm", shape[:, 0], q)
+        phi = _harmonics.basis(self.model.orders, angles.ravel())
+        field = _harmonics.fields(value, phi, np)
+        if self.geometry == "linear":
+            eta = measures(1.0e-24j * field, ref[:, 0])[0].imag / 1.0e-24
+        else:
+            eta = measures(field, ref[:, 0])[0]
+        eta = eta.reshape(coords.shape + (6,))
+        state = shell.section.evaluate(
+            strain=eta[..., :3],
+            curvature=eta[..., 3:],
+            delta_temperature=self.case.delta_temperature,
+            bay_pressure=self.case.pressure
+            if shell.section.pressure_resultants is not None
+            else 0.0,
+        )
+        return ShellState(
+            state.section,
+            state.strain,
+            state.curvature,
+            state.membrane_force,
+            state.moment,
+            state.delta_temperature,
+            state.bay_pressure,
+            part,
+            _readonly(coords),
+            _readonly(np.asarray(positions.x)),
+            _readonly(np.asarray(positions.radius)),
+            _readonly(field[:, 0].reshape(coords.shape + (3,))),
+            _readonly(angles.copy()),
+        )
+
+
+class HarmonicModel:
+    """Fixed Fourier space on a prepared meridian, built with model.fourier()."""
+
+    def __init__(self, base: PreparedAssembly, orders: Iterable[int], angles: int | None):
+        self.base = base
+        self.orders = tuple(sorted(orders_tuple(orders)))
+        if self.orders[0] != 0 or len(self.orders) < 2:
+            raise ValueError("Include order zero and at least one positive Fourier order.")
+        self.width = 2 * len(self.orders) - 1
+        self.repeats = gcd(*self.orders)
+        # Integrate quartic membrane terms exactly on the repeated sector.
+        # The normalized normal makes bending nonpolynomial. Refine angles.
+        minimum = 4 * self.orders[-1] // self.repeats + 1
+        if angles is None:
+            angles = minimum
+        if type(angles) is not int or angles < minimum:
+            raise ValueError(f"Use at least {minimum} angles per repeated sector.")
+        self.angles = angles
+        self._phi = _harmonics.basis(
+            self.orders, np.arange(angles) * (2 * np.pi / (angles * self.repeats))
+        )
+        self._layouts: dict[tuple[bool, bool], _Layout] = {}
+        self._linear = None
+
+    def __repr__(self):
+        return f"HarmonicModel(orders={self.orders}, angles={self.angles}, repeats={self.repeats})"
+
+    def _layout(self, case):
+        key = (case.caps, bool(case.axial_force))
+        if key not in self._layouts:
+            self._layouts[key] = _Layout(self.base, case, self.orders)
+        return self._layouts[key]
+
+    def _forces(self, case, loads):
+        base = self.base
+        force = np.zeros((len(base._mesh.nodes), 6, self.width))
+        force[0, 0, 0] = -case.axial_force / (2 * np.pi)
+        force[-1, 0, 0] = case.axial_force / (2 * np.pi)
+        cuts = [e for e in (base.start, base.end) if e is not None]
+        lateral = sum(e.radial or e.circumferential for e in cuts)
+        tilt = case.caps or any(e.axial or e.rotation for e in cuts)
+        for load in loads:
+            if not isinstance(load, EndLoad):
+                raise TypeError("Use BendingMoment, LateralForce, Torque or RingLoad.")
+            at = load.at
+            idx = 0 if at == "start" else -1
+            edge = base.start if idx == 0 else base.end
+            if edge is None:
+                raise ValueError(f"The {at} is a pole. Apply ring loads at an open cut.")
+            action = load._ring(float(base._mesh.nodes[idx, 1]))
+            n = action.order
+            if n not in self.orders:
+                raise ValueError(f"Include order {n} to represent this load.")
+            if n == 1 and (not lateral or (lateral < 2 and not tilt)):
+                raise ValueError("Order one end loads need physical lateral and tilt restraints.")
+            if n == 0 and action.cosine[2] and not any(e.circumferential for e in cuts):
+                raise ValueError("A torque needs a circumferential support.")
+            held = (edge.axial or (case.caps and n > 0), edge.radial, edge.circumferential)
+            if any(
+                h and (c or s) for h, c, s in zip(held, action.cosine, action.sine, strict=True)
+            ):
+                raise ValueError(f"Load at {at!r} acts on a restrained component or planar cap.")
+            if n == 0:
+                force[idx, ::2, 0] += action.cosine
+            else:
+                k = 2 * self.orders.index(n) - 1
+                # The angular means of cos² and sin² are both one half.
+                force[idx, ::2, k] += 0.5 * np.asarray(action.cosine)
+                force[idx, ::2, k + 1] += 0.5 * np.asarray(action.sine)
+        return force.reshape(-1)
+
+    def solve(
+        self,
+        case: Case,
+        *,
+        loads: Iterable[EndLoad] = (),
+        geometry: Literal["linear", "nonlinear"] = "nonlinear",
+        steps: int = 1,
+        max_iterations: int = 24,
+        tolerance: float = 1e-8,
+        initial: Solution | HarmonicSolution | None = None,
+    ) -> HarmonicSolution:
+        """Solve simultaneous Fourier equilibrium from zero or a compatible equilibrium.
+
+        Supply the axisymmetric case and reference end loads. An axisymmetric
+        initial solution can seed pressure before applying nonuniform actions.
+        """
+        base = self.base
+        base._check_case(case)
+        loads = tuple(loads)
+        applied = self._forces(case, loads)
+        layout = self._layout(case)
+        band = layout.band
+        q0 = None
+        if initial is not None:
+            if isinstance(initial, Solution) and initial.model is base:
+                q0 = np.zeros(layout.size)
+                q0[:: self.width] = initial._q
+            elif isinstance(initial, HarmonicSolution) and initial.model is self:
+                q0 = initial._q
+            else:
+                raise ValueError("Start from this model or its original axisymmetric preparation.")
+
+        def assemble(q, fraction):
+            local = layout.expand(q)[band.indices]
+            args = base._args(case, fraction)
+            if geometry == "linear":
+                zero = np.zeros_like(local)
+                if self._linear is None:
+                    self._linear = _harmonics.derivatives(
+                        zero, *base._args(case, 0.0), phi=self._phi
+                    )[1]
+                K = self._linear
+                F = _harmonics.residual(zero, *args, phi=self._phi) + np.einsum(
+                    "eij,ej->ei", K, local
+                )
+            else:
+                F, K = _harmonics.derivatives(local, *args, phi=self._phi)
+            forces, K = layout.reduce(F, K)
+            return band.scatter(forces) - fraction * applied, K
+
+        result = iterate(
+            assemble,
+            case=case,
+            geometry=geometry,
+            steps=steps,
+            max_iterations=max_iterations,
+            tolerance=tolerance,
+            band=band,
+            scale=np.repeat(base._scale, self.width),
+            length=base._length,
+            load_scale=max(base._load_scale(case), float(np.max(abs(applied)))),
+            extension_index=-6 * self.width,
+            initial=q0,
+        )
+        reactions = 2 * np.pi * result.constrained.reshape(-1, 6, self.width)[[0, -1]]
+        return HarmonicSolution(
+            self,
+            case,
+            loads,
+            geometry,
+            result.iterations,
+            result.residual,
+            result.correction,
+            result.positive,
+            _readonly(reactions),
+            _readonly(layout.expand(result.q)),
+            _readonly(result.tangent),
+        )

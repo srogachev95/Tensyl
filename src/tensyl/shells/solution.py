@@ -29,10 +29,12 @@ class ShellState(SectionState):
     x: FloatArray
     radius: FloatArray
     displacement: FloatArray
+    theta: FloatArray
 
     def _select(self, index, vector):
         return {
             "u": _readonly(np.asarray(self.u[index])),
+            "theta": _readonly(np.asarray(self.theta[index])),
             "x": _readonly(np.asarray(self.x[index])),
             "radius": _readonly(np.asarray(self.radius[index])),
             "displacement": _readonly(self.displacement[vector]),
@@ -150,6 +152,7 @@ class Solution:
             _readonly(np.asarray(positions.x)),
             _readonly(np.asarray(positions.radius)),
             _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
+            _readonly(np.zeros_like(coords)),
         )
 
     def stability(self, *, orders: Iterable[int]) -> StabilityCheck:
