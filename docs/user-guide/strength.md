@@ -69,3 +69,24 @@ wave. The exact pole of a coupled problem is omitted. A half sampling
 interval replaces that endpoint. `angles` controls reporting separately
 from the angular integration in the nonlinear solve. Refine both along
 with the mesh and order range. A sampled maximum can miss an extremum.
+
+## Follow one response through many cases
+
+Define a `Probe` when the location and quantity are known. The same
+probe works on both equilibria in the example. A probe follows the
+specified parameter and angle, even when the maximum moves elsewhere.
+
+```python
+rib = ts.Probe("barrel", "axial_stress", u=0.96875, theta=np.deg2rad(210),
+               member="stringer", fiber="inward")
+print(rib(pressure), rib(side))
+```
+
+Use `axial`, `radial` or `circumferential` for displacement.
+`strain11`, `strain22`, `shear12`, `curvature11`, `curvature22` and
+`twist12` are total section strains in engineering convention.
+`N11`, `N22`, `N12`, `M11`, `M22` and `M12` are mechanical line
+resultants. For `sigma11`, `sigma22`, `tau12` or `von_mises` choose
+an inward or outward skin fiber. Member `axial_stress` also accepts
+the centroid. Choose `side="left"` for the incident element at the
+smaller station. The default at an internal node is the right element.

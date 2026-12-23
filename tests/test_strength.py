@@ -163,3 +163,30 @@ def test_strain_lengths_on_prescribed_displacement_fields():
         (0.0, 0.08 * np.sin(3 * step) / (2 * step)), abs=1e-11
     )
     assert "hoop_pitch_over_strain_length" in report.findings
+
+
+def test_probe_identity_and_feature_requirements():
+    solution = barrel(GRID).solve(PRESSURE)
+    result = solution.at("wall", u=0.37, theta=0.5)
+    for name, value in (
+        ("N22", result.membrane_force[1]),
+        ("M12", result.moment[2]),
+        ("radial", result.radial),
+        ("twist12", result.curvature[2]),
+    ):
+        assert ts.Probe("wall", name, u=0.37, theta=0.5)(solution) == pytest.approx(float(value))
+    for name, member, value in (
+        ("sigma22", None, result.skin_stress(face="outward")[1]),
+        ("von_mises", None, ts.von_mises(result.skin_stress(face="outward"))),
+        ("axial_stress", "ring", result.recover().axial_stress(member=1, fiber="outward")),
+    ):
+        probe = ts.Probe("wall", name, u=0.37, theta=0.5, member=member, fiber="outward")
+        assert probe(solution) == pytest.approx(float(value))
+    with pytest.raises(ValueError, match="fiber"):
+        ts.Probe("wall", "von_mises", u=0.0)
+    with pytest.raises(ValueError, match="member"):
+        ts.Probe("wall", "axial_stress", u=0.3, fiber="inward")
+    with pytest.raises(ValueError, match="station"):
+        ts.Probe("wall", "N11", u=-0.1)
+    with pytest.raises(ValueError, match="Unknown quantity"):
+        ts.Probe("wall", "stress", u=0.2)

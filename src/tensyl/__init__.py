@@ -119,6 +119,7 @@ from tensyl.shells.loads import (
     RingLoad,
     Torque,
 )
+from tensyl.shells.probe import Probe
 from tensyl.shells.strength import strength
 from tensyl.walls import (
     LoadSplit,
@@ -137,6 +138,7 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "Probe",
     "strength",
     "PlateLayer",
     "principal_stresses",
