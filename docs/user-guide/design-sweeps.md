@@ -96,3 +96,34 @@ The models share interpolation, integration points and assembly indices.
 Each owns its stiffness, thermal data and linearization. Earlier solutions
 remain attached to their original drawing. A change that also moves the
 physical reference surface requires a new meridian.
+
+## Change several parts on the same tank
+
+In the [equilibrium example](equilibrium.md) both heads share a stock
+gauge. Pair the two heads while varying the barrel independently. Use
+a length-three column for the heads and a length-four row for the
+barrel. The fourth barrel entry demonstrates a rejected candidate.
+
+```python
+sheet = ts.Skin(thickness=0.003, material=wall.material)
+heads = ts.SkinSweep(sheet, thickness=np.array([0.002, 0.003, 0.004])[:, None])
+barrels = ts.OrthogridSweep(wall, skin_thickness=[0.001, 0.002, 0.003, 0.0])
+trade = model.designs({"aft": heads, "forward": heads, "barrel": barrels})
+print(trade.shape)               # (3, 4)
+print(trade.candidates())        # 12 rows including 3 rejected designs
+selected = trade.design(1)
+print(selected.assembly.mass)    # 393.083 kg
+```
+
+`trade.candidates(start=4, stop=8)` returns a slice of the Polars table.
+`candidate` is a global, zero-based C-order index. Columns such as
+`aft.thickness` identify the drawing dimensions. `valid` and `diagnostic`
+describe construction errors. `mass` is null for invalid geometry or
+missing density. A successful geometry check is only the first step.
+
+For alternate materials or topologies, supply a `ts.SectionSweep` of
+prepared sections. The `part.choice` column identifies the flat index
+in that catalog. For example, `ts.SectionSweep([ts.prepare(cell) for cell
+in cells])` accepts any of the [named patterns](rib-patterns.md).
+Call `trade.design(i)` to inspect the full drawing and run a selected
+design with the same equilibrium, stability and strength tools.

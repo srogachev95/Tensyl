@@ -21,7 +21,9 @@ from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicModel
+    from tensyl.shells.designs import DesignSweep
     from tensyl.shells.stability import BucklingResult
+    from tensyl.walls.population import Population
 
 
 def _restraints(nodes, start: Edge | None, end: Edge | None):
@@ -84,6 +86,12 @@ class PreparedAssembly:
     def free_dofs(self) -> int:
         """Number of unconstrained order-zero unknowns, including torsion."""
         return self._mesh.size - len(self._band.fixed)
+
+    def designs(self, parts: Mapping[str, Population]) -> DesignSweep:
+        """Broadcast design axes across named parts while retaining this meridian."""
+        from tensyl.shells.designs import DesignSweep
+
+        return DesignSweep(self, parts)
 
     def with_sections(self, sections: Mapping[str, PreparedSection]) -> PreparedAssembly:
         """Return an independent model on the same meridian, restraints and quadrature.
