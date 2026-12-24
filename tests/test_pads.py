@@ -2,7 +2,6 @@
 
 import numpy as np
 import pytest
-from scipy.special import roots_legendre
 
 import tensyl as ts
 
@@ -10,6 +9,8 @@ pytest.importorskip("jax")
 
 
 def test_narrow_pad_gram_and_applied_work():
+    from scipy.special import roots_legendre
+
     p = ts.Pattern(count=4, width=0.0003, angle=1.1)
     n = (0, 1, 3, 4, 5, 16)
     radius = 2.7
@@ -74,10 +75,17 @@ def test_offset_sleeve_free_gaps_full_matrix_and_one_loaded_arc():
         assert rows["traction_axial"][0] == pytest.approx(
             5e8 * rows["slip_axial"][0] + 0.5e8 * rows["slip_radial"][0]
         )
+        # Rotating the pads and their single load together changes
+        # the coefficients but preserves both the pencil and its limit.
+        limit = m.capability(replace(a, axial=-1e9), orders=range(5), method="linear")
+        assert limit.status == "linear_estimate"
+        assert "coupled_basis_edge" in limit.findings
         if phase == 0.15:
             reference = pads["axial"].to_numpy()
+            prediction = limit.prediction
         else:
             np.testing.assert_allclose(pads["axial"], reference, atol=1e-6)
+            assert limit.prediction == pytest.approx(prediction, rel=1e-8)
 
 
 def test_arc_projection_is_recomputed_when_testing_omitted_orders():
