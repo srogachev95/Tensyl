@@ -1324,6 +1324,7 @@ dependencies = [
 [package.optional-dependencies]
 solver = [
     { name = "jax" },
+    { name = "numpy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "polars" },
     { name = "scipy" },
 ]
@@ -1345,6 +1346,7 @@ dev = [
 requires-dist = [
     { name = "jax", marker = "extra == 'solver'", specifier = ">=0.8.0" },
     { name = "numpy", specifier = ">=2.0" },
+    { name = "numpy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'solver'", specifier = ">=2.3.5" },
     { name = "polars", marker = "extra == 'solver'", specifier = ">=1.30" },
     { name = "pydantic", specifier = ">=2.12" },
     { name = "pyyaml", specifier = ">=6.0.3" },

@@ -51,6 +51,8 @@ Changelog = "https://github.com/srogachev95/Tensyl/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 solver = [
     "jax>=0.8.0",
+    # Avoid spurious matmul warnings in the macOS arm64 wheel. See installation notes.
+    "numpy>=2.3.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "polars>=1.30",
     "scipy>=1.15",
 ]

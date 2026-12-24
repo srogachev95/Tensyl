@@ -16,6 +16,14 @@ explains the output. The base dependencies suffice for the section
 calculator. The solver extra adds JAX, SciPy and Polars. Importing
 Tensyl leaves the numerical solver unloaded.
 
+On Apple Silicon the solver extra requests NumPy 2.3.5 or later. With
+NumPy 2.0.2 on the test Mac, matrix products in the joint transformation
+and in SciPy emitted divide, overflow and invalid warnings even for the
+packaged tank. The reported bracket and mode agreed with the locked build.
+Changing only NumPy to 2.3.5 eliminated the warnings across 63 installed
+wheel tests with runtime warnings raised as errors. Keep numerical
+warnings enabled when investigating other hardware or designs.
+
 ## Published section tools
 
 To use the published section tools with Python 3.12 or later, run
