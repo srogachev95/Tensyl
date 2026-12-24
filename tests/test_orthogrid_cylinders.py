@@ -1,0 +1,59 @@
+"""Independent published uniform-section anchors for the shell and its load datum."""
+
+import runpy
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("jax")
+CHECK = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "benchmarks/orthogrid_cylinders.py")
+)
+
+
+def test_design_one_axial_stiffness_and_linear_mode_pair():
+    # NASA/TM-2010-216876, pp. 3–5. Section values are rounded to three
+    # significant figures. Allow one unit in the final displayed place.
+    model = CHECK["model"](1, "inward")
+    s = model.assembly.parts["wall"].section
+    assert s.A[0, 0] == pytest.approx(1.67e6, abs=1e4)
+    assert s.D[0, 0] - s.B[0, 0] ** 2 / s.A[0, 0] == pytest.approx(1.91e5, abs=1e3)
+    value, orders, pair = CHECK["linear_reference"](model, pair=True)
+    assert orders == (10,) and pair[0][1] == 4
+    assert value == pytest.approx(3034, rel=0.005)
+    # Independent dense generalized eigenproblem and the sign change
+    # should agree to well within 0.001 kip on this same discrete system.
+    assert value == pytest.approx(pair[0][0], abs=0.001)
+    assert pair[1][1] == 3 and 0 < pair[1][0] - value < 0.002 * value
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_uniform_orthogrid_placements(side):
+    for i, reference in enumerate(CHECK["STAGS"][side], start=1):
+        m = CHECK["model"](i, side)
+        if (i, side) != (1, "inward"):
+            value, _, _ = CHECK["linear_reference"](m)
+            # Linear comparison from Tables 2.1 and 6.2. The slenderest
+            # wall differs by 1.1%, so retain a 1.3% regression bound.
+            assert value == pytest.approx(reference, rel=0.013)
+        result = CHECK["updated"](m)
+        assert result.status == "bracketed"
+        assert result.order == (16 if i == 3 else 10)
+        # Different stability operators. Bound observed formulation
+        # sensitivity rather than equating nonlinear and linear results.
+        assert 1000 * result.factor == pytest.approx(
+            reference, rel=0.012 if side == "inward" else 0.042
+        )
+        assert result.max_residual <= 2e-9
+        assert result.modes[0].resolution()[0].needs_review
+
+
+def test_shifted_end_band_keeps_common_skin_datum():
+    for side, sign in [("inward", -1), ("outward", 1)]:
+        model = CHECK["model"](1, side, ends=True)
+        s = model.assembly.parts["left"].section
+        np.testing.assert_allclose(s.B, sign * (0.325 - 0.1) / 2 * s.A, rtol=5e-15)
+        state = CHECK["updated"](model)
+        assert state.order == 10
+        assert max(state.upper_state.joints()["normal_gap"]) < 1e-13
