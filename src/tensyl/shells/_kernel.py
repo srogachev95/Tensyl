@@ -91,3 +91,12 @@ def batch_derivatives(q, shape, reference, weights, abd, thermal, pressure):
     with jax.enable_x64():
         forces, matrices = _batch(q, shape, reference, weights, abd, thermal, pressure)
         return np.asarray(forces), np.asarray(matrices)
+
+
+_modal_batch = jax.jit(jax.vmap(_modal, in_axes=(0, None, None, None, 0, 0, 0)))
+
+
+def batch_modal(q, shape, reference, weights, abd, thermal, pressure):
+    """Build one set of polynomial coefficients per updated equilibrium."""
+    with jax.enable_x64():
+        return np.asarray(_modal_batch(q, shape, reference, weights, abd, thermal, pressure))

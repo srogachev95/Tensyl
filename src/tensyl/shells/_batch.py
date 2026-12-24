@@ -155,3 +155,51 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
             q[active] += dq[active]
         error[active] = f"iteration_limit_step_{step}"
     return Equilibria(q, iterations, residual, correction, positive, error)
+
+
+class StabilityScan:
+    """Share support maps for all candidate tangents with the same load definitions."""
+
+    def __init__(self, model, cases, orders):
+        from tensyl.shells._fourier import orders_tuple, restriction
+
+        self.orders = orders_tuple(orders)
+        self.mesh = model._mesh
+        self.boundaries = {}
+        keys = {min(n, 3) for n in self.orders}
+        for case in cases:
+            maps = {n: restriction(model, case, n) for n in keys}
+            self.boundaries[case.name] = {n: maps[min(n, 3)] for n in self.orders}
+
+    def evaluate(self, coefficients, cases, state):
+        from tensyl.shells._fourier import nonpositive
+
+        valid = state.error == ""
+        result: list[list[int] | None] = [None] * len(cases)
+        if not np.any(valid):
+            return result
+        if self.orders == (0,):
+            return [
+                ([] if sign else [0]) if ok else None
+                for ok, sign in zip(valid, state.positive, strict=True)
+            ]
+        m = self.mesh
+        local = _kernel.batch_modal(
+            np.where(valid[:, None], state.q, 0.0)[:, m.indices],
+            m.shape,
+            m.reference,
+            m.weights,
+            *coefficients,
+        )
+        poly = np.stack([bands(local[:, :, i]) for i in range(5)], axis=1)
+        del local
+        for i in np.flatnonzero(valid):
+            try:
+                result[i] = list(
+                    nonpositive(poly[i], self.orders, self.boundaries[cases[i].name].__getitem__)
+                )
+            except ArithmeticError:
+                # Keep an indeterminate stability result distinct from a resolved
+                # equilibrium and from a failed Cholesky pivot.
+                continue
+        return result

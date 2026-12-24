@@ -108,6 +108,28 @@ def run(n, count, size):
         print(f"process peak {rss / (2**20 if sys.platform == 'darwin' else 2**10):.1f} MiB")
 
 
+def resolution():
+    """Repeat an external-pressure false negative under independent mesh refinement."""
+    cases = [ts.Case(name="vacuum", pressure=-40_000), ts.Case(name="proof", pressure=110_000)]
+    for n in (12, 24, 40, 60, 80):
+        study = population(n, 6)
+        orders = range(81)
+        timings = []
+        for _ in range(4):
+            start = perf_counter()
+            checks = study.solve(cases, probes=probes, size=6, orders=orders)
+            timings.append(perf_counter() - start)
+        row = checks.row(0, named=True)
+        assert checks["converged"].all()
+        comparison = study.design(0).solve(cases[0]).stability(orders=orders)
+        assert list(comparison.nonpositive) == row["nonpositive_orders"]
+        print(
+            f"{4 * n} elements, orders 0 through 80, "
+            f"{len(checks) / median(timings[1:]):.0f} pairs/s, first vacuum residual "
+            f"{row['residual']:.3g}, nonpositive {row['nonpositive_orders']}"
+        )
+
+
 if __name__ == "__main__":
     print(
         platform.platform(),
@@ -122,3 +144,4 @@ if __name__ == "__main__":
     )
     run(8, 256, 64)
     run(40, 64, 32)
+    resolution()

@@ -128,6 +128,7 @@ class DesignSweep:
         cases: Case | Iterable[Case],
         *,
         probes: Mapping[str, Probe] | None = None,
+        orders: Iterable[int] | None = None,
         size: int = 32,
         start: int = 0,
         stop: int | None = None,
@@ -143,7 +144,7 @@ class DesignSweep:
         """
         import polars as pl
 
-        from tensyl.shells._batch import equilibrate, inputs
+        from tensyl.shells._batch import StabilityScan, equilibrate, inputs
         from tensyl.shells._batch_probe import locate, readings
         from tensyl.shells._newton import controls
 
@@ -166,6 +167,9 @@ class DesignSweep:
         reserved.update(
             ("case", "iterations", "residual", "correction", "converged", "positive_definite")
         )
+        scan = None if orders is None else StabilityScan(self.model, items, orders)
+        if scan is not None:
+            reserved.update(("checked_orders", "nonpositive_orders", "orders_positive"))
         if reserved.intersection(probes):
             raise ValueError(
                 f"Probe names collide with columns {sorted(reserved.intersection(probes))}."
@@ -206,15 +210,32 @@ class DesignSweep:
                 ],
             )
             data.update(results)
-            yield pl.DataFrame(
-                data, nan_to_null=True, schema_overrides={"positive_definite": pl.Boolean}
-            ).head(count)
+            schema = {"positive_definite": pl.Boolean}
+            if scan is not None:
+                failed = scan.evaluate(coefficients, group, state)
+                data["checked_orders"] = [
+                    list(scan.orders) if bad is not None else None for bad in failed
+                ]
+                data["nonpositive_orders"] = failed
+                data["orders_positive"] = [not bad if bad is not None else None for bad in failed]
+                schema.update(
+                    checked_orders=pl.List(pl.Int64),
+                    nonpositive_orders=pl.List(pl.Int64),
+                    orders_positive=pl.Boolean,
+                )
+                for j, bad in enumerate(failed):
+                    if ok[j] and bad is None:
+                        data["diagnostic"][j] = (
+                            data["diagnostic"][j] + " indeterminate_stability"
+                        ).strip()
+            yield pl.DataFrame(data, nan_to_null=True, schema_overrides=schema).head(count)
 
     def solve(
         self,
         cases: Case | Iterable[Case],
         *,
         probes: Mapping[str, Probe] | None = None,
+        orders: Iterable[int] | None = None,
         size: int = 32,
         start: int = 0,
         stop: int | None = None,
@@ -229,6 +250,7 @@ class DesignSweep:
             self.chunks(
                 cases,
                 probes=probes,
+                orders=orders,
                 size=size,
                 start=start,
                 stop=stop,

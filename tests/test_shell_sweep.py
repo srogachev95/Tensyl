@@ -260,3 +260,33 @@ def test_batched_lower_band_equals_independent_dense_residual_derivative():
         dense[b.fixed, b.fixed] = 1.0
         for d in range(12):
             np.testing.assert_array_equal(band[d, : b.size - d], np.diag(dense, -d))
+
+
+def test_population_fourier_screen_preserves_order_coverage_and_nonpositive_tangents():
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(GRID), elements=32)
+    m = ts.Assembly({"tank": part}).prepare(
+        start=ts.Edge(axial=True, radial=True, circumferential=True),
+        end=ts.Edge(radial=True, circumferential=True),
+    )
+    population = m.designs({"tank": ts.OrthogridSweep(GRID, skin_thickness=[0.002, 0.004, 0.0])})
+    cases = [
+        ts.Case(name="vacuum", pressure=-48000, caps=True),
+        ts.Case(name="fill", pressure=50000, caps=True),
+    ]
+    orders = range(31)
+    table = population.solve(cases, size=7, orders=orders)
+    assert table["orders_positive"][0] is False
+    assert table["positive_definite"][0] is True
+    assert table["orders_positive"][1] is True
+    assert table["orders_positive"][4] is None
+    for row in table.iter_rows(named=True):
+        if not row["converged"]:
+            assert row["nonpositive_orders"] is None and row["checked_orders"] is None
+        else:
+            case = next(case for case in cases if case.name == row["case"])
+            check = population.design(row["candidate"]).solve(case).stability(orders=orders)
+            assert row["checked_orders"] == list(orders)
+            assert row["nonpositive_orders"] == list(check.nonpositive)
+            assert row["orders_positive"] == check.positive_definite
+    with pytest.raises(ValueError, match="unique"):
+        population.solve(cases, orders=[0, 2, 2])

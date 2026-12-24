@@ -187,3 +187,38 @@ include the runtime and prior compilations. All 640 pairs converged, with
 maximum relative probe difference below 5 × 10⁻¹⁴ on the replay subset.
 The two meshes measure cost at different resolutions. The coarse timing
 does not establish resolution at a head junction.
+
+## Check stability at the applied load
+
+Pass `orders=range(81)` to `trade.solve` or `trade.chunks` to test
+the updated tangent over orders 0 through 80 at every converged design
+and case. `checked_orders` records coverage. `nonpositive_orders`
+lists failed Cholesky checks. `orders_positive` is true only if all
+tested orders passed. An indeterminate check or missing equilibrium
+leaves these columns null. The separate `positive_definite` column
+always describes order zero.
+
+This is a check at the specified load. A tangent can lose and regain
+positive definiteness on a path. Use `trade.design(i).buckling(...)`
+to bracket the first observed loss from a stated preload, recover
+the shape and [assess grid spacing](resolution.md).
+
+### A converged equilibrium can miss an unstable mode
+
+The first design in `benchmarks/assembly.py` has 2 mm heads, 1.5 mm
+barrel skin and 2 mm blades. The two 1.5 m radius heads have depth
+0.75 m. The barrel is 4 m long. Apply 40 kPa external pressure.
+Check all orders 0 through 80 and refine the mesh with half the
+elements on the barrel and a quarter on each head.
+
+| Elements | Relative equilibrium residual | Nonpositive orders |
+|---:|---:|---|
+| 48 | 1.5 × 10⁻¹⁴ | None |
+| 96 | 1.9 × 10⁻¹² | 0, 1, 2 |
+| 160 | 3.9 × 10⁻¹² | 0, 1, 2, 3 |
+| 240 | 3.7 × 10⁻¹² | 0, 1, 2, 3 |
+| 320 | 2.9 × 10⁻¹² | 0, 1, 2, 3 |
+
+The shortest solve has the smallest force residual and misses the
+loss. Establish adequate resolution on limiting designs before trusting
+a coarse screen over the rest of the population.
