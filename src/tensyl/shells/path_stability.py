@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from tensyl.core._validation import positive_number
 from tensyl.shells._fourier import FourierTangent, orders_tuple
 from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.cyclic import CyclicTangent
 from tensyl.shells.solution import Solution
 from tensyl.shells.stability import Mode, _mode
 
@@ -25,6 +26,7 @@ class PathSample:
     equilibrium_residual: float
     nonpositive: tuple[int, ...] | None
     ratio: float | None
+    family_ratios: tuple[tuple[int, float], ...] = ()
 
     @property
     def failed(self):
@@ -85,11 +87,14 @@ class PathBuckling:
 class _Trial:
     point: PathPoint
     sample: PathSample
-    operator: FourierTangent | CoupledTangent
+    operator: FourierTangent | CoupledTangent | CyclicTangent
     check: CoupledStability | None
 
 
-def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance):
+def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance, cyclic):
+    if type(cyclic) is not bool:
+        raise TypeError("Use True or False for cyclic.")
+    operator = CyclicTangent if cyclic else CoupledTangent
     selected = tuple(sorted(orders_tuple(orders)))
     if selected[0] != 0:
         raise ValueError("Include order zero to test the traced equilibrium branch.")
@@ -104,6 +109,8 @@ def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_toleranc
         nonlocal metric
         state = point.solution()
         if isinstance(state, Solution):
+            if cyclic:
+                raise ValueError("Cyclic families need a repeated Fourier equilibrium.")
             if angles is not None:
                 raise ValueError("Select angles only for a coupled Fourier equilibrium.")
             op = FourierTangent(state)
@@ -112,7 +119,7 @@ def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_toleranc
             )
             check = None
         else:
-            op = CoupledTangent(state, selected, angles, metric=metric)
+            op = operator(state, selected, angles, metric=metric)
             metric = op.metric
             check = op.minimum(tolerance=1.0e-8)
             sample = PathSample(
@@ -122,6 +129,7 @@ def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_toleranc
                 check.equilibrium_residual,
                 None,
                 check.ratio,
+                op.family_ratios,
             )
         samples.append(sample)
         return _Trial(point, sample, op, check)
@@ -169,9 +177,8 @@ def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_toleranc
         )
         work = tuple((mode.lower_work, mode.upper_work) for mode in modes)
     else:
-        assert isinstance(left.operator, CoupledTangent)
-        v = right.check._direction
-        work = ((float(v @ (left.operator @ v) / (v @ v)), right.check.ratio),)
+        assert isinstance(left.operator, (CoupledTangent, CyclicTangent))
+        work = ((left.operator.work(right.check), right.check.ratio),)
         modes = (right.check,)
     return PathBuckling(
         selected, left.point, right.point, turn, modes, work, tuple(samples), limit, path.status

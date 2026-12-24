@@ -10,6 +10,7 @@ import numpy as np
 from tensyl.core._validation import positive_number
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.cyclic import CyclicTangent
 from tensyl.shells.loads import Case, RingAction, RingLoad
 from tensyl.shells.stability import _bracket, _combine
 
@@ -25,6 +26,7 @@ class StabilitySample:
     equilibrium_residual: float
     dominant_order: int
     solve_residual: float
+    family_ratios: tuple[tuple[int, float], ...]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -35,6 +37,7 @@ class CoupledBuckling:
     using any factor. A positive Ritz value does not certify a lower bound.
     """
 
+    orders: tuple[int, ...]
     preload: Case
     increment: Case
     preload_loads: tuple[RingAction, ...]
@@ -78,7 +81,7 @@ class CoupledBuckling:
 class _Point:
     solution: HarmonicSolution
     check: CoupledStability
-    tangent: CoupledTangent
+    tangent: CoupledTangent | CyclicTangent
 
 
 def _scale(load: RingLoad, factor: float):
@@ -104,11 +107,15 @@ def scan(
     tolerance,
     equilibrium_tolerance,
     solver,
+    cyclic,
 ):
     preload = Case(name="unloaded") if preload is None else preload
     if not isinstance(preload, Case) or not isinstance(increment, Case):
         raise TypeError("Supply the increment and preload as Case objects.")
     equilibrium_tolerance = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
+    if type(cyclic) is not bool:
+        raise TypeError("Use True or False for cyclic.")
+    operator = CyclicTangent if cyclic else CoupledTangent
     orders = tuple(sorted(orders_tuple(orders)))
     preload_loads = tuple(preload_loads)
     loads = tuple(loads)
@@ -135,7 +142,7 @@ def scan(
         solution = model.solve(
             case, loads=actions, initial=initial, tolerance=tolerance, solver=solver
         )
-        tangent = CoupledTangent(solution, orders, angles, metric=metric)
+        tangent = operator(solution, orders, angles, metric=metric)
         metric = tangent.metric
         check = tangent.minimum(tolerance=1.0e-8)
         samples.append(
@@ -146,6 +153,7 @@ def scan(
                 check.equilibrium_residual,
                 check.dominant_order,
                 solution.residual,
+                tangent.family_ratios,
             )
         )
         return _Point(solution, check, tangent), check.ratio <= 0.0
@@ -153,9 +161,9 @@ def scan(
     lo, hi, left, right, _, rejected = _bracket(test, max_factor, intervals, rtol)
     work = None
     if right is not None:
-        v = right.check._direction
-        work = float(np.dot(v, left.tangent @ v) / np.dot(v, v))
+        work = left.tangent.work(right.check)
     return CoupledBuckling(
+        orders,
         preload,
         increment,
         preload_loads,

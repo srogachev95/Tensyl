@@ -81,16 +81,19 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
         angles: int | None = None,
         rtol: float = 1e-4,
         equilibrium_tolerance: float = 1e-5,
+        cyclic: bool = False,
     ) -> PathBuckling:
         """Find the first sampled loss on this traced branch.
 
         Include order zero. Check every accepted equilibrium, then
         bisect in path order to a distance rtol times the local load
         factor. The before and after states may straddle a load maximum.
+        Use cyclic=True for a repeated Fourier equilibrium to test each
+        phase family. Then angles counts points per equilibrium sector.
         """
         from tensyl.shells.path_stability import first_loss
 
-        return first_loss(self, orders, angles, rtol, equilibrium_tolerance)
+        return first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic)
 
     def table(self, probes: Mapping[str, Probe | Peak] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""

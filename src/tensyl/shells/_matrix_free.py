@@ -335,6 +335,15 @@ class CoupledTangent(TrialSpace, LinearOperator):
         super().__init__(state, orders, angles, metric=metric, cutoff=cutoff)
         LinearOperator.__init__(self, np.dtype(float), (self.metric.size,) * 2)
 
+    family_ratios: tuple[tuple[int, float], ...] = ()
+
+    def work(self, witness):
+        """Test the upper mode in this tangent using the shared load-path coordinates."""
+        if self.orders != witness.orders:
+            raise ValueError("Keep the same Fourier orders on both sides of the bracket.")
+        v = witness._direction
+        return float(v @ (self @ v) / (v @ v))
+
     def prepare(self):
         """Cache local physical stiffness only for repeated applications."""
         if self._action is None:

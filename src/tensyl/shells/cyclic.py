@@ -20,7 +20,7 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
 from tensyl.shells import _action, _harmonics
-from tensyl.shells._fourier import orders_tuple
+from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._kernel import _density
 from tensyl.shells._matrix_free import (
     CoupledStability,
@@ -152,11 +152,15 @@ def _term(local, args, basis, cached):
 class _Block(ModalCoordinates, LinearOperator):
     """One nonperiodic real family using only the sector's physical Hessians."""
 
-    def __init__(self, state, zero, orders, k):
+    def __init__(self, state, zero, orders, k, metric):
         base = state.model.base
         self.orders = (0, *orders)
         repeats = state.model.repeats
-        self.metric = _Metric(base, state.case, self.orders, omit_constant=True)
+        if metric is not None and state.case.axial_force and 1 in orders:
+            restriction(base, state.case, 1)
+        self.metric = (
+            _Metric(base, state.case, self.orders, omit_constant=True) if metric is None else metric
+        )
         self._mesh = base._mesh
         self._indices = self._mesh.indices
         self.angles = zero.angles * repeats // gcd(repeats, k)
@@ -197,7 +201,7 @@ class _Block(ModalCoordinates, LinearOperator):
         return self.metric.adjoint(self._scatter(force))
 
 
-def blocks(state, orders, angles):
+def blocks(state, orders, angles, *, metrics=None):
     """Generate each real block once. Reuse the periodic base and element tangents."""
     repeats = state.model.repeats
     if repeats < 2:
@@ -213,11 +217,13 @@ def blocks(state, orders, angles):
         angles = required
     if type(angles) is not int or angles < required:
         raise ValueError(f"Use at least {required} angles per equilibrium sector.")
-    zero = CoupledTangent(state, groups.pop(0), angles, cutoff=orders[-1])
+    if metrics is None:
+        metrics = {}
+    zero = CoupledTangent(state, groups.pop(0), angles, cutoff=orders[-1], metric=metrics.get(0))
     zero.prepare()
     yield 0, zero
     for k in sorted(groups):
-        yield k, _Block(state, zero, groups[k], k)
+        yield k, _Block(state, zero, groups[k], k, metrics.get(k))
 
 
 def cyclic_stability(state, orders, angles, tolerance, max_iterations):
@@ -227,3 +233,32 @@ def cyclic_stability(state, orders, angles, tolerance, max_iterations):
         for k, op in blocks(state, orders, angles)
     }
     return CyclicStability(orders, state.model.repeats, modes[0].angles, MappingProxyType(modes))
+
+
+class CyclicTangent:
+    """All phase families for a load-path sample, sharing periodic element work."""
+
+    def __init__(self, state, orders, angles=None, *, metric=None):
+        self.repeats = state.model.repeats
+        self.operators = dict(blocks(state, orders, angles, metrics=metric))
+        self.metric = {k: op.metric for k, op in self.operators.items()}
+        self.zoned = bool(state.model.lands)
+        self.family_ratios = ()
+
+    def minimum(self, *, tolerance, max_iterations=200):
+        modes = {
+            k: minimum(op, tolerance, max_iterations, self.zoned, family=True)
+            for k, op in self.operators.items()
+        }
+        self.family_ratios = tuple((k, q.ratio) for k, q in modes.items())
+        return min(modes.values(), key=lambda q: q.ratio)
+
+    def work(self, witness):
+        """Use the family of the upper witness even after an exchange of minima."""
+        n = witness.dominant_order
+        k = min(n % self.repeats, (-n) % self.repeats)
+        operator = self.operators[k]
+        if operator.orders != witness.orders:
+            raise ValueError("Keep the same Fourier orders on both sides of the bracket.")
+        v = witness._direction
+        return float(v @ (operator @ v) / (v @ v))

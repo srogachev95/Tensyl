@@ -487,6 +487,24 @@ maximum relative imbalance of 0.185. Retaining the even orders through
 eight brings it below 5 × 10⁻⁷. `"unresolved_mode"` flags a missing signed
 witness. `"no_loss_sampled"` carries no multiplier.
 
+
+### Check each family along a loading path
+
+Supply `cyclic=True` to `model.buckling(...)` on a repeated Fourier
+model or `path.buckling(...)` after continuation. Then `angles` counts
+points per equilibrium sector, as in `cyclic_stability`. The solver
+reuses the elastic factors for each phase. The eigenproblem in each
+family is solved independently at each load sample. Inspect
+`sample.family_ratios` for the pairs of phase index and work ratio.
+
+The reported `orders` cover the requested test space. Each witness
+contains its family's orders plus a constant column, so use `mode.at`
+or `mode.coefficients` with `mode.orders` to reconstruct it. To check
+the bracket, the solver applies the lower tangent to the **same upper
+mode**, including its sector phase. This remains valid if two families
+exchange rank between the endpoints. An unresolved wider equilibrium
+still withholds the multiplier.
+
 ## Cost of a tangent product
 
 Run `uv run --extra solver python benchmarks/tangent.py`. The test uses

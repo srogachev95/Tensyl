@@ -1,6 +1,5 @@
 """Cyclic action against unrestricted matrices including asymmetric perturbations."""
 
-
 import numpy as np
 import pytest
 
@@ -105,3 +104,38 @@ def test_governing_phase_can_break_the_repeat_and_matches_full_operator():
         model.solve(case, geometry="linear").cyclic_stability(orders=range(16))
     with pytest.raises(ValueError, match="rotational"):
         tube.fourier(orders=(0, 1)).solve(case).cyclic_stability(orders=range(16))
+
+
+def test_pressure_ramp_and_continuation_check_the_same_asymmetric_mode():
+    section = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.33)))
+    shell = ts.Shell(surface=ts.Cylinder(2, 16), section=section, elements=16)
+    base = ts.Assembly({"body": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    vacuum = ts.Case(name="suction", pressure=-12000, caps=True)
+    force = ts.RingLoad(order=2, cosine=(0, 1000, 0))
+    model = base.fourier(orders=range(0, 9, 2))
+
+    def run(model, cyclic):
+        return model.buckling(
+            vacuum, cyclic=cyclic, orders=range(11), preload_loads=[force], intervals=2, rtol=0.003
+        )
+
+    scan = run(model, True)
+    full = run(model, False)
+    assert scan.status == full.status == "bracketed"
+    assert scan.orders == tuple(range(11))
+    assert (scan.lower, scan.upper) == (full.lower, full.upper)
+    assert scan.upper_check.dominant_order == full.upper_check.dominant_order == 3
+    assert scan.upper_check.orders == (0, 1, 3, 5, 7, 9)
+    assert scan.lower_work == pytest.approx(full.lower_work, abs=1e-8)
+    for sample in scan.samples:
+        phases = dict(sample.family_ratios)
+        assert list(phases) == [0, 1]
+        assert sample.ratio == min(phases.values())
+    path = model.trace(vacuum, preload_loads=[force], step=0.25, steps=8)
+    first = path.buckling(orders=range(11), cyclic=True, rtol=0.003)
+    assert first.status == "bracketed" and first.order == 3
+    assert first.factor == pytest.approx(scan.factor, rel=0.003)
+    assert first.work[0][0] > 0 > first.work[0][1]
+    coarse = run(base.fourier(orders=(0, 2)), True)
+    assert coarse.status == "unresolved_equilibrium" and coarse.factor is None
+    assert max(p.equilibrium_residual for p in coarse.samples) > 0.1

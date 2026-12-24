@@ -664,6 +664,7 @@ class HarmonicModel:
         tolerance: float = 1.0e-10,
         equilibrium_tolerance: float = 1.0e-5,
         solver: Literal["direct", "krylov"] = "direct",
+        cyclic: bool = False,
     ) -> CoupledBuckling:
         """Find a sampled loss of stiffness under combined axisymmetric and ring loads.
 
@@ -673,6 +674,8 @@ class HarmonicModel:
         Hold preload and preload_loads fixed. Scale increment and loads
         together. Supply perturbation orders including the equilibrium
         orders. Excess imbalance on that space withholds the factor.
+        With cyclic=True, test each phase family independently and give
+        angles per equilibrium sector. Each witness stores its own family.
         """
         from tensyl.shells._coupled_path import scan
 
@@ -690,4 +693,5 @@ class HarmonicModel:
             tolerance=tolerance,
             equilibrium_tolerance=equilibrium_tolerance,
             solver=solver,
+            cyclic=cyclic,
         )
