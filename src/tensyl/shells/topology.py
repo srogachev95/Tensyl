@@ -248,3 +248,30 @@ def compile_layout(parts, rings, cavities):
         MappingProxyType(volumes),
         MappingProxyType(placed),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Action:
+    """Dead ring loading. Each amplitude is 2π times the force or couple per radian.
+
+    With a nonzero order multiply by cos(order*theta - phase). Use
+    axial=2*M/R and order=1 for a bending moment M at reference radius R.
+    """
+
+    at: str
+    axial: float = 0.0
+    radial: float = 0.0
+    circumferential: float = 0.0
+    rotation: float = 0.0
+    order: int = 0
+    phase: float = 0.0
+
+    def __post_init__(self):
+        if not self.at or type(self.order) is not int or self.order < 0:
+            raise ValueError("Use a named ring and a nonnegative integer order.")
+        if self.order == 0 and self.phase:
+            raise ValueError("Order zero has no phase.")
+        if not np.isfinite(
+            [self.axial, self.radial, self.circumferential, self.rotation, self.phase]
+        ).all():
+            raise ValueError("Supply finite action amplitudes and phase.")

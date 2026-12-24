@@ -1,0 +1,403 @@
+"""Nonlinear equilibrium on a graph of Fourier shell spans."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from types import MappingProxyType
+from typing import Any
+
+import numpy as np
+from scipy.sparse import diags, kron
+
+from tensyl.shells import _harmonics, _kernel
+from tensyl.shells._fourier import orders_tuple
+from tensyl.shells._junction import Coordinates
+from tensyl.shells._spans import scatter, symmetric
+from tensyl.shells.loads import Case, ConvergenceError
+from tensyl.shells.sampling import FieldQueries
+from tensyl.shells.solution import ShellState, _strain, station
+from tensyl.walls.state import _readonly
+
+
+def _waves(orders):
+    return np.r_[0, np.repeat(orders[1:], 2)].astype(int)
+
+
+def _basis(orders):
+    return _harmonics.basis(
+        orders, np.arange(8 * max(orders) + 1) * 2 * np.pi / (8 * max(orders) + 1)
+    )
+
+
+class PreparedStage:
+    """A fixed hardware selection, endpoint map, quadrature and restraint set."""
+
+    def __init__(self, assembly, supports, quadrature, orders=(0,), coordinates=None):
+        self.assembly = assembly
+        self.layout = assembly.layout
+        if not 4 <= quadrature <= 16:
+            raise ValueError("Choose 4 to 16 Gauss points.")
+        unknown = set(supports) - self.layout.rings.keys()
+        missing = set(self.layout.cuts) - supports.keys()
+        if unknown or missing:
+            raise ValueError(
+                f"Check support names. Unknown {sorted(unknown)}, missing {sorted(missing)}."
+            )
+        self.supports = MappingProxyType(dict(supports))
+        self.coordinates = coordinates or Coordinates(assembly, quadrature, supports)
+        self._mesh = self.coordinates.mesh
+        self.orders = tuple(sorted(orders_tuple(orders)))
+        if self.orders[0] != 0:
+            raise ValueError("Include order zero in equilibrium.")
+        self.repeats = 1
+        self.phi = _basis(self.orders)
+        self.width = self.phi.shape[-1]
+        self.weights = np.where(_waves(self.orders) == 0, 1.0, 0.5)
+        self.spring = kron(self.coordinates.spring, diags(self.weights), format="csc")
+        self.indices = (
+            self._mesh.indices[:, :, None] * self.width + np.arange(self.width)
+        ).reshape(len(self._mesh.indices), -1)
+        self.quadrature = quadrature
+
+    def fourier(self, orders):
+        return PreparedStage(
+            self.assembly, self.supports, self.quadrature, orders, self.coordinates
+        )
+
+    def refine(self, factor=2):
+        if type(factor) is not int or factor < 1:
+            raise ValueError("Use a positive integer refinement factor.")
+        return self._parts(
+            {p: replace(s, elements=s.elements * factor) for p, s in self.assembly.parts.items()}
+        )
+
+    def _parts(self, parts):
+        return PreparedStage(
+            replace(self.assembly, parts=parts), self.supports, self.quadrature, self.orders
+        )
+
+    def with_sections(self, sections):
+        if not sections or not sections.keys() <= self.assembly.parts.keys():
+            raise ValueError("Replace sections of existing parts.")
+        return self._parts(
+            {
+                p: replace(s, section=sections[p]) if p in sections else s
+                for p, s in self.assembly.parts.items()
+            }
+        )
+
+    def _actions(self, loads):
+        from tensyl.shells.topology import Action
+
+        f = np.zeros((self.coordinates.size, self.width))
+        for a in loads:
+            if not isinstance(a, Action) or a.at not in self.layout.rings:
+                raise ValueError("Apply an Action at a named ring or cut.")
+            if a.order not in self.orders:
+                raise ValueError(f"Include equilibrium order {a.order} for {a.at}.")
+            ids = self.coordinates.rings[a.at]
+            amp = np.array([a.axial, a.radial, a.circumferential, a.rotation]) / (2 * np.pi)
+            if a.order == 0:
+                f[ids, 0] += amp
+            else:
+                i = 2 * self.orders.index(a.order) - 1
+                f[ids, i] += 0.5 * amp * np.cos(a.phase)
+                f[ids, i + 1] += 0.5 * amp * np.sin(a.phase)
+        return f
+
+    def _evaluate(self, q, case, applied, linear=False):
+        m = self._mesh
+        w = self.width
+        c = self.coordinates
+        # Internal virtual work is per radian. No end is inferred by row number.
+        mapping = c.map(q, self.phi)
+        args = (
+            m.shape,
+            m.reference,
+            m.weights,
+            m.abd,
+            m.thermal * case.delta_temperature,
+            np.zeros(len(m.indices)),
+        )
+        if w == 1:
+            F, K = _kernel.derivatives(mapping.local[..., 0], *args)
+        else:
+            F, K = _harmonics.derivatives(mapping.local, *args, self.phi)
+        size = m.size * w
+        raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
+        stiffness = scatter(self.indices, K, size)
+        J = mapping.derivative()
+        H = mapping.curvature(raw)
+        internal = J.T @ raw.ravel()
+        tangent = J.T @ stiffness @ J + mapping.second(H) + self.spring
+        residual = internal + self.spring @ q.ravel() - applied.ravel()
+        return Evaluation(mapping, raw, H, tangent.tocsc(), residual, applied, stiffness)
+
+    def solve(
+        self,
+        case=None,
+        *,
+        loads=(),
+        geometry="nonlinear",
+        initial=None,
+        tolerance=1e-9,
+        max_iterations=35,
+        steps=1,
+    ):
+        """Solve on the configured harmonics. Positive axial loading acts forward."""
+        case = case or Case(name="unloaded")
+        if geometry not in ("linear", "nonlinear") or not isinstance(case, Case):
+            raise ValueError("Supply a Case and choose linear or nonlinear geometry.")
+        if (
+            case.pressure
+            or case.pressure_gradient
+            or case.caps
+            or case.axial_force
+            or case.extension
+        ):
+            raise ValueError("Use named faces and Action loads on a stage.")
+        if case.delta_temperature and not self._mesh.has_thermal:
+            raise ValueError("Every shell must have thermal data.")
+        if not np.isfinite(tolerance) or tolerance <= 0 or steps < 1 or max_iterations < 1:
+            raise ValueError("Use positive finite solve controls.")
+        if initial is not None and initial.model is not self:
+            raise ValueError("Restart on the same preparation.")
+        loads = tuple(loads)
+        applied = self._actions(loads)
+        T, partition = self.coordinates.restriction(self.orders)
+        if not T.shape[1]:
+            raise ValueError("No free coordinates.")
+        x = np.zeros(T.shape[1])
+        if initial is not None and geometry != "linear":
+            x = np.asarray(T.T @ initial.q.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
+
+        def evaluate(y, scale):
+            q = np.asarray(T @ y).reshape(-1, self.width)
+            e = self._evaluate(
+                q, replace(case, delta_temperature=scale * case.delta_temperature), applied * scale
+            )
+            return e, T.T @ e.residual
+
+        iterations = 0
+        for scale in np.linspace(1 / steps, 1.0, steps):
+            e, r = evaluate(x, scale)
+            norm = max(np.linalg.norm(applied) * scale, np.linalg.norm(r), 1.0e-12)
+            for _ in range(max_iterations):
+                K = (T.T @ e.tangent @ T).tocsc()
+                if np.linalg.norm(r) <= tolerance * norm:
+                    break
+                try:
+                    update = partition.solve(K, -r)
+                except np.linalg.LinAlgError as exc:
+                    raise ConvergenceError("Singular stage. Check supports and releases.") from exc
+                iterations += 1
+                if geometry == "linear":
+                    x = update
+                    r = r + K @ x
+                    break
+                for alpha in 0.5 ** np.arange(14):
+                    trial = x + alpha * update
+                    new, rr = evaluate(trial, scale)
+                    if np.linalg.norm(rr) < np.linalg.norm(r):
+                        e, r, x = new, rr, trial
+                        break
+                else:
+                    raise ConvergenceError("Stage line search failed. Refine the load path.")
+            else:
+                raise ConvergenceError("Stage iteration limit reached.")
+        q = (T @ x).reshape(-1, self.width)
+        if geometry == "linear":
+            J = e.mapping.derivative()
+            raw = (J @ q.ravel()).reshape(-1, self.width)
+            e.mapping.raw = raw
+            e.mapping.local = raw[self._mesh.indices]
+            e.residual += e.tangent @ q.ravel()
+            e.raw += (e.physical @ raw.ravel()).reshape(raw.shape)
+        stable = partition.positive(K) if symmetric(K) else None
+        return StageSolution(
+            self, case, loads, geometry, q, e, iterations, float(np.linalg.norm(r) / norm), stable
+        )
+
+
+@dataclass
+class Evaluation:
+    mapping: Any
+    raw: np.ndarray
+    curvature: np.ndarray
+    tangent: Any
+    residual: np.ndarray
+    applied: np.ndarray
+    physical: Any = None
+
+
+@dataclass(eq=False)
+class StageSolution(FieldQueries):
+    """A single equilibrium. Angle coordinates are in radians."""
+
+    model: Any
+    case: Case
+    loads: tuple
+    geometry: str
+    q: np.ndarray
+    evaluation: Evaluation
+    iterations: int
+    residual: float
+    positive_definite: bool | None
+
+    def _local(self):
+        local = self.evaluation.mapping.local
+        return local[..., 0] if self.model.width == 1 else local
+
+    def at(self, part, *, u, theta=0.0, side="right", region=None):
+        if region is not None:
+            raise ValueError("Select the region by shell name.")
+        coordinates, angles = np.broadcast_arrays(np.asarray(u, float), np.asarray(theta, float))
+        coords, pos, shell, ref, shape, elements = station(
+            self.model, part, u=coordinates, side=side
+        )
+        q = self.evaluation.mapping.local[elements]
+        v = np.einsum("aijk,akm->aijm", shape[:, 0], q)
+        if self.model.width == 1:
+            eta = _strain(v[..., 0], ref[:, 0], self.geometry == "linear")
+            disp = v[:, 0, :, 0]
+        else:
+            if np.any(ref[:, 0, 0] == 0):
+                raise ValueError("Sample coupled strains away from the exact pole.")
+            eta, f = _harmonics.response(
+                v, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
+            )
+            disp = f[:, 0]
+        eta = eta.reshape(coords.shape + (6,))
+        sec = shell.section.evaluate(
+            strain=eta[..., :3],
+            curvature=eta[..., 3:],
+            delta_temperature=self.case.delta_temperature,
+        )
+        return ShellState(
+            sec.section,
+            sec.strain,
+            sec.curvature,
+            sec.membrane_force,
+            sec.moment,
+            sec.delta_temperature,
+            part,
+            _readonly(coords),
+            _readonly(pos.x),
+            _readonly(pos.radius),
+            _readonly(disp.reshape(coords.shape + (3,))),
+            _readonly(angles),
+            _readonly(np.zeros_like(coords)),
+        )
+
+    def connection(self, name):
+        return Connection(self, name)
+
+
+class Connection:
+    """Signed loads exerted by each branch on the common ring, per reference length."""
+
+    def __init__(self, state, name):
+        self.state = state
+        c = state.model.coordinates
+        e = state.evaluation
+        w = state.model.width
+        ring = state.model.layout.rings[name]
+        self.radius = ring.radius
+        self.name = name
+        self.ends = ring.ends
+        J = e.mapping.derivative()
+        self.ids = ids = c.rings[name]
+        self.force = {}
+        self.relative = {}
+        for end in ring.ends:
+            i = c.names.index((name, end))
+            rows = (c.ends[i, :, None] * w + np.arange(w)).ravel()
+            total = -(J[rows].T @ e.raw[c.ends[i]].ravel()).reshape(-1, w)[ids]
+            self.force[end] = total / state.model.weights
+            self.relative[end] = state.q[c.rows[i, 4:8]]
+        self.applied = e.applied[ids] / state.model.weights
+        support = state.model.supports.get(name)
+        self.reaction = np.zeros_like(self.applied)
+        if support is not None:
+            residual = e.residual.reshape(-1, w)[ids] / state.model.weights
+            held = np.isin(ids, c.fixed)
+            self.reaction[held] = residual[held]
+            self.reaction -= (state.model.spring @ state.q.ravel()).reshape(-1, w)[
+                ids
+            ] / state.model.weights
+
+    def resultant(self):
+        """Cartesian forces and moments on the undeformed ring, about its center.
+
+        The reference position is (0,R cos θ,R sin θ). Components of the
+        generalized rotation action follow the positive hoop tangent.
+        """
+        import polars as pl
+
+        rows = []
+        R = self.radius
+        for end, f in self.force.items():
+            C, S = f[:, 1:3].T if 1 in self.state.model.orders else np.zeros((2, 4))
+            rows.append(
+                dict(
+                    end=end,
+                    fx=2 * np.pi * f[0, 0],
+                    fy=np.pi * (C[1] - S[2]),
+                    fz=np.pi * (S[1] + C[2]),
+                    mx=2 * np.pi * R * f[2, 0],
+                    my=np.pi * (R * S[0] - S[3]),
+                    mz=np.pi * (-R * C[0] + C[3]),
+                )
+            )
+        return pl.DataFrame(rows)
+
+    def totals(self):
+        """Order-zero cylindrical actions. Components are integrated in the local basis."""
+        import polars as pl
+
+        return pl.DataFrame(
+            [
+                dict(
+                    end=k,
+                    axial=f[0, 0] * 2 * np.pi,
+                    radial=f[1, 0] * 2 * np.pi,
+                    circumferential=f[2, 0] * 2 * np.pi,
+                    rotation=f[3, 0] * 2 * np.pi,
+                )
+                for k, f in self.force.items()
+            ]
+        )
+
+    def at(self, *, theta):
+        """Sample forces, moment per length and relative motion on each branch."""
+        import polars as pl
+
+        t = np.atleast_1d(np.asarray(theta, float)).ravel()
+        if not np.isfinite(t).all():
+            raise ValueError("Supply finite angles in radians.")
+        a = _harmonics.basis(self.state.model.orders, t)[:, 0]
+        rows = []
+        for end in self.ends:
+            values = np.column_stack(
+                (a @ self.force[end].T / self.radius, a @ self.relative[end].T)
+            )
+            keys = (
+                "axial",
+                "radial",
+                "circumferential",
+                "moment",
+                "slip_axial",
+                "slip_radial",
+                "slip_circumferential",
+                "rotation",
+            )
+            rows.append(
+                pl.DataFrame(
+                    {"end": [end] * len(t), "theta": t, **dict(zip(keys, values.T, strict=True))}
+                )
+            )
+        return pl.concat(rows)
+
+    def balance(self):
+        """Residual per radian in the retained real harmonic basis, four rows by width."""
+        return sum(self.force.values()) + self.applied + self.reaction

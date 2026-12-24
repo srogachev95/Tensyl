@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,9 +15,6 @@ from tensyl.geometry.meridian import CircularArc, Meridian, Profile, meridian
 from tensyl.shells.loads import Edge, Joint
 from tensyl.shells.topology import Cavity, Layout, Ring, compile_layout
 from tensyl.walls import PreparedSection
-
-if TYPE_CHECKING:
-    from tensyl.shells.equilibrium import PreparedAssembly
 
 # Smooth, bounded meridians only. The integrands do not depend on the mesh.
 _POINTS, _WEIGHTS = np.polynomial.legendre.leggauss(48)
@@ -294,7 +291,7 @@ class Assembly:
         end: Edge | None = None,
         supports: Mapping | None = None,
         quadrature: int = 5,
-    ) -> PreparedAssembly:
+    ) -> Any:
         """Prepare a reusable nonlinear solver with explicit cut restraints.
 
         Omit a restraint at a pole. Use Edge() for a free cut end.
@@ -311,7 +308,11 @@ class Assembly:
                 "Run uv sync --extra solver in the checkout."
             ) from exc
         if self.layout is not None:
-            raise ValueError("Named rings require stage equilibrium.")
+            from tensyl.shells.stage import PreparedStage
+
+            if start or end:
+                raise ValueError("Use supports keyed by ring or cut name.")
+            return PreparedStage(self, supports or {}, quadrature)
         return PreparedAssembly(
             self, start=start, end=end, supports=supports, quadrature=quadrature
         )

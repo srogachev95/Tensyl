@@ -1,0 +1,284 @@
+"""Nonlinear endpoint coordinates for branched Fourier chains.
+
+Use a common orthonormal triad for each ring. Its third vector follows the
+current hoop. Its spin about that vector is an independent rotation. Each
+branch retains independent stretch and shear slopes. See branched-shells.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from scipy.sparse import coo_matrix
+
+from tensyl.shells._mesh import discretize
+from tensyl.shells._spans import Partition, scatter
+from tensyl.shells.assembly import Assembly
+from tensyl.shells.loads import Edge
+from tensyl.shells.topology import DIRECTIONS, Attachment
+
+
+def _endpoint(z, info):
+    # Rotating cylindrical components (x,r,theta). Align e_theta to the
+    # deformed hoop by the shortest rotation, then turn about that hoop.
+    R, offset, tx, tr = info
+    x, r, h, w, dx, dr, dh, b, e, g, xt, rt, ht = z
+    t = jnp.array([xt, rt - h, R + r + ht])
+    a, c, d = t / jnp.linalg.norm(t)
+    inv = 1 / (1 + d)
+    u = jnp.array([1 - a * a * inv, -a * c * inv, -a])
+    v = jnp.array([-a * c * inv, 1 - c * c * inv, -c])
+    hoop = jnp.array([a, c, d])
+    axial = jnp.cos(w) * u + jnp.sin(w) * v
+    radial = -jnp.sin(w) * u + jnp.cos(w) * v
+    pos = z[:3] + dx * axial + (offset + dr) * radial + dh * hoop - jnp.array([0.0, offset, 0.0])
+    s = jnp.sin(w + b)
+    f = jnp.cos(w + b)
+    tangent = (tx * f - tr * s) * u + (tr * f + tx * s) * v
+    # g is the component along the current hoop. e is the stretch in
+    # the perpendicular meridian. Rigid-body rotations preserve both.
+    j, k, angular = (1 + e) * tangent + g * hoop
+    return jnp.array([pos[0], tx * j + tr * k - 1, pos[1], tx * k - tr * j, pos[2], angular])
+
+
+def _mapping(z, info):
+    return _endpoint(z, info), jax.jacfwd(_endpoint)(z, info)
+
+
+def _virtual(z, info, action):
+    return jnp.dot(_endpoint(z, info), action)
+
+
+_maps = jax.jit(jax.vmap(_mapping))
+_second = jax.jit(jax.vmap(jax.hessian(_virtual)))
+
+
+def _mesh(assembly, quadrature):
+    meshes = [
+        discretize(Assembly({key: shell}), quadrature) for key, shell in assembly.parts.items()
+    ]
+    keys = ("shape", "weights", "reference", "abd", "thermal")
+    arrays = {k: np.concatenate([getattr(m, k) for m in meshes]) for k in keys}
+    nodes = []
+    locations = []
+    slices = {}
+    poles = []
+    bound = {}
+    inner = []
+    first = 0
+    count = 0
+    for (name, shell), m in zip(assembly.parts.items(), meshes, strict=True):
+        data = m.nodes.copy()
+        data[:, 0] += assembly._origins[name]
+        nodes.append(data)
+        locations.append(m.indices + first)
+        slices[name] = slice(count, count + shell.elements)
+        count += shell.elements
+        inside = np.ones(m.size, dtype=bool)
+        for side, k in (("start", 0), ("end", shell.elements)):
+            if data[k, 1] == 0:
+                poles.append((first + 6 * k, data[k, 3]))
+            else:
+                bound[name + "." + side] = first + 6 * k
+                inside[6 * k : 6 * k + 6] = False
+        inner.append(first + np.flatnonzero(inside))
+        first += m.size
+    mesh = replace(
+        meshes[0],
+        assembly=assembly,
+        **arrays,
+        indices=np.concatenate(locations),
+        spans=slices,
+        nodes=np.concatenate(nodes),
+        translations=np.arange(first).reshape(-1, 6)[:, ::2],
+        azimuthal=np.tile([False] * 4 + [True] * 2, first // 6),
+        has_thermal=all(m.has_thermal for m in meshes),
+    )
+    return mesh, inner, poles, bound
+
+
+class Coordinates:
+    """Compile physical coordinates once, without merging branch derivative slots."""
+
+    def __init__(self, assembly, quadrature, supports):
+        self.mesh, inside, poles, bound = _mesh(assembly, quadrature)
+        self.inside = []
+        k = 0
+        for group in inside:
+            self.inside.append(np.arange(k, k + len(group)))
+            k += len(group)
+        self.raw = np.concatenate(inside)
+        self.poles = [(int(np.flatnonzero(self.raw == i)[0]), s) for i, s in poles]
+        layout = assembly.layout
+        self.rings = {}
+        self.names = []
+        self.fixed = []
+        self.laws = []
+        self.info = []
+        self.rows = []
+        self.ends = []
+        self.springs = []
+        self.boundary = k
+        for name, ring in layout.rings.items():
+            ids = k + np.arange(4)
+            k += 4
+            self.rings[name] = ids
+            edge = supports.get(name, Edge())
+            if isinstance(edge, Edge):
+                held = np.array([getattr(edge, d) for d in DIRECTIONS])
+            elif isinstance(edge, Attachment):
+                held = edge.rigid
+                self.springs.append((ids, ring.radius * edge.stiffness))
+            else:
+                raise TypeError(f"Supply Edge or Attachment for {name}.")
+            self.fixed.extend(ids[held])
+            for end in ring.ends:
+                law = ring.attachments.get(end, Attachment())
+                j = bound[end]
+                _, r, tx, tr = self.mesh.nodes[j // 6]
+                self.names.append((name, end))
+                self.rows.append(np.r_[ids, k + np.arange(6)])
+                self.ends.append(j + np.arange(6))
+                self.info.append([ring.radius, r - ring.radius, tx, tr])
+                self.fixed.extend((k + np.arange(4))[law.rigid])
+                self.springs.append((k + np.arange(4), ring.radius * law.stiffness))
+                self.laws.append(law)
+                k += 6
+        self.info = np.asarray(self.info).reshape(-1, 4)
+        self.rows = np.array(self.rows, int).reshape(-1, 10)
+        self.ends = np.array(self.ends, int).reshape(-1, 6)
+        self.size = k
+        self.spring = scatter(
+            np.array([i for i, _ in self.springs], int).reshape(-1, 4),
+            np.array([m for _, m in self.springs]).reshape(-1, 4, 4),
+            k,
+        )
+
+    def restriction(self, orders, planar=(), *, modal=False):
+        width = 1 if modal else 2 * len(orders) - 1
+        mask = np.ones((self.size, width), bool)
+        mask[self.fixed, :] = False
+        ties = []
+        for i, n in enumerate(orders):
+            cols = [0] if n == 0 or modal else [2 * i - 1, 2 * i]
+            if n:
+                for name in planar:
+                    mask[self.rings[name][0], cols] = False
+            for j, tr in self.poles:
+                fixed = {0: [2, 3, 4], 1: [0, 1, 4, 5], 2: [0, 2, 3, 4, 5]}.get(n, list(range(6)))
+                mask[np.ix_(j + np.array(fixed), cols)] = False
+                if n in (1, 2):
+                    keep, remove, d = (2, 4, 1.0) if n == 1 else (1, 5, tr)
+                    if modal:
+                        ties.append((j + remove, j + keep, 1j * d))
+                    else:
+                        a, b = cols
+                        ties.extend(
+                            [
+                                ((j + remove) * width + a, (j + keep) * width + b, d),
+                                ((j + remove) * width + b, (j + keep) * width + a, -d),
+                            ]
+                        )
+        free = np.flatnonzero(mask.ravel())
+        idx = np.full(mask.size, -1)
+        idx[free] = np.arange(len(free))
+        rows = list(free)
+        cols = list(range(len(free)))
+        data: list = [1.0] * len(free)
+        for row, col, v in ties:
+            rows.append(row)
+            cols.append(idx[col])
+            data.append(v)
+        T = coo_matrix((data, (rows, cols)), shape=(mask.size, len(free))).tocsc()
+
+        def group(g):
+            subset = idx.reshape(self.size, width)[g].ravel()
+            return subset[subset >= 0]
+
+        partition = Partition(
+            tuple(group(g) for g in self.inside), group(slice(self.boundary, None))
+        )
+        return T, partition
+
+    def map(self, q, phi, linear=False):
+        return Mapping(self, q, phi, linear)
+
+
+class Mapping:
+    """Project nonlinear traces, then differentiate the same projection twice."""
+
+    def __init__(self, c, q, phi, linear):
+        self.c = c
+        self.phi = phi
+        self.linear = linear
+        w = phi.shape[-1]
+        raw = np.zeros((c.mesh.size, w))
+        raw[c.raw] = q[: c.boundary]
+        z = np.concatenate([q[c.rows] @ phi[:, 0].T, q[c.rows[:, :3]] @ phi[:, 1].T], axis=1)
+        self.z = z.transpose(0, 2, 1).copy()
+        self.info = np.repeat(c.info, len(phi), axis=0)
+        if not np.all(self.z[..., 1] + self.z[..., 12] + c.info[:, 0, None] > 0):
+            raise ArithmeticError("Inverted attachment ring.")
+        with jax.enable_x64():
+            f, J = _maps(self.z.reshape(-1, 13), self.info)
+        self.jac = np.asarray(J).reshape(len(c.rows), len(phi), 6, 13)
+        self.project = phi[:, 0].copy() / len(phi)
+        self.project[:, 1:] *= 2
+        phys = np.asarray(f).reshape(len(c.rows), len(phi), 6)
+        if linear:
+            phys = np.einsum("naij,naj->nai", self.jac, self.z)
+        raw[c.ends] = np.einsum("nai,ak->nik", phys, self.project)
+        self.raw = raw
+        self.local = raw[c.mesh.indices]
+
+    def derivative(self, n=None):
+        c = self.c
+        if n is not None:
+            D = self.jac[:, 0, :, :10].astype(complex)
+            D[:, :, :3] += 1j * n * self.jac[:, 0, :, 10:]
+            return self._sparse(D, 1)
+        w = self.phi.shape[-1]
+        B = self._lift()
+        D = np.einsum("ai,najk,akl->njil", self.project, self.jac, B, optimize=True)
+        return self._sparse(D.reshape(len(c.rows), 6 * w, 10 * w), w)
+
+    def _lift(self):
+        p = self.phi
+        F = np.einsum("ij,ak->aijk", np.eye(10), p[:, 0])
+        A = np.einsum("ij,ak->aijk", np.eye(10)[:3], p[:, 1])
+        return np.concatenate((F, A), axis=1).reshape(len(p), 13, -1)
+
+    def _sparse(self, D, w):
+        c = self.c
+        i, j = np.nonzero(np.ones(D.shape[1:], bool))
+        rows = (c.ends[:, :, None] * w + np.arange(w)).reshape(len(D), 6 * w)
+        cols = (c.rows[:, :, None] * w + np.arange(w)).reshape(len(D), 10 * w)
+        row = np.r_[(c.raw[:, None] * w + np.arange(w)).ravel(), rows[:, i].ravel()]
+        col = np.r_[np.arange(c.boundary * w), cols[:, j].ravel()]
+        v = np.r_[np.ones(c.boundary * w), D.ravel()]
+        m = coo_matrix((v, (row, col)), shape=(c.mesh.size * w, c.size * w)).tocsc()
+        m.eliminate_zeros()
+        return m
+
+    def curvature(self, force):
+        # Project endpoint virtual work to physical angles before differentiating.
+        acts = np.einsum("nik,ak->nai", force[self.c.ends], self.project)
+        with jax.enable_x64():
+            return np.asarray(
+                _second(self.z.reshape(-1, 13), self.info, acts.reshape(-1, 6))
+            ).reshape(*self.z.shape[:2], 13, 13)
+
+    def second(self, H, n=None):
+        c = self.c
+        if n is not None:
+            B = np.eye(13, 10, dtype=complex)
+            B[10:, :3] = 1j * n * np.eye(3)
+            return scatter(c.rows, B.conj().T @ H[:, 0] @ B, c.size)
+        w = self.phi.shape[-1]
+        B = self._lift()
+        blocks = np.einsum("aki,nakl,alj->nij", B, H, B, optimize=True)
+        idx = (c.rows[:, :, None] * w + np.arange(w)).reshape(len(c.rows), 10 * w)
+        return scatter(idx, blocks, c.size * w)

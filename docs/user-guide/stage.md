@@ -45,3 +45,46 @@ slice such as `stage.isolate("first", elements=slice(2, 6))` retains the
 physical profile over those four elements. New cuts have the names
 `first.start` and `first.end`. The selection has its own axial origin.
 An open cavity has no inherited pressure. Supply the test conditions explicitly.
+
+## Apply an action and inspect a joint
+
+```python
+import numpy as np
+
+model = stage.prepare(supports={"mount": ts.Edge.clamped()})
+state = model.solve(loads=[ts.Action("top", axial=10000)])
+joint = state.connection("common")
+print(joint.totals())
+print(joint.resultant())
+print(joint.at(theta=np.deg2rad([0, 90])))
+print(joint.balance())
+print(state.at("first", u=0.5).membrane_force)
+print(state.strength())
+```
+
+For an axial force of 10 kN the two barrels exert opposite 10 kN
+actions on the common ring. The unloaded dome has zero net axial
+transfer. Each branch can still carry bending and radial actions.
+The signs are branch on ring. `totals()` integrates in the rotating ring
+basis. `resultant()` resolves forces and moments about the reference
+ring center in fixed axes. `balance()` is the residual per radian in
+the retained Fourier basis and includes supports and directly applied loads.
+Use `joint.applied` and `joint.reaction` to inspect those contributions.
+At a specified angle, forces and moment are per unit reference ring length.
+Slips are in the transported ring frame. Local moment is conjugate to ring
+rotation. Use reference resultants as nominal actions under large motion.
+
+For bending, call `model.fourier([0, 1])` and use
+`ts.Action("top", order=1, axial=2*M/R)`. An order n action is the
+amplitude divided by 2π per radian, times cos(nθ − phase). Retain enough
+harmonics to resolve the nonlinear response.
+
+Pass `attachments={"dome.end": ts.Attachment(radial=k, rotation="free")}`
+to a ring to let the dome slip radially against stiffness k and rotate.
+Independent stiffnesses and the optional coupled 4 by 4 matrix are per
+unit reference ring length. The ring radius defaults to the largest radius
+at the junction. The solver transports the offset under the moving hoop
+triad. A rigid junction shares translation and rotation while allowing
+different side stretches and shears. Each exposed cut needs an explicit
+`Edge` or elastic `Attachment` to ground. See
+[the stability check](../theory/branched-shells.md).

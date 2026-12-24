@@ -125,7 +125,7 @@ from tensyl.shells.loads import (
 )
 from tensyl.shells.probe import Peak, Probe
 from tensyl.shells.strength import strength
-from tensyl.shells.topology import Attachment, Cavity, Ring
+from tensyl.shells.topology import Action, Attachment, Cavity, Ring
 from tensyl.shells.variable import DesignVariable
 from tensyl.walls import (
     LoadSplit,
@@ -167,6 +167,7 @@ __all__ = [
     "Edge",
     "Assembly",
     "Attachment",
+    "Action",
     "Ring",
     "Cavity",
     "Shell",

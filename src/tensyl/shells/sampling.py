@@ -31,7 +31,7 @@ def base_model(solution):
 def _sampling(solution, part, samples_per_element, angles):
     base = base_model(solution)
     model = solution.model
-    harmonic = model is not base
+    harmonic = model is not base or getattr(model, "width", 1) > 1
     shell = base.assembly.parts[part]
     if type(samples_per_element) is not int or samples_per_element < 3:
         raise ValueError("Use at least three samples per element to resolve curvature.")
@@ -292,7 +292,7 @@ class FieldQueries:
         def grid(array):
             return _readonly(np.broadcast_to(array[..., None], dims))
 
-        if base is model:
+        if base is model and getattr(model, "width", 1) == 1:
             value = np.einsum("eqijk,ek->eqij", shape, local_q)
             eta = _strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), linear)
             eta = np.broadcast_to(eta.reshape(*u.shape, 1, 6), (*dims, 6))
