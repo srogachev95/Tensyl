@@ -22,6 +22,7 @@ dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
 ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
 
 if TYPE_CHECKING:
+    from tensyl.shells._joint import HarmonicMap
     from tensyl.shells.coupled import HarmonicSolution
     from tensyl.shells.solution import Solution
 
@@ -94,7 +95,7 @@ class _Metric:
     Nonconstant waves have mean square one half.
     """
 
-    def __init__(self, base, case, orders):
+    def __init__(self, base, case, orders, *, omit_constant=False):
         m = base._mesh
         coefficients = polynomial(base, np.zeros(m.size), case, 0.0)
         self.columns = 2 * len(orders) - 1
@@ -108,6 +109,8 @@ class _Metric:
             c = 2 * j - 1 if j else 0
             free[conditions.fixed, c : c + (2 if j else 1)] = False
             self.blocks.append((conditions, np.asfortranarray(L)))
+        if omit_constant:
+            free[:, 0] = False
         self.free = free
         self.size = int(free.sum())
 
@@ -160,10 +163,41 @@ class _Metric:
         return weights / weights.sum()
 
 
-class TrialSpace:
+class ModalCoordinates:
+    """Assembly and reconstruction shared by full and cyclic perturbations."""
+
+    if TYPE_CHECKING:
+        metric: _Metric
+        _mesh: Mesh
+        _indices: np.ndarray
+        joint: HarmonicMap | None
+
+    def _scatter(self, local):
+        values = local.reshape(-1, 12, self.metric.columns)
+        total = np.zeros(self.metric.raw)
+        total[self._indices[:, :6]] += values[:, :6]
+        total[self._indices[:, 6:]] += values[:, 6:]
+        return total
+
+    def mode(self, v):
+        amplitude = self.metric.expand(v)
+        nodal = amplitude[self._mesh.translations]
+        peak = float(np.max(abs(nodal)))
+        if not peak:
+            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
+        local = None
+        if self.joint:
+            c = self.joint.direct(amplitude[self._indices] / peak)
+            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+        return _readonly(self.metric.fractions(v)), _readonly(amplitude / peak), local
+
+
+class TrialSpace(ModalCoordinates):
     """Embed the solution in the perturbation space and test its imbalance."""
 
-    def __init__(self, state: HarmonicSolution | Solution, orders, angles=None, *, metric=None):
+    def __init__(
+        self, state: HarmonicSolution | Solution, orders, angles=None, *, metric=None, cutoff=None
+    ):
         from tensyl.shells.solution import Solution
 
         self.orders = tuple(sorted(orders_tuple(orders)))
@@ -216,7 +250,9 @@ class TrialSpace:
             applied[:, indices] = state.model._forces(state.case, state.loads).reshape(
                 m.size, len(indices)
             )
-        self._projection = Projection(m, self.orders, self.phi, getattr(state.model, "lands", {}))
+        self._projection = Projection(
+            m, self.orders, self.phi, getattr(state.model, "lands", {}), cutoff=cutoff
+        )
         self._temperature = state.case.delta_temperature
         if linear:
             raw = self._projection.residual(reference, self.args, self._temperature)
@@ -256,25 +292,6 @@ class TrialSpace:
             }
         )
 
-    def _scatter(self, local):
-        values = local.reshape(-1, 12, self.metric.columns)
-        total = np.zeros(self.metric.raw)
-        total[self._indices[:, :6]] += values[:, :6]
-        total[self._indices[:, 6:]] += values[:, 6:]
-        return total
-
-    def mode(self, v):
-        amplitude = self.metric.expand(v)
-        nodal = amplitude[self._mesh.translations]
-        peak = float(np.max(abs(nodal)))
-        if not peak:
-            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
-        local = None
-        if self.joint:
-            c = self.joint.direct(amplitude[self._indices] / peak)
-            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
-        return _readonly(self.metric.fractions(v)), _readonly(amplitude / peak), local
-
 
 class _Shifted(LinearOperator):
     """Translate eigenvalues for the iteration only. Keep the physical operator untouched."""
@@ -312,10 +329,10 @@ def extremal_vector(operator, *, largest, scale, start, tolerance, max_iteration
 class CoupledTangent(TrialSpace, LinearOperator):
     """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
 
-    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None):
+    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None, cutoff=None):
         if state.geometry != "nonlinear":
             raise ValueError("Use a nonlinear equilibrium before testing stability.")
-        super().__init__(state, orders, angles, metric=metric)
+        super().__init__(state, orders, angles, metric=metric, cutoff=cutoff)
         LinearOperator.__init__(self, np.dtype(float), (self.metric.size,) * 2)
 
     def prepare(self):
@@ -342,41 +359,61 @@ class CoupledTangent(TrialSpace, LinearOperator):
         return self.metric.adjoint(self._scatter(actions))
 
     def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:
-        if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
-            raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
         self.prepare()
-        v0 = np.random.default_rng(1343).standard_normal(self.shape[0])
-        # Close groups of sector modes can stall the default 20-vector
-        # Lanczos restart. Give them more room on a zoned shell while
-        # limiting the extra retained basis on a large problem.
-        subspace = None
-        if self._projection.strips:
-            subspace = min(self.shape[0], 72, max(20, (64 * 1024**2) // v0.nbytes))
-        v = extremal_vector(
-            self,
+        return minimum(self, tolerance, max_iterations, bool(self._projection.strips))
+
+
+def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
+    """Find one least-work direction and check it against the unshifted operator."""
+    if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
+        raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
+    v0 = np.random.default_rng(1343).standard_normal(operator.shape[0])
+    # Close groups of sector modes can stall the default 20-vector
+    # Lanczos restart. Give them more room on a zoned shell while
+    # limiting the extra retained basis on a large problem.
+    subspace = None
+    if zoned:
+        subspace = min(operator.shape[0], 72, max(20, (64 * 1024**2) // v0.nbytes))
+    if operator.shape[0] < 2:
+        raise ValueError("Too few unconstrained perturbations. Refine the meridian.")
+
+    def search(width):
+        return extremal_vector(
+            operator,
             largest=False,
             scale=1.0,
             start=v0,
             tolerance=tolerance,
             max_iterations=max_iterations,
-            subspace=subspace,
+            subspace=width,
         )
-        work = self @ v
-        ratio = float(np.dot(v, work) / np.dot(v, v))
-        error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
-        if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
-            raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
-        fractions, amplitude, local = self.mode(v)
-        return CoupledStability(
-            self.orders,
-            self.angles,
-            ratio,
-            error,
-            self.equilibrium_residual,
-            self.products,
-            fractions,
-            amplitude,
-            self._mesh,
-            _readonly(v),
-            local,
-        )
+
+    # Separating sector phases removes competing clusters. A smaller
+    # restart space saves storage and products (benchmarks/cyclic.py).
+    # Restore the wider basis for clusters within one family.
+    first = min(24, subspace) if family and subspace else subspace
+    try:
+        v = search(first)
+    except ArithmeticError as exc:
+        if first == subspace or not isinstance(exc.__cause__, ArpackNoConvergence):
+            raise
+        v = search(subspace)
+    work = operator @ v
+    ratio = float(np.dot(v, work) / np.dot(v, v))
+    error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
+    if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
+        raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
+    fractions, amplitude, local = operator.mode(v)
+    return CoupledStability(
+        operator.orders,
+        operator.angles,
+        ratio,
+        error,
+        operator.equilibrium_residual,
+        operator.products,
+        fractions,
+        amplitude,
+        operator._mesh,
+        _readonly(v),
+        local,
+    )

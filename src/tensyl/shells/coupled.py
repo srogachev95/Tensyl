@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.continuation import EquilibriumPath
+    from tensyl.shells.cyclic import CyclicStability
     from tensyl.shells.enrichment import Enrichment
     from tensyl.shells.equilibrium import PreparedAssembly
     from tensyl.shells.loads import Joint, RingReaction
@@ -221,6 +222,25 @@ class HarmonicSolution(FieldQueries):
         return CoupledTangent(self, orders, angles).minimum(
             tolerance=tolerance, max_iterations=max_iterations
         )
+
+    def cyclic_stability(
+        self,
+        *,
+        orders: Iterable[int],
+        angles: int | None = None,
+        tolerance: float = 1e-7,
+        max_iterations: int = 200,
+    ) -> CyclicStability:
+        """Resolve each sector phase separately and compare their lowest work ratios.
+
+        Supply all equilibrium orders and any symmetry-breaking orders
+        to test. angles counts points in one *equilibrium* sector.
+        Check equilibrium_residual and refine the requested orders.
+        The returned modes use both sine and cosine coefficients.
+        """
+        from tensyl.shells.cyclic import cyclic_stability
+
+        return cyclic_stability(self, orders, angles, tolerance, max_iterations)
 
     def amplitude(self, order: int) -> np.ndarray:
         """Nodal displacement vector q_n for Re(q_n exp(i n theta)), in x,r,theta."""

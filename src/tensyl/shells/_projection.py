@@ -21,6 +21,7 @@ class _Strip:
     abd: np.ndarray
     thermal: np.ndarray
     phi: np.ndarray
+    theta: np.ndarray
 
     def boundary(self, model, name, dt):
         """Leibniz rule on each physical interval at fixed reference radius.
@@ -64,7 +65,7 @@ class _Strip:
         )
 
 
-def _strip(mesh, name, land, orders):
+def _strip(mesh, name, land, orders, cutoff):
     span = mesh.spans[name]
     radius = mesh.reference[span, :, 0]
     repeat = gcd(*orders)
@@ -72,11 +73,12 @@ def _strip(mesh, name, land, orders):
     # The largest phase in a quartic membrane product over [-1,1] is
     # 4*n_max*aperture/2. A conservative starting rule for the Fourier
     # moments. Increase the minimum order to test nonlinear bending.
-    degree = max(land.quadrature, 8 + ceil(2 * orders[-1] * float(np.max(aperture))))
+    degree = max(land.quadrature, 8 + ceil(2 * cutoff * float(np.max(aperture))))
     t, w = roots_legendre(degree)
     copies = land.count // repeat
     r = radius[0, 0] if np.ptp(aperture) == 0 else radius
-    phi = _harmonics.basis(orders, land._points(r, repeat, "land", t))
+    theta = land._points(r, repeat, "land", t)
+    phi = _harmonics.basis(orders, theta)
     # Work per radian on a sector of angular extent 2*pi/repeat.
     weights = (mesh.weights[span] * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
     layer = land.section.thermal
@@ -90,6 +92,7 @@ def _strip(mesh, name, land, orders):
         land.section.abd - mesh.abd[span],
         thermal - mesh.thermal[span],
         phi,
+        theta,
     )
 
 
@@ -101,9 +104,12 @@ class Projection:
     parts. The discrete grid inside each smeared section never appears here.
     """
 
-    def __init__(self, mesh, orders, phi, lands):
+    def __init__(self, mesh, orders, phi, lands, *, cutoff=None):
         self.phi = phi
-        self.strips = tuple(_strip(mesh, name, land, orders) for name, land in lands.items())
+        self.strips = tuple(
+            _strip(mesh, name, land, orders, orders[-1] if cutoff is None else cutoff)
+            for name, land in lands.items()
+        )
 
     def residual(self, local, args, dt, *, loads_only=False):
         force = _harmonics.residual(local, *args, phi=self.phi)

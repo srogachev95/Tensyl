@@ -1,0 +1,229 @@
+"""Block diagonalization of a real Fourier tangent by discrete rotational symmetry.
+
+After a rotation of 2π/R, orders with n = ±k (mod R) transform in
+the same real cyclic representation. Orthogonality of the roots of
+unity eliminates cross-family work. See the derivation and the
+unrestricted comparisons in the coupled shell guide.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from math import gcd
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from scipy.sparse.linalg import LinearOperator
+
+from tensyl.shells import _action, _harmonics
+from tensyl.shells._fourier import orders_tuple
+from tensyl.shells._kernel import _density
+from tensyl.shells._matrix_free import (
+    CoupledStability,
+    CoupledTangent,
+    ModalCoordinates,
+    _Metric,
+    minimum,
+)
+
+if TYPE_CHECKING:
+    import polars as pl
+
+
+@dataclass(frozen=True, slots=True)
+class CyclicStability:
+    """Lowest tangent work in each requested family of sector phase shifts.
+
+    repeats is the equilibrium symmetry. angles is the quadrature count
+    in one equilibrium sector. Each mode retains only its family plus
+    the constant column required for real Fourier reconstruction.
+    """
+
+    orders: tuple[int, ...]
+    repeats: int
+    angles: int
+    modes: Mapping[int, CoupledStability]
+
+    @property
+    def family(self) -> int:
+        """Sector phase index of the lowest computed work ratio."""
+        return min(self.modes, key=lambda k: self.modes[k].ratio)
+
+    @property
+    def governing(self) -> CoupledStability:
+        """The mode with the lowest work ratio in the supplied space."""
+        return self.modes[self.family]
+
+    @property
+    def equilibrium_residual(self) -> float:
+        """Wider equilibrium error in the sector-periodic family."""
+        return self.modes[0].equilibrium_residual
+
+    def table(self) -> pl.DataFrame:
+        """One lowest mode per real cyclic family. phase is in radians."""
+        import polars as pl
+
+        return pl.DataFrame(
+            [
+                dict(
+                    family=k,
+                    phase=2 * np.pi * k / self.repeats,
+                    orders=list(mode.orders[1:] if k else mode.orders),
+                    dominant_order=mode.dominant_order,
+                    ratio=mode.ratio,
+                    residual=mode.residual,
+                    equilibrium_residual=mode.equilibrium_residual,
+                    products=mode.products,
+                    governing=k == self.family,
+                )
+                for k, mode in self.modes.items()
+            ]
+        )
+
+
+def _basis(orders, theta, repeats, k):
+    """Phase quadrature for one nonzero residue pair on an arbitrary sector grid."""
+    b = _harmonics.basis(orders, theta)
+    b[..., 0] = 0.0
+    if 2 * k == repeats:
+        # Alternating sign. Second variation has the same value on every sector.
+        return np.expand_dims(b, axis=-4)
+    signs = np.where(np.asarray(orders[1:]) % repeats == k, 1.0, -1.0)
+    quadrature = np.zeros_like(b)
+    quadrature[..., 1::2] = -signs * b[..., 2::2]
+    quadrature[..., 2::2] = signs * b[..., 1::2]
+    # Average of cos² or sin² over the R rotations is one half.
+    return np.stack((b, quadrature), axis=-4) / np.sqrt(2.0)
+
+
+def _directional(q, v, shape, ref, weights, abd, thermal, p, phi, basis):
+    """Uncached second variation. Trial and equilibrium spaces have different sizes."""
+
+    def physical(data, values):
+        a = jnp.einsum("qijv,vw->qijw", shape, data.reshape(12, -1))
+        return _harmonics.fields(a[:, None], values, jnp)
+
+    state = physical(q, phi)
+
+    def energy(a):
+        # basis has axes (meridian point, phase, angle, derivative, wave)
+        # or just (phase, angle, derivative, wave) for a fixed arc.
+        values = jnp.moveaxis(basis, 0, 1) if basis.ndim == 5 else basis[:, None]
+        field = state + physical(a, values)
+        density = _density(field, ref[:, None, :], abd, thermal, p)
+        if weights.ndim == 2:
+            return jnp.sum(weights * density)
+        return jnp.dot(weights, jnp.mean(density, axis=-1).sum(axis=0))
+
+    return jax.jvp(jax.grad(energy), (jnp.zeros_like(v),), (v,))[1]
+
+
+_PRODUCTS = (
+    jax.jit(jax.vmap(_directional, in_axes=(0, 0, 0, 0, 0, 0, 0, 0, None, None))),
+    jax.jit(jax.vmap(_directional)),
+)
+
+
+@dataclass(slots=True)
+class _Direct:
+    local: np.ndarray
+    args: tuple
+    basis: np.ndarray
+
+    def product(self, v):
+        with jax.enable_x64():
+            return np.asarray(
+                _PRODUCTS[self.basis.ndim == 6](self.local, v, *self.args, self.basis)
+            )
+
+
+def _term(local, args, basis, cached):
+    if cached is None:
+        return _Direct(local, args, basis)
+    if basis.ndim == 6:
+        basis = basis.swapaxes(1, 2).reshape(len(local), basis.shape[2], -1, *basis.shape[-2:])
+    return _action.Term(cached.H, basis)
+
+
+class _Block(ModalCoordinates, LinearOperator):
+    """One nonperiodic real family using only the sector's physical Hessians."""
+
+    def __init__(self, state, zero, orders, k):
+        base = state.model.base
+        self.orders = (0, *orders)
+        repeats = state.model.repeats
+        self.metric = _Metric(base, state.case, self.orders, omit_constant=True)
+        self._mesh = base._mesh
+        self._indices = self._mesh.indices
+        self.angles = zero.angles * repeats // gcd(repeats, k)
+        self.equilibrium_residual = zero.equilibrium_residual
+        self.products = 0
+        theta = np.arange(zero.angles) * (2 * np.pi / (repeats * zero.angles))
+        basis = _basis(self.orders, theta, repeats, k)
+        self.joint = None
+        self.weights = None
+        if zero.joint:
+            self.joint, self.weights = zero.joint.family(basis, zero.raw)
+        cache = zero._action
+        self.main = _term(zero.local, (*zero.args, zero.phi), basis, cache.main if cache else None)
+        self.strips = []
+        for i, strip in enumerate(zero._projection.strips):
+            span = strip.indices
+            terms = _term(
+                zero.local[span],
+                strip.args(zero._temperature),
+                _basis(self.orders, strip.theta, repeats, k),
+                cache.strips[i][1] if cache else None,
+            )
+            self.strips.append((span, terms))
+        super().__init__(np.dtype(float), (self.metric.size,) * 2)
+
+    def _matvec(self, x):
+        self.products += 1
+        q = self.metric.expand(x.ravel())
+        raw = q[self._indices].reshape(len(self._indices), -1)
+        v = self.joint.direct(raw) if self.joint else raw
+        force = self.main.product(v)
+        if self.strips:
+            force = force.copy()
+            for span, term in self.strips:
+                force[span] += term.product(v[span])
+        if self.joint:
+            force = self.joint.adjoint(force, base_weights=self.weights, direction=raw)
+        return self.metric.adjoint(self._scatter(force))
+
+
+def blocks(state, orders, angles):
+    """Generate each real block once. Reuse the periodic base and element tangents."""
+    repeats = state.model.repeats
+    if repeats < 2:
+        raise ValueError("Use stability() for an equilibrium without rotational repetition.")
+    orders = tuple(sorted(orders_tuple(orders)))
+    _harmonics.columns(state.model.orders, orders)
+    groups = {}
+    for n in orders:
+        k = min(n % repeats, (-n) % repeats)
+        groups.setdefault(k, []).append(n)
+    required = max(state.model.angles, 2 * (orders[-1] + state.model.orders[-1]) // repeats + 1)
+    if angles is None:
+        angles = required
+    if type(angles) is not int or angles < required:
+        raise ValueError(f"Use at least {required} angles per equilibrium sector.")
+    zero = CoupledTangent(state, groups.pop(0), angles, cutoff=orders[-1])
+    zero.prepare()
+    yield 0, zero
+    for k in sorted(groups):
+        yield k, _Block(state, zero, groups[k], k)
+
+
+def cyclic_stability(state, orders, angles, tolerance, max_iterations):
+    orders = tuple(sorted(orders_tuple(orders)))
+    modes = {
+        k: minimum(op, tolerance, max_iterations, bool(state.model.lands), family=True)
+        for k, op in blocks(state, orders, angles)
+    }
+    return CyclicStability(orders, state.model.repeats, modes[0].angles, MappingProxyType(modes))

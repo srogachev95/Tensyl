@@ -365,6 +365,85 @@ reciprocal linear problem adds twice its sampled operator scale when
 searching for the largest eigenvalue without a land correction.
 Always evaluate the final work and residual on the original operator.
 
+## Separate the sector phases
+
+An equilibrium with six identical sectors can lose stiffness in a mode
+that reverses sign at each seam. Constraining the mode to repeat once
+per sector would discard that candidate. For a periodic equilibrium
+request all trial orders and compare the families.
+
+```python
+from tensyl import study
+
+drawing = study.prepare(study.parse(study.example("lands")))
+state = drawing.model.solve(drawing.cases["compression"])
+result = state.cyclic_stability(orders=range(49))
+print(result.table())
+print(result.governing.dominant_order, result.governing.resolution())
+print(state.equilibrium_error(orders=range(0, 61, 6)))
+```
+
+`angles` counts quadrature points per **equilibrium sector** in
+`cyclic_stability`. To compare a full-circle search over consecutive
+orders including one, pass `angles=result.repeats * result.angles` to
+`stability`. `result.modes[k]` contains the lowest estimated mode of
+family \(k\). Its translation coefficients retain the constant slot,
+which is zero outside family zero. `result.orders` records the entire
+test space. Missing orders stay missing. A full circumference model
+with no rotational repetition uses `stability` directly.
+
+### Why two phase evaluations suffice
+
+Let \(R\) be the greatest common divisor of the retained equilibrium
+orders. The loading, supports, lands and equilibrium repeat every
+\(2\pi/R\). Rotating a complex harmonic by one sector multiplies it
+by \(\exp(2\pi i n/R)\). The sum of these phase factors over the
+sectors vanishes unless \(n\) is divisible by \(R\). Hence the work
+between two real harmonics vanishes unless their sum or difference
+is a multiple of \(R\).
+
+Put orders \(n\equiv \pm k\bmod R\) in one real family. In sector
+\(j\) its field is \(a\cos(2\pi jk/R)+b\sin(2\pi jk/R)\).
+For \(k=0\), or \(k=R/2\) for even \(R\), only \(a\) contributes.
+For all other families the squared weights average to one half and
+their product averages to zero. Apply the same sector tangent to
+\(a/\sqrt 2\) and \(b/\sqrt 2\). The same identity applies to the
+joint slope projection, its second variation, and quadrature over
+each [physical land](lands.md). All phases remain admissible.
+
+Tests compare the embedded action of each block with the full vector
+on a cone with an interior joint, two lands per sector, axial pressure
+gradient and phased ring load. Additional checks include a sphere with
+poles, odd sector count, sparse orders, the cached and uncached products
+and a mode that breaks the equilibrium symmetry.
+
+### Check all families at the same preload
+
+Run `uv run --locked --extra solver python benchmarks/cyclic.py --study`.
+These are warm median seconds for three searches on the same state on
+an Apple M5 Pro, Python 3.12.13, JAX 0.12.2 and SciPy 1.18.1. Both
+methods use [Design 1 with six weld lands](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands)
+and the same physical angular quadrature. Force is compressive in kip.
+
+| Elements | Ribs | Force | Highest order | Full size | Largest family | Full (s) | All families (s) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 12 | Inward | 2000 | 24 | 3431 | 1120 | 0.089 | 0.056 |
+| 24 | Inward | 2000 | 48 | 13775 | 4544 | 0.277 | 0.162 |
+| 24 | Outward | 3700 | 96 | 27407 | 9088 | 0.581 | 0.371 |
+| 24 | Outward | 3700 | 144 | 41039 | 13632 | 1.091 | 0.550 |
+
+The largest absolute difference in governing work ratio was
+\(2.5\times10^{-15}\). In the last case the four minima were 0.070591
+(order 12), 0.069619 (11), 0.069512 (10) and **0.065987 (9)**.
+A sector-periodic check alone misses the last three. The cyclic
+iteration starts with a smaller restart space after separating the
+families. The timing advantage depends on clustering and problem size.
+
+Agreement checks the symmetry reduction. Extending the equilibrium
+test by two further multiples of six still exposes a relative imbalance
+of 0.00684 in the last case. Check both the wider equilibrium and the
+local applicability of smearing before using any load estimate.
+
 ## Follow a load path that can break symmetry
 
 Consider the same cantilever with a two-lobed radial preload at its free

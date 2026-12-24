@@ -8,6 +8,7 @@ satisfy normality to (1+e)t + w*n + g*h by w=beta*(1+e)+psi*g.
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -194,6 +195,25 @@ class HarmonicMap:
         physical[joints.elements[:, None], _SLOTS] += f @ self.projection
         self.local = physical.reshape(raw.shape)
 
+    def family(self, basis, force):
+        """Restrict the tangent map to one real cyclic family on this sector.
+
+        basis already includes the root-mean-square weights of the phase
+        pair. The force multiplying the second variation is periodic and
+        uses the original sector projection, independent of trial phase.
+        """
+        result = copy(self)
+        copies, points = basis.shape[:2]
+        phi = basis.reshape(copies * points, 3, -1)
+        result.value = phi[:, 0]
+        result.derivative = phi[:, 1]
+        result.w = phi.shape[-1]
+        result.projection = result.value * (2.0 / points)
+        result.grad = np.tile(self.grad, (1, 1, copies, 1))
+        result.H = np.tile(self.H, (1, 1, copies, 1, 1))
+        weights = np.tile(self._weights(force), (1, 1, copies))
+        return result, weights
+
     def _coordinates(self, v):
         q = v.reshape(-1, 12, self.w)[self.j.elements]
         return np.einsum("jkbi,jia->jkab", self.j.D, q @ self.value.T) + np.einsum(
@@ -211,12 +231,14 @@ class HarmonicMap:
         out[self.j.elements[:, None], _SLOTS] += correction @ self.projection
         return out.reshape(v.shape)
 
-    def adjoint(self, force, *, base_force=None, direction=None):
+    def adjoint(self, force, *, base_force=None, direction=None, base_weights=None):
         # Include the force times the second derivative for a tangent action.
         g = self._weights(force)[..., None] * self.grad
         if direction is not None:
             h = self.H @ self._coordinates(direction)[..., None]
-            g += self._weights(base_force)[..., None] * h[..., 0]
+            if base_weights is None:
+                base_weights = self._weights(base_force)
+            g += base_weights[..., None] * h[..., 0]
         out = force.reshape(-1, 12, self.w).copy()
         out[self.j.elements] += (
             np.einsum("jkab,jkbi->jia", g, self.j.D) @ self.value
