@@ -12,7 +12,7 @@ can stop at the section stiffness or take the model through a design sweep.
 
 [Start with a tank](docs/getting-started/first-tank.md) ·
 [Engineering handbook](docs/index.md) · [Evidence](docs/validation/index.md) ·
-[Development plan](REDESIGN.md)
+[Development plan](REDESIGN.md) · [Enriched Fourier verification](ENRICHED-FOURIER.md#implementation-and-verification-record)
 
 ## Run the development version
 
@@ -145,6 +145,8 @@ allowables in the sizing application.
 | What happens under bending, shear or torque? | [Coupled Fourier equilibrium and stability](docs/user-guide/coupled.md) |
 | Where is the critical skin or rib stress? | [One-sided recovery and envelopes](docs/user-guide/strength.md) |
 | Are the grid and mesh fine enough? | [Mode wavelength and strain variation](docs/user-guide/resolution.md) |
+| Is the weld load still changing? | [Edge functions and per-reading convergence](docs/user-guide/lands.md#resolve-a-bonded-edge) |
+| Can I select the lightest design yet? | [Progressive refinement and design ranking](docs/user-guide/design-sweeps.md#refine-a-shortlist) |
 | Which wall changes save mass? | [Joined tank sizing](docs/user-guide/sizing.md), [design populations](docs/user-guide/design-sweeps.md) and [sensitivities](docs/user-guide/sensitivity.md) |
 | What equations and checks support the result? | [Shell energy](docs/theory/shell-energy.md) and [buckling evidence](docs/user-guide/stability.md) |
 

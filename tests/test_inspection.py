@@ -140,3 +140,28 @@ def test_traced_branch_and_its_first_loss_are_distinct_views(tmp_path):
     assert mode["name"] == "snap"
     standalone = payload(ts.write_html(tmp_path / "loss.html", loss, units="SI"))
     assert standalone["views"] == [dict(mode, name="outside")]
+
+
+def test_enriched_mode_reconstructs_the_physical_displacement(tmp_path):
+    pytest.importorskip("jax")
+    from tests.test_accuracy import models
+
+    chain, _ = models(contrast=1.25)
+    shell = chain.fourier(orders=(0, 3), enrichment="fixed")
+    case = ts.Case(name="compression", axial_force=-1.0e6, caps=True)
+    job = dict(kind="solve", geometry="linear", case=case.name, linear_buckling={"through": 6})
+    source = study.capture(shell, id="edge", units="SI", cases=[case], jobs={"frozen": job})
+    result = study.run(study.parse(source.yaml()))
+    data = payload(result.write_html(tmp_path / "edge.html"))
+    view = data["views"][-1]
+    n, width = view["angles"], view["columns"]
+    saved = data["report"]["jobs"]["frozen"]["linear_buckling"]
+    assert saved["basis"] == view["angular"]
+    assert saved["basis"]["knots"] and saved["edge_fraction"] >= 0
+    phi = array(view["basis"]).reshape(n, width)
+    q = array(view["parts"][0]["coefficients"]).reshape(-1, 3, width)
+    field = np.einsum("ak,ijk->aij", phi, q)
+    mode = result.checks["frozen"]
+    np.testing.assert_allclose(
+        field, mode.at(np.arange(n) * (2 * np.pi / n)), rtol=1.0e-10, atol=1.0e-12
+    )

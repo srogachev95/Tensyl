@@ -329,3 +329,13 @@ cyclic and full-circle searches bracketed the order-three loss between
 through 48 the bracket was 0.83789 to 0.83887. This checks two angular
 representations and the search path on one mesh. Both calculations
 use the same elastic shell kinematics.
+
+The automatic direct search used perturbation orders through 7 and
+then 10. It tested 12 and 13 equilibrium samples and returned a midpoint
+of 0.83545 on each pass. Continuation tested 14 samples on each pass and
+returned 0.835898 and 0.835898 to six decimal places. The wider mode
+residuals were 0.00433 in both searches. These runs used
+`Accuracy(max_order=10, motion=0.1, work=0.01)` to isolate the effect
+of the force criterion. They do not demonstrate convergence at the
+default motion and work thresholds. The continuation test retains both
+the omitted force and the equilibrium check used for the decision.

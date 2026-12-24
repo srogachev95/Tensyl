@@ -176,3 +176,41 @@ Measure wall time, peak memory, degrees of freedom, tangent products and path ev
 ## What this establishes
 
 The results describe a smeared, linearly elastic shell on the supplied meridional mesh and tested load path. Report actual angular resolution, model limitations and empirical knockdowns separately. A refined angular approximation alone cannot establish weld-toe stress, discrete rib failure, imperfection sensitivity or hardware qualification.
+
+## Implementation and verification record
+
+The implementation lives in Tensyl. The sections above are the original
+design and acceptance targets. The links below describe the delivered
+behavior and the comparisons that can be reproduced.
+
+| Area | Implementation and verification |
+| --- | --- |
+| Drawing, angular work and field recovery | [Bonded edges](docs/user-guide/lands.md#resolve-a-bonded-edge), [basis, cone integration, work and phase tests](tests/test_edge_space.py) |
+| Coupled stages, pressure and installed restraints | [Stage guide](docs/user-guide/stage.md), [pressure, pad and mode tests](tests/test_enriched_path.py), [repeated extraction](tests/test_refinement.py) |
+| Convergence and signed requirements | [Per-reading evidence](docs/user-guide/lands.md#decide-which-readings-have-settled), [independent motion and width checks](tests/test_output_resolution.py), [path comparisons](docs/validation/orthogrid-cylinders.md#independent-nonlinear-checks) |
+| Candidate decisions | [Progressive sweeps](docs/user-guide/design-sweeps.md), [budget, tie, repeated basis and bracket cases](tests/test_progressive.py) |
+| Study files and benchmarks | [Study controls](docs/user-guide/studies.md#control-angular-accuracy), [land gauges and the NASA matrix](docs/validation/orthogrid-cylinders.md#bonded-edge-functions-on-the-same-meridian), [stage replay](docs/validation/stage.md#timing-and-replay) |
+
+### Boundaries of the evidence
+
+* The displacement space enforces a continuous slope, with a localized
+  quadratic transition for paired edges. It excludes a hinge. The
+  in-plane strain transition occupies a small angular interval. A
+  point reading there can remain unusable even with a stable load.
+* On varying radii the displacement functions use fixed angular stations
+  at the strip ends and midpoint. The work integral follows the physical
+  cuts. This avoids differentiating a moving displacement basis and
+  maintains exact derivatives of the chosen field. Check the motion on
+  rapidly changing profiles separately. The frustum test establishes
+  area and harmonic work, without establishing accuracy for every taper.
+* The stability comparisons cover finite angular windows and sampled
+  load paths. A sign change between samples can be missed. Angular
+  indicators, mode residuals and drift do not bound error in load,
+  local stress or reserve factor. A close cluster can leave the mode
+  ambiguous. Recheck the meridian mesh and physical assumptions.
+* The saved cylinder matrix reports fixed-space estimates. The separate
+  polynomial reference supports the inward gauge trend. The nominal
+  outward difference and failed motion checks remain open. The
+  nonlinear cylinder is a comparison across angular representations
+  with the same shell mechanics. None of these results is a hardware
+  qualification or a calibrated imperfection knockdown.

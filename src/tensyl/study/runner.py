@@ -245,6 +245,10 @@ def _solution(bound, job, objects, checks, key, data):
             ),
             resolution=frozen.resolution(),
         )
+        if frozen._space and frozen._space.knots:
+            data["linear_buckling"].update(
+                basis=frozen._space.record(), edge_fraction=frozen.edge_fraction
+            )
     if job.cyclic:
         spectrum = solution.cyclic_stability(orders=orders(job.stability))
         checks[key] = spectrum
