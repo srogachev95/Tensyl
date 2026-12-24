@@ -94,3 +94,39 @@ the separate interior and ring checks for stability. Setup, JAX compilation
 and each complete capability search have different costs. These timings
 are observations on one machine. Use the scripts on the target hardware
 before estimating an optimization campaign.
+
+### Two partially filled tanks with a common dome
+
+Run `uv run --locked --extra solver python benchmarks/patterned_stage.py single --capability`.
+Repeat in fresh processes with `uniform` and `seams`. The three drawings
+share 60 meridional elements, propellant inventories, acceleration and
+1,500 N of axial compression. The first has uniform acreage. The second
+adds six weld lands. The last also connects the skirt on four finite
+pads and places the compression on one arc. The test applies an extra
+−50 kPa across the common dome in two intervals after the service preload.
+The support at the base of the skirt reacts the thrust.
+
+These measurements used Python on an arm64 Mac with JAX on the CPU.
+Preparation excludes parsing. The first solve includes compilation.
+The warm measurement is the median of two repeats. The pressure path
+includes the preload and uses every perturbation order through six.
+Peak resident memory covers the whole process.
+
+| Drawing | Service orders | Free coordinates | Prepare (s) | First (s) | Warm (s) | Path (s) | Peak (GB) | Base reaction (N) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Uniform | 0 | 363 | 0.45 | 0.70 | 0.036 | 0.54 | 0.39 | 91,687.59 |
+| Six lands | 0, 6 | 1,071 | 0.30 | 3.14 | 1.68 | 24.20 | 2.55 | 91,699.71 |
+| Lands, pads and one arc | 0 through 6 | 4,655 | 0.32 | 7.62 | 6.05 | 21.70 | 2.57 | 91,699.71 |
+
+All three searches returned `tested_bound`. This comparison fixes the
+orders for timing. It leaves angular and meridional convergence open.
+The reaction includes wet weight, dry weight, equipment and compression.
+It agreed with that independent sum to within 0.000001 N in each run.
+
+Projecting the pressure derivative at every quadrature angle before
+summing the face terms cost 17.08 s warm, 81.73 s for the path and
+8.45 GB on the single-arc drawing. Combining the face terms by element
+before projection gave the times above. The base reaction and mid-barrel
+hoop force agreed between the two calculations to within 10⁻¹⁰ relative.
+A separate central difference of the pressure force checks the tangent
+with moving liquid, both with and without an overridden wall pressure.

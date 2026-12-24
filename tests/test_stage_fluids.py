@@ -84,9 +84,10 @@ def test_inventory_and_dry_inertia(a):
         assert s.liquids["a"].level is None
 
 
+@pytest.mark.parametrize("orders", [(0,), (0, 1, 3)])
 @pytest.mark.parametrize("override", [False, True])
-def test_force_derivative_with_moving_liquid_surface(override):
-    m = tank().prepare(supports={"base": ts.Edge.clamped()})
+def test_force_derivative_with_moving_liquid_surface(override, orders):
+    m = tank().prepare(supports={"base": ts.Edge.clamped()}).fourier(orders)
     case = ts.Case(
         name="wet",
         acceleration=10.0,
@@ -101,11 +102,11 @@ def test_force_derivative_with_moving_liquid_surface(override):
     from tensyl.shells._pressure import PressureWork
 
     work = state.evaluation.work
-    T, _ = m.coordinates.restriction([0])
+    T, _ = m.coordinates.restriction(orders)
     v = state.evaluation.mapping.derivative() @ T @ np.random.default_rng(2).normal(size=T.shape[1])
 
     def force(t):
-        raw = work.raw + t * v[:, None]
+        raw = work.raw + t * v.reshape(work.raw.shape)
         return PressureWork(m.boundary, case, raw, m.boundary.prepare(case)[1]).force.ravel()
 
     approx = (force(1.0e-6) - force(-1.0e-6)) / (2.0e-6)

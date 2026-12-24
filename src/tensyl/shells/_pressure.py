@@ -181,6 +181,7 @@ class PressureWork:
         self._ids = []
         self._blocks = []
         self._angular = []
+        self._samples = []
         self.updates = []
         for name, fluid in case.cavities.items():
             if isinstance(fluid, Fill):
@@ -288,7 +289,7 @@ class PressureWork:
             return p.at(x, x0) - ambient, p.gradient
 
         area = 0.0
-        for phi in model.phi:
+        for i, phi in enumerate(model.phi):
             strip = s.split(self.raw, phi, level=level, direction=direction, breaks=breaks)
             if strip is None:
                 continue
@@ -299,26 +300,52 @@ class PressureWork:
             if skip:
                 continue
             np.add.at(self.force, strip.ids, f[..., None] * phi[0])
-            if w == 1:
-                self._ids.append(strip.ids)
-                self._blocks.append(k)
-                self._angular.append(g)
-            else:
-                self._ids.append((strip.ids[:, :, None] * w + np.arange(w)).reshape(len(k), -1))
-                blocks = np.einsum("eij,a,b->eiajb", k, phi[0], phi[0]) + np.einsum(
-                    "eij,a,b->eiajb", g, phi[0], phi[1]
-                )
-                self._blocks.append(blocks.reshape(len(k), 12 * w, 12 * w))
+            self._ids.append(strip.ids)
+            self._blocks.append(k)
+            self._angular.append(g)
+            if w > 1:
+                self._samples.append(np.full(len(k), i))
         return area
+
+    def _project(self, ids, k):
+        """Sum physical face terms before expanding the Fourier test and trial bases.
+
+        A seam, a change in wet length or two sides of a common head can
+        give different numbers of strips at each angle. Group on all
+        twelve physical indices, including duplicated ends on virtual caps.
+        This keeps one dense harmonic block per element in the sparse scatter.
+        """
+        phi = self.boundary.model.phi
+        w = phi.shape[-1]
+        unique, rows = np.unique(ids, axis=0, return_inverse=True)
+        samples = np.concatenate(self._samples)
+        shape = (len(unique), 2, len(phi), 12, 12)
+        terms = np.zeros(shape)
+        for j, data in enumerate((k, np.concatenate(self._angular))):
+            np.add.at(terms[:, j], (rows.ravel(), samples), data)
+        # dF/dq = k ⊗ (φ φᵀ) + g ⊗ (φ φ′ᵀ). Each physical
+        # contribution already includes its angular quadrature weight.
+        weights = np.einsum("na,njb->jnab", phi[:, 0], phi[:, :2])
+        blocks = terms.reshape(len(unique), -1, 144).transpose(0, 2, 1) @ weights.reshape(
+            2 * len(phi), w * w
+        )
+        blocks = blocks.reshape(-1, 12, 12, w, w).transpose(0, 1, 3, 2, 4)
+        indices = unique[:, :, None] * w + np.arange(w)
+        return indices.reshape(-1, 12 * w), blocks.reshape(-1, 12 * w, 12 * w)
 
     def derivative(self, n=0):
         size = self.raw.size
         if not self._ids:
             return csc_matrix((size, size))
+        ids = np.concatenate(self._ids)
         k = np.concatenate(self._blocks)
-        if n:
+        if self._samples:
+            if n:
+                raise ValueError("A coupled pressure tangent already includes both phases.")
+            ids, k = self._project(ids, k)
+        elif n:
             k = k + 1j * n * np.concatenate(self._angular)
-        A = scatter(np.concatenate(self._ids), k, size)
+        A = scatter(ids, k, size)
         if not n:
             for factor, row, volume in self.updates:
                 g = csc_matrix(row[None, :])
