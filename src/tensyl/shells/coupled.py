@@ -29,8 +29,10 @@ if TYPE_CHECKING:
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.continuation import EquilibriumPath
+    from tensyl.shells.enrichment import Enrichment
     from tensyl.shells.equilibrium import PreparedAssembly
     from tensyl.shells.loads import Joint, RingReaction
+    from tensyl.shells.probe import Peak, Probe
 
 
 class _Layout:
@@ -162,6 +164,44 @@ class HarmonicSolution(FieldQueries):
         from tensyl.shells._matrix_free import TrialSpace
 
         return TrialSpace(self, orders, angles).spectrum()
+
+    def enrich(
+        self,
+        *,
+        through: int,
+        guard: int = 3,
+        add: int = 2,
+        max_steps: int = 8,
+        probes: Mapping[str, Probe | Peak] | None = None,
+        rtol: float = 1.0e-3,
+        atol: Mapping[str, float] | None = None,
+        equilibrium_tolerance: float = 1.0e-5,
+        tolerance: float = 1.0e-9,
+        solver: Literal["direct", "krylov"] = "krylov",
+    ) -> Enrichment:
+        """Add unresolved orders, reserving higher harmonics for a separate check.
+
+        through is the maximum admissible order, a multiple of repeats.
+        Check guard additional multiples beyond it. Each step adds up
+        to add harmonics, starting with the largest free force residual.
+        Optional responses must settle between successive solutions, with
+        per-response absolute tolerances in their respective units.
+        """
+        from tensyl.shells.enrichment import enrich
+
+        return enrich(
+            self,
+            through,
+            guard,
+            add,
+            max_steps,
+            probes,
+            rtol,
+            atol,
+            equilibrium_tolerance,
+            tolerance,
+            solver,
+        )
 
     def stability(
         self,
@@ -481,6 +521,8 @@ class HarmonicModel:
 
         Supply the axisymmetric case and reference ring loads. An axisymmetric
         initial solution can seed pressure before applying nonuniform actions.
+        A smaller harmonic space on the same base and lands can seed a
+        larger one. Newly added orders start at zero.
         The direct solver factors a coupled band. For many harmonics,
         solver="krylov" applies the same tangent without storing order pairs.
         """
@@ -499,10 +541,20 @@ class HarmonicModel:
             if isinstance(initial, Solution) and initial.model is base:
                 q0 = np.zeros(layout.size)
                 q0[:: self.width] = initial._q
-            elif isinstance(initial, HarmonicSolution) and initial.model is self:
-                q0 = initial._q
+            elif (
+                isinstance(initial, HarmonicSolution)
+                and initial.model.base is base
+                and initial.model.lands == self.lands
+            ):
+                if initial.model.orders == self.orders:
+                    q0 = initial._q
+                else:
+                    columns = _harmonics.columns(initial.model.orders, self.orders)
+                    lifted = np.zeros((base._mesh.size, self.width))
+                    lifted[:, columns] = initial._q.reshape(base._mesh.size, -1)
+                    q0 = lifted.ravel()
             else:
-                raise ValueError("Start from this model or its original axisymmetric preparation.")
+                raise ValueError("Start from the same meridian preparation and land definitions.")
 
         system = None
         if solver == "krylov":

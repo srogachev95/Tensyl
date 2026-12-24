@@ -143,6 +143,50 @@ this direct coupled solve for a small set of important harmonics.
 Use the [independent order scan](stability.md) for high-order buckling
 about an axisymmetric equilibrium.
 
+## Add harmonics where the force balance needs them
+
+A plausible stress can settle before the shell has found equilibrium
+in a wider angular space. Start with enough orders to represent the
+applied loads. Set the highest order you are willing to **solve** with
+`through`. Ask the solver to check additional orders beyond that limit.
+
+```python
+--8<-- "docs/examples/scripts/enrich.py"
+```
+
+In this example the minimum axial stress changes by just over 500 Pa
+out of about 26.5 MPa when adding orders four and five. The displacements
+and stresses already satisfy the default relative change test. Yet the
+wider residual is \(2.17\times10^{-4}\). Adding six and seven brings
+it down to \(1.95\times10^{-6}\). The stress and displacement then
+match a separate solve retaining orders zero to twelve within one part
+per million **on this same meridian and sampling grid**.
+
+`check.solution` is the last successful equilibrium. `history` records
+which orders entered each step. `responses` includes signed changes and
+the actual station, angle, side and fiber, including for a moving peak.
+`spectrum` gives the final [force residual and elastic work per order](lands.md#identify-the-missing-harmonics).
+
+The search preserves the initial sector. With ten equal sectors and
+`through=80, guard=3`, test all multiples of ten through 110. Only
+orders up to 80 may enter the solve. Add the order with the largest
+free equation imbalance first. Fill the rest of each batch of `add`
+orders by largest elastic correction energy. The nonlinear solver
+starts from the previous amplitudes with both phases of new orders
+set to zero. Integration points for the wider check stay fixed.
+
+`balanced` requires the wider residual to meet `equilibrium_tolerance`
+and every requested reading to change by at most
+`atol[name] + rtol * max(abs(new), abs(old))`. Supply absolute
+tolerances in the units of each reading near zero. Requested readings
+need at least two levels for comparison. A sharp [land](lands.md)
+can exhaust the permitted orders before force balance. Inspect
+`order_limit`, `step_limit` or `solve_failed` and any `error`.
+A balanced finite interval leaves open the effects of higher orders,
+angular quadrature, meridian resolution and other symmetry classes.
+Use `check.solution.stability(orders=...)` with a wider set including
+symmetry-breaking modes.
+
 ## Choose the equilibrium solver
 
 The default `solver="direct"` factors a symmetric band. This is efficient

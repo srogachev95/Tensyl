@@ -9,6 +9,18 @@ import numpy as np
 from tensyl.shells._kernel import _density
 
 
+def columns(retained, orders):
+    """Columns of a full harmonic vector corresponding to the retained subspace."""
+    lookup = {n: i for i, n in enumerate(orders)}
+    if not all(n in lookup for n in retained):
+        raise ValueError("Include every equilibrium order in the perturbation space.")
+    result = [0]
+    for n in retained[1:]:
+        i = lookup[n]
+        result.extend((2 * i - 1, 2 * i))
+    return result
+
+
 def basis(orders, theta):
     """Value and two angular derivatives of 1, cos nθ, sin nθ, ..."""
     n = np.asarray(orders[1:], float)

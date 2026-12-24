@@ -178,8 +178,7 @@ class TrialSpace:
             retained = state.model.orders
             sectors = state.model.repeats // repeat
             minimum = state.model.angles * sectors
-        if not set(retained).issubset(self.orders):
-            raise ValueError("Include every equilibrium order in the perturbation space.")
+        indices = _harmonics.columns(retained, self.orders)
         required = max(2 * (self.orders[-1] + retained[-1]) // repeat + 1, minimum)
         if angles is None:
             angles = required
@@ -196,10 +195,6 @@ class TrialSpace:
         self.metric = _Metric(base, state.case, self.orders) if metric is None else metric
         self.products = 0
         q = np.zeros(self.metric.raw)
-        indices = [0]
-        for n in retained[1:]:
-            j = self.orders.index(n)
-            indices.extend([2 * j - 1, 2 * j])
         q[:, indices] = state._q.reshape(m.size, len(indices))
         self.local = q[m.indices].reshape(len(m.indices), -1)
         self.args = base._args(state.case, 1.0)
