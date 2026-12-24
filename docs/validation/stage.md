@@ -130,3 +130,21 @@ before projection gave the times above. The base reaction and mid-barrel
 hoop force agreed between the two calculations to within 10⁻¹⁰ relative.
 A separate central difference of the pressure force checks the tangent
 with moving liquid, both with and without an overridden wall pressure.
+
+Run the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
+with at most eight positive orders. The first check tests the fourth
+order from the pad pattern and the sixth from the weld lands. At the
+next step the largest imbalance moves to the sixth order. At the last
+step it moves to order nine, outside the retained space.
+
+| Highest retained order | Largest imbalance at order | Relative force | Relative motion | Relative work |
+|---:|---:|---:|---:|---:|
+| 2 | 4 | 0.6973 | 1.2902 | 0.00971 |
+| 4 | 6 | 0.0449 | 1.0000 | 0.00933 |
+| 8 | 9 | 0.0117 | 0.5076 | 0.00272 |
+
+The final Newton residual was below 10⁻⁹. All three angular checks
+still exceeded their defaults. The service job returned `partial` and
+`order_limit`. The mid-barrel hoop force changed by about 0.06% between
+the fixed six-order replay and the eight-order run. That small change at
+one probe does not establish the accuracy of the attachment response.

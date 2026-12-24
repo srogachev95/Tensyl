@@ -20,7 +20,13 @@ def check(solver: bool) -> None:
         assert all(package not in sys.modules for package in ("jax", "polars", "scipy"))
         stage = study.parse(study.example("stage"))
         sleeve = study.parse(study.example("sleeve"))
+        patterned = study.parse(study.example("patterned"))
+        assert patterned.parts[2].regions["weld"].count == 6
         if solver:
+            wet = study.run(patterned)
+            assert wet.report["status"] == "computed"
+            assert len(wet.objects["service"].connection("mount").pads()) == 4
+            wet.write_html(work / "patterned.html")
             result = study.run(stage, jobs=["service", "bound"])
             assert result.report["status"] == "computed"
             assert sum(p["elements"] for p in result.report["assembly"]["parts"].values()) == 60

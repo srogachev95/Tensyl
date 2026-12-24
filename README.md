@@ -49,6 +49,24 @@ uv run --locked --extra solver tensyl run stage.yaml --html stage.html --format 
 uv run --locked --extra solver tensyl example sleeve | uv run --locked --extra solver tensyl run - --format text
 ```
 
+### Put the seams and the load path on the same drawing
+
+The `patterned` example places six weld lands on the lower barrel,
+attaches the skirt through four pads and loads a single arc of the top
+ring. The two liquid inventories share a dome. Inspect the pressure
+difference, support reaction and nominal stresses across the weld edges.
+
+```bash
+uv run --locked --extra solver tensyl example patterned > patterned.yaml
+uv run --locked --extra solver tensyl run patterned.yaml --html patterned.html --format text
+```
+
+The example fixes the angular orders for replay. Remove `stage.orders`
+to [choose harmonics automatically](docs/user-guide/studies.md#control-angular-accuracy).
+Read the [force, motion and work checks](docs/validation/stage.md#two-partially-filled-tanks-with-a-common-dome)
+before using a result in sizing. For a separate cylinder comparison, run
+`tensyl example lands` and see the [NASA benchmarks](docs/validation/orthogrid-cylinders.md#twelve-comparisons-at-48-elements).
+
 ## One vessel, two load cases
 
 Use metres, newtons, kilograms and pascals throughout this example.

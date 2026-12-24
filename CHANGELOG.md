@@ -8,6 +8,15 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Put named wall regions on a shell with `Pattern.region` and
+  `Shell.regions`. Use `with_regions` to revise a prepared chain.
+  This replaces the development-only `fourier(lands=...)` argument.
+- Apply finite attachments and ring actions over one arc or repeated
+  arcs. Recover pad tractions and integrated forces and moments.
+- Choose harmonics automatically for angular equilibrium and stability
+  searches. Inspect force, displacement and work checks and replay a
+  prescribed basis through Python or a study file.
+- Run the wet `patterned` example and the [NASA weld-land comparisons](docs/validation/orthogrid-cylinders.md).
 - Assemble branched Fourier shells at named rings, with elastic attachments
   and per-branch forces, moments and relative motion around each ring.
 - Load multiple propellant cavities with signed acceleration, hydrostatic
