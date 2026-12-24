@@ -16,6 +16,18 @@ def _readonly_vector(values: FloatArray, *, name: str) -> FloatArray:
     return readonly_array(values, shape=(3,), name=name)
 
 
+_QUARTER_TURNS = {
+    i * (np.pi / 2): ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))[i % 4] for i in range(-4, 5)
+}
+
+
+def _direction_cosines(angle: float) -> tuple[float, float]:
+    """Represent exact signed quarter turns over one revolution without leakage."""
+    if angle in _QUARTER_TURNS:
+        return _QUARTER_TURNS[angle]
+    return float(np.cos(angle)), float(np.sin(angle))
+
+
 @dataclass(frozen=True, slots=True)
 class Frame2D:
     """Right-handed orthonormal local frame.
@@ -140,8 +152,7 @@ class Frame2D:
         if not np.isfinite(angle):
             msg = "angle_rad must be finite."
             raise ValueError(msg)
-        c = float(np.cos(angle))
-        s = float(np.sin(angle))
+        c, s = _direction_cosines(angle)
         return Frame2D(
             e1=c * self.e1 + s * self.e2,
             e2=-s * self.e1 + c * self.e2,

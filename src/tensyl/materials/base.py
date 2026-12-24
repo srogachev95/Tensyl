@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from tensyl.core._validation import finite_number, optional_nonnegative_number, positive_number
+from tensyl.core.conventions import _direction_cosines
 from tensyl.core.typing import FloatArray
 
 
@@ -185,8 +186,7 @@ class OrthotropicPlyMaterial:
             self.reduced_stiffness()[1, 1],
             self.reduced_stiffness()[2, 2],
         )
-        c = float(np.cos(angle))
-        s = float(np.sin(angle))
+        c, s = _direction_cosines(angle)
         c2 = c * c
         s2 = s * s
         c4 = c2 * c2
@@ -235,8 +235,7 @@ class OrthotropicPlyMaterial:
         if not np.isfinite(angle):
             msg = "angle_rad must be finite."
             raise ValueError(msg)
-        c = float(np.cos(angle))
-        s = float(np.sin(angle))
+        c, s = _direction_cosines(angle)
         rotation = np.array([[c, -s], [s, c]], dtype=np.float64)
         local = np.diag([self.G13, self.G23]).astype(np.float64)
         shear = rotation @ local @ rotation.T

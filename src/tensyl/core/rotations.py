@@ -6,6 +6,7 @@ import numpy as np
 
 from tensyl.core._validation import finite_number, readonly_array
 from tensyl.core.constitutive import ABDStiffness
+from tensyl.core.conventions import _direction_cosines
 from tensyl.core.typing import FloatArray
 
 
@@ -30,8 +31,7 @@ def engineering_strain_transform(angle_rad: float) -> FloatArray:
     # This matrix is for engineering shear gamma12, not tensor shear e12.
     # The factors of two are the convention choice that every rotated ABD block
     # depends on.
-    c = float(np.cos(angle))
-    s = float(np.sin(angle))
+    c, s = _direction_cosines(angle)
     c2 = c * c
     s2 = s * s
     cs = c * s
@@ -82,8 +82,7 @@ def transverse_shear_transform(angle_rad: float) -> FloatArray:
     """
 
     angle = _finite_angle(angle_rad)
-    c = float(np.cos(angle))
-    s = float(np.sin(angle))
+    c, s = _direction_cosines(angle)
     transform = np.array([[c, s], [-s, c]], dtype=np.float64)
     transform.setflags(write=False)
     return transform

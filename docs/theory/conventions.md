@@ -81,3 +81,13 @@ tensor components. The third curvature `kappa12` is likewise the engineering
 twist measure, so `gamma12(z) = gamma12(0) + z*kappa12`. Its work-conjugate moment
 is `M12`. Use these conventions when transferring a matrix to another solver;
 the [handoff guide](../user-guide/solver-handoff.md) describes the checks.
+
+## Quarter turns
+
+A rib or ply at exactly a quarter turn interchanges the two wall axes.
+For multiples of `np.pi / 2` over one revolution in either direction,
+Tensyl uses the exact signed permutation. This prevents a residual
+`cos(pi/2)` from introducing a fictitious off-axis stiffness. Adjacent
+representable angles retain their actual coupling. This choice applies
+to the frame, strain and resultant transforms, and ply stiffness.
+No coupling threshold is applied to the full section law.

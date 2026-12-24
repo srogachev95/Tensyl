@@ -102,3 +102,17 @@ def test_large_coupled_stiffness_rotation_projects_block_roundoff() -> None:
 
     np.testing.assert_array_equal(rotated.C8, rotated.C8.T)
     np.testing.assert_array_equal(rotated.B, rotated.B.T)
+
+
+def test_quarter_turns_keep_physical_axis_symmetry_exact():
+    material = OrthotropicPlyMaterial(E1=70.0, E2=10.0, G12=6.0, nu12=0.25, G13=5.0, G23=3.0)
+    base = laminate_plate([Ply(material, 0.2)])
+    for i in range(-4, 5):
+        angle = i * (np.pi / 2)
+        direct = laminate_plate([Ply(material, 0.2, angle)])
+        turned = base.rotate(angle)
+        assert direct.A[0, 2] == direct.A[1, 2] == direct.As[0, 1] == 0.0
+        np.testing.assert_array_equal(turned.C8, direct.C8)
+        np.testing.assert_array_equal(turned.rotate(-angle).C8, base.C8)
+    neighbor = float(np.nextafter(np.pi / 2, 0.0))
+    assert base.rotate(neighbor).A[1, 2] != 0.0

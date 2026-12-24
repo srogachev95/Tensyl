@@ -73,6 +73,8 @@ def test_eccentric_member_thermal_force_and_moment(angle: float) -> None:
     cell = CanonicalUnitCell(area=4, skin=skin, members=(member,))
     thermal = cell_thermal_resultants(cell, skin=laminate_thermal_resultants((Ply(material, 0.1),)))
     direction = np.array([np.cos(angle) ** 2, np.sin(angle) ** 2, np.cos(angle) * np.sin(angle)])
+    if angle == np.pi / 2:
+        direction = np.array([0.0, 1.0, 0.0])
     np.testing.assert_allclose(thermal.N_T, 1.5 * direction)
     np.testing.assert_allclose(thermal.M_T, 3 * direction)
     missing = replace(

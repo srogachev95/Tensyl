@@ -311,7 +311,12 @@ def test_orthotropic_reduction_ignores_unit_scaled_rotation_roundoff() -> None:
         G13=1.7e12,
         G23=1.1e12,
     )
-    stiffness = laminate_plate([Ply(material=material, thickness=0.1)]).rotate(np.pi / 2.0)
+    original = laminate_plate([Ply(material=material, thickness=0.1)])
+    quarter = original.rotate(np.pi / 2)
+    assert quarter.orthotropic_coefficients(tolerance=0.0, relative_tolerance=0.0).warnings == ()
+    # Perturb the exact quarter turn by one representable increment.
+    # The resulting nonzero coupling must survive for the absolute-only check.
+    stiffness = original.rotate(float(np.nextafter(np.pi / 2, 0.0)))
 
     coefficients = stiffness.orthotropic_coefficients()
 
