@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.cells import CanonicalUnitCell
-from tensyl.core.constitutive import ABDStiffness
+from tensyl.core.constitutive import ABDStiffness, shift_reference_surface
 from tensyl.core.conventions import DEFAULT_STRAIN_CONVENTION, Frame2D
 from tensyl.core.thermal import ThermalResultants
 from tensyl.core.typing import FloatArray
@@ -284,6 +284,9 @@ def prepare(
         stiffness = (
             isotropic_plate(wall.material, wall.thickness) if isinstance(wall, Skin) else wall
         )
+        if isinstance(wall, Skin) and wall.offset:
+            stiffness = shift_reference_surface(stiffness, -wall.offset)
+            assumptions = ("Midplane offset is measured outward from the shell reference.",)
         validity = (
             stiffness.validity
             if stiffness.validity is not None and context is None
@@ -326,7 +329,11 @@ def prepare(
         As=stiffness.As,
         areal_mass=wall.areal_mass if isinstance(wall, Orthogrid) else stiffness.areal_mass,
         frame=stiffness.frame,
-        reference="skin_midplane" if isinstance(wall, (Skin, Orthogrid)) else "as_supplied",
+        reference="offset_skin"
+        if isinstance(wall, Skin) and wall.offset
+        else "skin_midplane"
+        if isinstance(wall, (Skin, Orthogrid))
+        else "as_supplied",
         validity=validity,
         context=context,
         assumptions=assumptions,

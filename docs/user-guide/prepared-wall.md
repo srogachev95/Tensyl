@@ -176,3 +176,27 @@ For ductile isotropic stock `von_mises` gives
 \(\sqrt{\sigma_{11}^2-\sigma_{11}\sigma_{22}+\sigma_{22}^2+3\tau_{12}^2}\).
 Choose material-specific criteria for a composite. Interface peel, local
 pocket bending and rib junction concentrations require additional analysis.
+
+## Keep a plate face flush at a thickness step
+
+Let the reference coincide with the midplane of a 2 mm acreage skin.
+If a 4 mm land shares the **outward** face, its midplane is 1 mm inward
+of the reference. Give the land this signed displacement directly.
+
+```python
+import tensyl as ts
+
+alloy = ts.IsotropicMaterial(E=70e9, nu=0.33, alpha=23e-6)
+land = ts.prepare(ts.Skin(material=alloy, thickness=0.004, offset=-0.001))
+print(land.layers[0].inward, land.layers[0].outward)
+```
+
+The two faces now lie at −3 and +1 mm. For midplane offset \(e\),
+integrating the linear strain through a homogeneous sheet gives
+\(B=eA\), \(D=(t^2/12+e^2)A\) and \(M_T=eN_T\).
+See [the reference transformation](../theory/conventions.md).
+The optional `offset` in a study uses this same sign. Thickness sweeps,
+`resize` and derivatives hold the offset fixed. To keep a face flush as
+thickness changes, rebuild each drawing with the corresponding offset.
+Pressure work and the surface area for mass remain on the specified shell
+reference. Local eccentricity enters through section energy and recovery.

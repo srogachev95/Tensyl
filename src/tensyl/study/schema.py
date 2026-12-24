@@ -42,6 +42,7 @@ class Sheet(_Spec):
     kind: Literal["skin"]
     material: Name
     thickness: PositiveFloat
+    offset: float = 0.0
 
 
 class Grid(_Spec):

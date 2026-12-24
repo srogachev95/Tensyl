@@ -41,7 +41,7 @@ def _wall(item, materials, system):
         return ts.prepare(data)
     m = _get(materials, item.material, "material")
     if isinstance(item, spec.Sheet):
-        return ts.prepare(ts.Skin(thickness=item.thickness, material=m))
+        return ts.prepare(ts.Skin(thickness=item.thickness, material=m, offset=item.offset))
     return ts.prepare(
         ts.Orthogrid(
             material=m,

@@ -54,6 +54,8 @@ def _drawing(data, ids, probe, eta, dt):
         z = 0.5 * (sign * h + fiber * (h - t))
         return material.E * (eta[:, i] + z * eta[:, 3 + i] - alpha * dt)
     z = t * (0.5 if probe.fiber == "outward" else -0.5)
+    if not isinstance(wall, Orthogrid):
+        z = z + wall.offset
     strain = eta[:, :3] + z[:, None] * eta[:, 3:]
     strain[:, :2] -= (alpha * dt)[:, None]
     stress = strain @ material.plane_stress_stiffness().T

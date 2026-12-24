@@ -6,19 +6,25 @@ from dataclasses import dataclass
 from typing import Literal
 
 from tensyl.cells import CanonicalUnitCell, orthogrid_cell
-from tensyl.core._validation import positive_number
+from tensyl.core._validation import finite_number, positive_number
 from tensyl.materials import IsotropicMaterial, isotropic_plate
 from tensyl.sections import blade_section
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Skin:
-    """Uniform isotropic sheet about its midplane. Density and expansion are optional."""
+    """Uniform sheet. Offset locates its midplane relative to the reference.
+
+    Positive offset is outward. A larger thickness at fixed offset
+    moves the two faces by equal amounts in opposite directions.
+    """
 
     thickness: float
     material: IsotropicMaterial
+    offset: float = 0.0
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "offset", finite_number(self.offset, name="offset"))
         object.__setattr__(self, "thickness", positive_number(self.thickness, name="thickness"))
         if not isinstance(self.material, IsotropicMaterial):
             raise TypeError("Skin requires an IsotropicMaterial.")

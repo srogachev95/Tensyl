@@ -34,7 +34,7 @@ for in, lbf, lbm and °F differences. Density is mass per volume for this
 static model. Supply angles in radians. Convert all values **before** writing
 the file. Labels never rescale a number.
 
-- Name `materials` and `walls`. A `skin` takes its thickness. An `orthogrid`
+- Name `materials` and `walls`. A `skin` takes thickness and optional [offset](prepared-wall.md#keep-a-plate-face-flush-at-a-thickness-step). An `orthogrid`
   takes its side, skin thickness, overall height and two sets of blade
   dimensions. A `kind: artifact` wall can instead carry a complete inline
   `data` record from [external workflows](external-workflows.md), either a

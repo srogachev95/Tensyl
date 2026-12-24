@@ -30,7 +30,7 @@ ORDERS = tuple(range(61))
 def land(gauge, side):
     """0.325 in land, flush with the smooth face. See sections 2 and 6."""
     offset = (0.325 - gauge) / 2 * (1 if side == "inward" else -1)
-    return ts.prepare(ts.shift_reference_surface(ts.isotropic_plate(METAL, 0.325), offset))
+    return ts.prepare(ts.Skin(material=METAL, thickness=0.325, offset=-offset))
 
 
 def model(design, side, *, elements=90, ends=False, rotation=True):

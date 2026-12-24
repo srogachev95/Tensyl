@@ -50,7 +50,8 @@ def derivatives(wall) -> dict[str, SectionDerivative]:
         stiffness = material.plane_stress_stiffness()
         gradient = np.zeros((1, 6, 6))
         gradient[0, :3, :3] = stiffness
-        gradient[0, 3:, 3:] = stiffness * wall.thickness**2 / 4
+        gradient[0, :3, 3:] = gradient[0, 3:, :3] = wall.offset * stiffness
+        gradient[0, 3:, 3:] = stiffness * (wall.thickness**2 / 4 + wall.offset**2)
         shear = np.eye(2)[None, :, :] * material.G * (5.0 / 6.0)
         mass = [material.density]
     else:

@@ -153,7 +153,9 @@ def rows(source: Population, shape: tuple[int, ...], ids: np.ndarray) -> Rows:
             layer = t[:, None, None] * material.plane_stress_stiffness()
             abd = np.zeros((count, 6, 6))
             abd[:, :3, :3] = layer
-            abd[:, 3:, 3:] = layer * (t[:, None, None] ** 2 / 12)
+            offset = source._wall.offset
+            abd[:, :3, 3:] = abd[:, 3:, :3] = offset * layer
+            abd[:, 3:, 3:] = layer * (t[:, None, None] ** 2 / 12 + offset**2)
             area = np.full(count, np.nan) if material.density is None else material.density * t
         else:
             values = tuple(a.flat[index] for a in source._axes)
