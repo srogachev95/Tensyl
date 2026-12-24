@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,6 +15,11 @@ from tensyl.geometry.meridian import CircularArc, Meridian, Profile, meridian
 from tensyl.shells.loads import Edge, Joint
 from tensyl.shells.topology import Cavity, Layout, Ring, compile_layout
 from tensyl.walls import PreparedSection
+
+if TYPE_CHECKING:
+    from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.stage import PreparedStage
+    from tensyl.shells.topology import Attachment
 
 # Smooth, bounded meridians only. The integrands do not depend on the mesh.
 _POINTS, _WEIGHTS = np.polynomial.legendre.leggauss(48)
@@ -283,6 +288,21 @@ class Assembly:
         if self.layout:
             raise ValueError("Use assembly.layout.rings for a branched assembly.")
         return tuple(Joint(a, b) for a, b in zip(names[:-1], names[1:], strict=True))
+
+    @overload
+    def prepare(
+        self, *, supports: Mapping[str, Edge | Attachment], quadrature: int = 5
+    ) -> PreparedStage: ...
+
+    @overload
+    def prepare(
+        self,
+        *,
+        start: Edge | None = None,
+        end: Edge | None = None,
+        supports: Mapping[Joint, Edge] | None = None,
+        quadrature: int = 5,
+    ) -> PreparedAssembly: ...
 
     def prepare(
         self,
