@@ -83,6 +83,13 @@ at the same angle. The field uses the signed `N11` at that point.
 integrated means over all the lands and the remaining acreage at the
 selected station. It can be unavailable under load reversal.
 
+Select a **Family** to see its lowest tangent mode at the service load.
+The governing family has the smallest work ratio. A positive ratio
+indicates positive work in the tested space at this load. Keep the
+separate warning about force balance in the next two orders in view.
+The example intentionally stops early to show how a mode can settle
+before the force jump at a land has converged.
+
 The ring chart shows one complete equilibrium sector. Shading marks
 each land, and each boundary has two samples. Gray areas, gaps in the
 line and empty CSV cells mean the feature is unavailable. Toggle to

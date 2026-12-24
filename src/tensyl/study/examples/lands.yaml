@@ -38,6 +38,8 @@ jobs:
     kind: solve
     case: compression
     strength: true
+    stability: {through: 48}
+    cyclic: true
     wrt: [wall.land.width, wall.land.thickness, wall.land.offset, wall.skin_thickness]
     pickup: {wall: [0, 0.25, 0.5, 0.75, 1]}
     check_orders: [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60]

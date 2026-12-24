@@ -142,7 +142,13 @@ def _summary(data):
         for row in job.get("pickup", []):
             lines.append(f"  {row['part']}    u {row['u']:.6g}    N11 pickup {row['pickup']}")
         if "equilibrium_check" in job:
-            lines.append(f"  Wider residual {job['equilibrium_check']['residual']:.3g}")
+            extra = job["equilibrium_check"]
+            lines.append(f"  Check orders residual {extra['residual']:.3g}")
+            if not extra["resolved"]:
+                lines.append(
+                    f"  Unresolved equilibrium beyond retained orders "
+                    f"(limit {extra['tolerance']:.3g}). Refine before sizing."
+                )
         if "linear_buckling" in job:
             c = job["linear_buckling"]
             lines.append(
@@ -165,7 +171,13 @@ def _summary(data):
             else:
                 lines.append(
                     f"  Work ratio {c['ratio']:.6g}    "
-                    f"Wider residual {c['equilibrium_residual']:.3g}"
+                    f"Trial space residual {c['equilibrium_residual']:.3g}"
+                    + ("" if c["equilibrium_resolved"] else "    unresolved equilibrium")
+                )
+            for row in c.get("families", []):
+                lines.append(
+                    f"  Family {row['family']}    order {row['dominant_order']}    "
+                    f"work ratio {row['ratio']:.6g}" + ("    governing" if row["governing"] else "")
                 )
         if "search" in job:
             lines.append(f"  {job['search']}    lower {job['lower']}    upper {job['upper']}")

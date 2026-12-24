@@ -212,6 +212,10 @@ class PreparedStudy:
                     raise ValueError(
                         "Use linear geometry and include order zero for linear_buckling."
                     )
+            if item.equilibrium_tolerance != 1.0e-5 and not (
+                extra or item.linear_buckling or (check and self.coupled)
+            ):
+                raise ValueError("Use equilibrium_tolerance with a wider force balance check.")
         elif isinstance(item, (spec.Buckling, spec.Trace)):
             _get(self.cases, item.increment, "increment")
             if item.preload is not None:
@@ -255,6 +259,16 @@ class PreparedStudy:
                 raise ValueError(f"Select unique candidate IDs between zero and {len(sweep) - 1}.")
             self.sweeps[name] = sweep
             return
+        if item.cyclic and (
+            not self.coupled
+            or self.model.repeats < 2
+            or not check
+            or isinstance(item, spec.Solve)
+            and item.stability is None
+        ):
+            raise ValueError(
+                "Cyclic stability needs repeated nonlinear equilibrium and trial orders."
+            )
         if self.coupled and check and not set(self.model.orders) <= set(check):
             raise ValueError("Stability must include every retained equilibrium order.")
 

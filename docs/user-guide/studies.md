@@ -221,9 +221,20 @@ Each `solve` can request the following checks.
 - `pickup: {wall: [0.25, 0.5, 0.75]}` returns the signed integrals, arc
   means and their ratio. Use `region: land` or `region: acreage` on a
   probe to read one side of an edge. The default at an edge is the land.
+- `stability: {through: 48}` with `cyclic: true` tests every order from
+  zero to 48. The six identical sectors give four distinct
+  [families](coupled.md) of perturbations. Each row of `stability.families`
+  reports the phase between neighboring sectors, orders, lowest tangent
+  work ratio and dominant order. Compare all four. The first loss can
+  break the symmetry of the loading. A `buckling` or `trace` job can also
+  set `cyclic: true` when it specifies `orders` on a repeated model.
 - `check_orders` tests force balance outside the retained equilibrium
   space. Include higher multiples of the symmetry order. Compare
-  `equilibrium_check.residual` with the solve residual.
+  `equilibrium_check.residual` with the solve residual. Read
+  `equilibrium_check.resolved` before using any prediction. The example
+  passes within the trial space but fails the separate check at orders
+  54 and 60. `equilibrium_tolerance` defaults to 10⁻⁵ and applies to each
+  check separately. Raising it cannot improve the solution.
 - For `geometry: linear`, `linear_buckling: {through: 48}` scales the
   [frozen stress field](stability.md#compare-with-a-linear-buckling-prediction).
   Its factor belongs to this particular trial space. Refine both equilibrium

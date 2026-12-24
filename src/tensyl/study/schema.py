@@ -228,6 +228,7 @@ class Harmonics(_Spec):
 class Solve(_Spec):
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["solve"]
+    cyclic: bool = False
     case: Name
     geometry: Literal["linear", "nonlinear"] = "nonlinear"
     steps: PositiveInt = 1
@@ -235,6 +236,7 @@ class Solve(_Spec):
     stability: Orders | None = None
     linear_buckling: Orders | None = None
     check_orders: Orders | None = None
+    equilibrium_tolerance: Ratio = 1.0e-5
     pickup: dict[
         Name, Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=1)]
     ] = Field(default_factory=dict)
@@ -247,6 +249,7 @@ class Solve(_Spec):
 class Buckling(_Spec):
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["buckling"]
+    cyclic: bool = False
     increment: Name
     preload: Name | None = None
     orders: Orders
@@ -264,6 +267,7 @@ class Trace(_Spec):
     """Follow a path through turns. Supply orders to test its first sampled loss."""
 
     kind: Literal["trace"]
+    cyclic: bool = False
     increment: Name
     preload: Name | None = None
     step: PositiveFloat = 0.05

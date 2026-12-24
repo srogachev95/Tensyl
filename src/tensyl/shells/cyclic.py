@@ -33,6 +33,8 @@ from tensyl.shells._matrix_free import (
 if TYPE_CHECKING:
     import polars as pl
 
+    from tensyl.shells.loads import Case
+
 
 @dataclass(frozen=True, slots=True)
 class CyclicStability:
@@ -43,6 +45,7 @@ class CyclicStability:
     the constant column required for real Fourier reconstruction.
     """
 
+    case: Case
     orders: tuple[int, ...]
     repeats: int
     angles: int
@@ -232,7 +235,9 @@ def cyclic_stability(state, orders, angles, tolerance, max_iterations):
         k: minimum(op, tolerance, max_iterations, bool(state.model.lands), family=True)
         for k, op in blocks(state, orders, angles)
     }
-    return CyclicStability(orders, state.model.repeats, modes[0].angles, MappingProxyType(modes))
+    return CyclicStability(
+        state.case, orders, state.model.repeats, modes[0].angles, MappingProxyType(modes)
+    )
 
 
 class CyclicTangent:

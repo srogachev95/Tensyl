@@ -13,6 +13,7 @@ import numpy as np
 if TYPE_CHECKING:
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells.coupled import HarmonicSolution
+    from tensyl.shells.cyclic import CyclicStability
     from tensyl.shells.path_stability import PathBuckling
     from tensyl.shells.prestress import LinearBuckling
     from tensyl.shells.solution import Solution
@@ -162,12 +163,21 @@ def _fields(view, s, missing):
     return values
 
 
-def _mode(view, result, mode):
+def _mode(view, result, mode, *, family=None):
     from tensyl.shells.path_stability import PathBuckling
     from tensyl.shells.prestress import LinearBuckling
 
     assembly = mode._mesh.assembly
-    if isinstance(result, PathBuckling):
+    if family is not None:
+        lower = upper = None
+        method = "family"
+        view.update(
+            family=family,
+            at=f"Family {family}",
+            ratio=mode.ratio,
+            governing=result.family == family,
+        )
+    elif isinstance(result, PathBuckling):
         lower = result.before.factor
         upper = result.after.factor if result.after else None
         method = "path"
@@ -194,16 +204,16 @@ def _mode(view, result, mode):
     view.update(
         kind="mode",
         coupled=coupled,
-        case=result.increment,
+        case=result.increment if family is None else result.case,
         preload=getattr(result, "preload", None),
         method=method,
-        search=result.status,
+        search=result.status if family is None else f"family {family}",
         lower=lower,
         upper=upper,
-        factor=result.factor,
+        factor=result.factor if family is None else None,
         order=order,
         orders=orders,
-        trial=mode.orders if coupled else result.orders,
+        trial=getattr(result, "orders", orders),
         equilibrium_residual=getattr(mode, "equilibrium_residual", None),
         residual=mode.residual,
         resolution=mode.resolution(),
@@ -232,6 +242,7 @@ def _mode(view, result, mode):
 
 def _views(name, result, samples=4, angles=None):
     from tensyl.shells._coupled_path import CoupledBuckling
+    from tensyl.shells.cyclic import CyclicStability
     from tensyl.shells.path_stability import PathBuckling
     from tensyl.shells.prestress import LinearBuckling
     from tensyl.shells.sampling import FieldQueries
@@ -240,6 +251,13 @@ def _views(name, result, samples=4, angles=None):
     def blank():
         return dict(name=name, fields={}, parts=[])
 
+    if isinstance(result, CyclicStability):
+        families = []
+        for k, mode in result.modes.items():
+            view = blank()
+            _mode(view, result, mode, family=k)
+            families.append(view)
+        return families
     if isinstance(result, FieldQueries):
         view = blank()
         _solution(view, result, samples, angles)
@@ -323,7 +341,8 @@ def write_html(
     | BucklingResult
     | CoupledBuckling
     | PathBuckling
-    | LinearBuckling,
+    | LinearBuckling
+    | CyclicStability,
     units: Literal["SI", "in-lbf"],
     title: str = "Shell analysis",
     samples_per_element: int = 4,

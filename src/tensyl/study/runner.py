@@ -177,11 +177,18 @@ def _solution(bound, job, objects, checks, key, data):
     if job.check_orders is not None:
         extra = orders(job.check_orders)
         spectrum = solution.equilibrium_spectrum(orders=extra)
+        residual = spectrum["residual"].max()
         data["equilibrium_check"] = dict(
-            orders=extra, residual=spectrum["residual"].max(), spectrum=spectrum.to_dicts()
+            orders=extra,
+            residual=residual,
+            spectrum=spectrum.to_dicts(),
+            tolerance=job.equilibrium_tolerance,
+            resolved=residual <= job.equilibrium_tolerance,
         )
     if job.linear_buckling is not None:
-        frozen = solution.linear_buckling(orders=orders(job.linear_buckling))
+        frozen = solution.linear_buckling(
+            orders=orders(job.linear_buckling), equilibrium_tolerance=job.equilibrium_tolerance
+        )
         checks[key] = frozen
         data["linear_buckling"] = dict(
             **_values(
@@ -201,12 +208,28 @@ def _solution(bound, job, objects, checks, key, data):
             ),
             resolution=frozen.resolution(),
         )
-    if job.stability is not None:
+    if job.cyclic:
+        spectrum = solution.cyclic_stability(orders=orders(job.stability))
+        checks[key] = spectrum
+        data["stability"] = dict(
+            _coupled(spectrum.governing),
+            trial_orders=spectrum.orders,
+            sector_angles=spectrum.angles,
+            family=spectrum.family,
+            families=spectrum.table().to_dicts(),
+        )
+    elif job.stability is not None:
         check = solution.stability(orders=orders(job.stability))
         data["stability"] = (
             _coupled(check)
             if bound.coupled
             else (_values(check, "orders", "nonpositive", "positive_definite"))
+        )
+    if job.stability is not None and bound.coupled:
+        evidence = data["stability"]
+        evidence["equilibrium_tolerance"] = job.equilibrium_tolerance
+        evidence["equilibrium_resolved"] = (
+            evidence["equilibrium_residual"] <= job.equilibrium_tolerance
         )
     if job.wrt:
         data["derivatives"] = (
@@ -226,6 +249,7 @@ def _buckling(bound, job, objects, checks, key, data):
     if bound.coupled:
         controls.update(
             solver=job.solver,
+            cyclic=job.cyclic,
             loads=bound.loads[job.increment],
             preload_loads=bound.loads.get(job.preload, ()),
             equilibrium_tolerance=job.equilibrium_tolerance,
@@ -305,6 +329,7 @@ def _trace(bound, job, objects, checks, key, data):
         data["turns"].append(dict(**_plain(turn), probes=values, peak_locations=locations))
     if job.orders is not None:
         loss = path.buckling(
+            cyclic=job.cyclic,
             orders=orders(job.orders),
             angles=job.angles,
             rtol=job.rtol,

@@ -241,7 +241,14 @@ function choose(index) {
     label = (view.at ?? c.name) + " · " + view.geometry + " equilibrium";
     const info = [];
     if (view.search) info.push(words(view.search) + " · last lower sample");
-    if (c.pressure) info.push(number(c.pressure * (si ? 1e-3 : 1)) + (si ? " kPa" : " psi"));
+    if (c.pressure || c.pressure_gradient)
+      info.push(
+        number(c.pressure * (si ? 1e-3 : 1)) +
+          (si ? " kPa" : " psi") +
+          (c.pressure_gradient ? " at x = 0" : ""),
+      );
+    if (c.pressure_gradient)
+      info.push(number(c.pressure_gradient * (si ? 1e-3 : 1)) + (si ? " kPa/m" : " psi/in"));
     if (c.axial_force) info.push(number(c.axial_force * (si ? 1e-3 : 1)) + (si ? " kN" : " lbf"));
     if (c.delta_temperature) info.push("ΔT " + number(c.delta_temperature) + (si ? " K" : " °F"));
     info.push(view.orders.length === 1 ? "Axisymmetric" : "Orders " + view.orders.join(", "));
@@ -454,16 +461,31 @@ function update() {
   detail("Radius", number(r.r, 6) + " " + length);
   if (mode) {
     detail("Node", r.local);
-    detail("Factor", number(view.factor, 7));
+    if (view.method === "family") {
+      detail("Work ratio", number(view.ratio, 6));
+      detail("Sector family", String(view.family) + (view.governing ? " · governing" : ""));
+    } else detail("Factor", number(view.factor, 7));
     if (view.lower != null)
       detail(
         view.method === "path" ? "Before / after" : "Bracket",
         number(view.lower, 7) + " → " + number(view.upper, 7),
       );
     detail("Mode share", number(res.participation * 100, 4) + "%");
-    if (view.case.pressure && view.factor != null) {
+    if (
+      (view.case.pressure ||
+        view.preload?.pressure ||
+        view.case.pressure_gradient ||
+        view.preload?.pressure_gradient) &&
+      view.factor != null
+    ) {
       const pressure = (view.preload?.pressure ?? 0) + view.factor * view.case.pressure;
-      detail("Ideal pressure", number(pressure * (si ? 1e-3 : 1), 6) + (si ? " kPa" : " psi"));
+      const gradient =
+        (view.preload?.pressure_gradient ?? 0) + view.factor * (view.case.pressure_gradient ?? 0);
+      detail(
+        gradient ? "Pressure at x = 0" : "Ideal pressure",
+        number(pressure * (si ? 1e-3 : 1), 6) + (si ? " kPa" : " psi"),
+      );
+      if (gradient) detail("Gradient", number(gradient * (si ? 1e-3 : 1)) + (si ? " kPa/m" : " psi/in"));
     }
   } else {
     if (view.path_factor != null) detail("Load factor", number(view.path_factor, 7));
@@ -479,15 +501,19 @@ function update() {
     flags.push("The retained tangent is not positive definite.");
   if (search?.nonpositive?.length)
     flags.push("Nonpositive orders " + search.nonpositive.join(", ") + ".");
-  if (search?.ratio != null) {
+  if (search?.ratio != null && !mode) {
     detail("Work ratio", number(search.ratio, 5));
-    detail("Wider residual", number(search.equilibrium_residual, 4));
+    detail("Trial residual", number(search.equilibrium_residual, 4));
     if (search.ratio <= 0) flags.push("A nonpositive coupled direction was found.");
   }
   if (mode && view.coupled) detail("Trial residual", number(view.equilibrium_residual, 4));
   const extra = source.report?.jobs[view.name]?.equilibrium_check;
   if (extra) detail("Check orders residual", number(extra.residual, 4));
-  if (mode && view.factor == null)
+  if (extra?.resolved === false || search?.equilibrium_resolved === false)
+    flags.push("Unresolved equilibrium in the wider orders. Refine before sizing.");
+  if (view.method === "family" && view.ratio <= 0)
+    flags.push("This mode has nonpositive work at the applied load.");
+  if (mode && view.method !== "family" && view.factor == null)
     flags.push("Unresolved search. This trial shape carries no critical factor.");
 
   if (value == null) flags.push("Gray parts have no matching feature.");
@@ -862,6 +888,7 @@ if (source.views.length) {
     const label =
       v.name +
       (v.at ? " · " + v.at : "") +
+      (v.governing ? " · governing" : "") +
       (v.kind === "mode" ? " · " + (v.coupled ? "dominant " : "") + "n = " + v.order : "");
     const button = node("button", label, $("cases"));
     button.onclick = () => choose(index);

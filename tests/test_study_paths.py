@@ -23,6 +23,11 @@ def test_land_drawing_reaction_grids_and_trial_orders():
     assert part["mass"] == pytest.approx(expected, rel=5.0e-14)
     assert r["assembly"]["mass"] == part["mass"]
     solve = r["jobs"]["service"]
+    spectrum = solve["stability"]
+    assert [x["family"] for x in spectrum["families"]] == [0, 1, 2, 3]
+    assert spectrum["trial_orders"] == list(range(49))
+    assert spectrum["ratio"] == min(x["ratio"] for x in spectrum["families"])
+    assert spectrum["family"] == run.checks["service"].family
     assert len(solve["derivatives"]) == 12
     assert solve["derivatives"][0]["variable"] == "wall.land.width"
     pickup = solve["pickup"][2]
@@ -33,6 +38,13 @@ def test_land_drawing_reaction_grids_and_trial_orders():
     spectrum = solve["equilibrium_check"]["spectrum"]
     assert [x["order"] for x in spectrum if not x["retained"]] == [54, 60]
     assert solve["equilibrium_check"]["residual"] > 0.01 > solve["residual"]
+    assert solve["stability"]["equilibrium_resolved"]
+    assert not solve["equilibrium_check"]["resolved"]
+    assert solve["equilibrium_check"]["tolerance"] == 1.0e-5
+    from tensyl.study.cli import _summary
+
+    text = _summary(r)
+    assert "Family 3" in text and "governing" in text and "Unresolved equilibrium" in text
     assert {row["region"] for row in solve["strength"]} == {"acreage", "land"}
     check = r["jobs"]["proportional"]["linear_buckling"]
     assert check["status"] == "predicted" and check["dominant_order"] == 12
@@ -72,6 +84,9 @@ def test_trace_with_probes_and_wider_stability():
         ("rib", dict(theta=0.0, region="land"), "rib|beam|member|geometry|recovery|cell"),
         ("service", dict(pickup={"other": [0.5]}), "longitudinal"),
         ("service", dict(check_orders=[0]), "retained"),
+        ("service", dict(stability=None), "Cyclic stability"),
+        ("proportional", dict(cyclic=True), "Cyclic stability"),
+        ("snap", dict(cyclic=True), "Cyclic stability"),
         ("service", dict(linear_buckling=[0]), "linear geometry"),
         ("proportional", dict(linear_buckling=[6]), "zero"),
         ("snap", dict(orders=[1]), "zero"),

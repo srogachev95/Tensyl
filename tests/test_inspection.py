@@ -91,7 +91,17 @@ def test_regional_readings_match_the_two_limits_and_a_linear_prediction(tmp_path
     pytest.importorskip("jax")
     run = study.run(study.parse(study.example("lands")))
     views = payload(run.write_html(tmp_path / "zoned.html"))["views"]
-    nonlinear, linear, mode = views
+    nonlinear, *families, linear, mode = views
+    assert [a["family"] for a in families] == [0, 1, 2, 3]
+    report = run.checks["service"]
+    assert [a["family"] for a in families if a["governing"]] == [report.family]
+    for k, a in enumerate(families):
+        assert a["method"] == "family" and a["factor"] is None
+        assert a["ratio"] == report.modes[k].ratio
+        q = array(a["parts"][0]["coefficients"])
+        np.testing.assert_array_equal(q, report.modes[k].coefficients.ravel())
+    separate = ts.write_html(tmp_path / "sector.html", report, units="in-lbf")
+    assert len(payload(separate)["views"]) == len(families)
     assert mode["method"] == "frozen" and mode["order"] == 12
     assert mode["factor"] == run.checks["proportional"].factor
     for result, view in zip(run.objects.values(), (nonlinear, linear), strict=True):
