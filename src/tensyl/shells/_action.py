@@ -74,7 +74,7 @@ class Term:
             return np.asarray(_apply(direction, self.H, self.basis))
 
 
-def _term(local, args, copies):
+def _term(local, args, copies, kernels=_build):
     shape, ref, weights, abd, offset, p, phi = args
     rows = phi.shape[-3] // copies
     variable = phi.ndim == 5
@@ -85,7 +85,7 @@ def _term(local, args, copies):
     # already include the fraction of a revolution in each copy.
     weights = weights[..., :rows] if weights.ndim == 3 else weights / copies
     with jax.enable_x64():
-        H = _build[variable](local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
+        H = kernels[variable](local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
     return Term(H, basis)
 
 
@@ -107,7 +107,7 @@ class Action:
         return out
 
 
-def prepare(projection, local, args, temperature, copies):
+def prepare(projection, local, args, temperature, copies, kernels=_build):
     """Return None when directional differentiation needs less retained storage."""
     main = (*args, projection.phi)
     strips = [(strip.indices, strip.args(temperature)) for strip in projection.strips]
@@ -115,5 +115,6 @@ def prepare(projection, local, args, temperature, copies):
     if size > _MAX_BYTES:
         return None
     return Action(
-        _term(local, main, copies), tuple((s, _term(local[s], data, copies)) for s, data in strips)
+        _term(local, main, copies, kernels),
+        tuple((s, _term(local[s], data, copies, kernels)) for s, data in strips),
     )

@@ -136,9 +136,9 @@ class HarmonicSolution(FieldQueries):
         the equilibrium symmetry to expose truncation. This is the same
         residual reported by stability() on the selected angular space.
         """
-        from tensyl.shells._matrix_free import CoupledTangent
+        from tensyl.shells._matrix_free import TrialSpace
 
-        return CoupledTangent(self, orders, angles).equilibrium_residual
+        return TrialSpace(self, orders, angles).equilibrium_residual
 
     def stability(
         self,

@@ -177,3 +177,60 @@ signed work checks continue to use the full Hermitian band. Both
 circumferential phases remain available in every search.
 
 For a resolved nonzero-order crossing, [differentiate the load factor](sensitivity.md#critical-load-on-a-single-mode-branch) with respect to a drawing dimension, preload or load increment.
+
+## Compare with a linear buckling prediction
+
+When reproducing a linear eigenvalue study, freeze the stresses from
+a linear solution and use the undeformed shell as the reference. For
+the same sealed cut cylinder used above,
+
+```python
+reference = test.solve(ts.Case(name="axial", caps=True, axial_force=-1_500_000),
+                       geometry="linear")
+prediction = reference.linear_buckling(orders=range(61))
+print(prediction.status, prediction.factor, prediction.dominant_order)
+print(prediction.residual, prediction.equilibrium_residual)
+```
+
+Supply order zero and all harmonics used for equilibrium. This also works
+on a [coupled solution](coupled.md) with ring loads and [lands](lands.md).
+Every action in the case scales with the factor, including temperature
+change, imposed extension and pressure. A fixed pressure during increasing
+compression requires the updated path at the top of this page.
+
+Use the [differential stiffness convention](https://docs.software.vt.edu/abaqusv2025/English/SIMAPDFResources/THEORY.pdf#page=85)
+with an unstressed base. Let \(S=C\eta'_0 q-S_\mathrm{thermal}\) be the
+linear resultants. For the [Tensyl strain and volume measures](../theory/shell-energy.md)
+the two quadratic forms are
+
+\[
+v^TKv=\int (\delta\eta_0)^T C\,\delta\eta_0\,dA,\qquad
+v^TGv=\int S^T\delta^2\eta_0\,dA-p\,\delta^2 V_0 .
+\]
+
+Both variations include joint compatibility. \(S\) includes moments.
+Dead ring forces enter through \(S\). Only the pressure potential has
+a load Hessian. Keeping the material term at zero displacement omits
+the effect of changing geometry on the elastic stiffness. In particular,
+this pencil need not agree with the updated calculation even at small
+material strains.
+
+Solve \(-Gv=\mu Kv\). The largest positive \(\mu\) gives the lowest
+positive multiplier \(1/\mu\). After applying the unloaded acreage
+Cholesky factors the elastic operator is the identity on a uniform
+circumference. For lands keep the stiffness difference inside
+[SciPy's generalized eigensolve](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lobpcg.html).
+`energy_fractions` uses the uniform acreage metric to distinguish orders
+even when the land couples them. The relative mode shape, `at(theta)` and
+`resolution()` follow the coupled stability convention.
+
+The residual divides \(\|-Gv-\mu Kv\|\) in these coordinates by the
+larger action norm or a four-step power estimate times \(\|v\|\),
+whichever is greatest. The sign test requires the magnitude of
+\(\mu Kv\) to exceed ten residual norms and \(10^{-12}\) of that scale.
+A poorly resolved sign, a nonpositive leading reciprocal or a wider-space
+imbalance above `equilibrium_tolerance` withholds the factor. An
+unconverged mode raises an error. A repeated or nearby eigenvalue can
+change the shape substantially. Check an independent range of trial orders
+and mesh sizes. The [STAGS comparison](../validation/orthogrid-cylinders.md)
+illustrates the distinction between a prediction and a design limit.

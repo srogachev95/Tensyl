@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from tensyl.shells.lands import Region
     from tensyl.shells.loads import Case
+    from tensyl.shells.prestress import LinearBuckling
     from tensyl.shells.probe import Probe
     from tensyl.shells.sensitivity import Linearization
     from tensyl.shells.solution import ShellState
@@ -66,6 +67,26 @@ class FieldQueries:
         _q: np.ndarray
         case: Case
         geometry: Literal["linear", "nonlinear"]
+
+    def linear_buckling(
+        self,
+        *,
+        orders: Iterable[int],
+        angles: int | None = None,
+        tolerance: float = 1.0e-5,
+        max_iterations: int = 1200,
+        equilibrium_tolerance: float = 1.0e-5,
+    ) -> LinearBuckling:
+        """Scale the frozen resultants from a geometry="linear" solution.
+
+        Include order zero and all retained harmonics. The elastic
+        stiffness and pressure variation are evaluated at the reference
+        geometry. Scale every action together. For fixed preload or
+        evolving geometry use the prepared model's buckling() path.
+        """
+        from tensyl.shells.prestress import predict
+
+        return predict(self, orders, angles, tolerance, max_iterations, equilibrium_tolerance)
 
     def linearize(
         self,

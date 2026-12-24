@@ -23,28 +23,19 @@ ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
 
 if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicSolution
+    from tensyl.shells.solution import Solution
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class CoupledStability:
-    """Lowest computed ratio of current to unstressed elastic tangent work.
+class HarmonicShape:
+    """Physical translations and directional scales for a real Fourier mode."""
 
-    A negative ratio witnesses instability. Positive Ritz values are
-    estimates in the tested space. Check the residual on that wider
-    space before treating the input as an equilibrium.
-    """
-
-    orders: tuple[int, ...]
-    angles: int
-    ratio: float
-    residual: float
-    equilibrium_residual: float
-    products: int
-    energy_fractions: np.ndarray = field(repr=False)
-    _amplitude: np.ndarray = field(repr=False)
-    _mesh: Mesh = field(repr=False)
-    _direction: np.ndarray = field(repr=False)
-    _local: np.ndarray | None = field(repr=False)
+    __slots__ = ()
+    if TYPE_CHECKING:
+        orders: tuple[int, ...]
+        _amplitude: np.ndarray
+        energy_fractions: np.ndarray
+        _mesh: Mesh
+        _local: np.ndarray | None
 
     @property
     def coefficients(self) -> np.ndarray:
@@ -71,6 +62,28 @@ class CoupledStability:
         basis = _harmonics.basis(self.orders, _real(theta, "theta"))
         nodal = self.coefficients
         return np.einsum("...k,ijk->...ij", basis[..., 0, :], nodal)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CoupledStability(HarmonicShape):
+    """Lowest computed ratio of current to unstressed elastic tangent work.
+
+    A negative ratio witnesses instability. Positive Ritz values are
+    estimates in the tested space. Check the residual on that wider
+    space before treating the input as an equilibrium.
+    """
+
+    orders: tuple[int, ...]
+    angles: int
+    ratio: float
+    residual: float
+    equilibrium_residual: float
+    products: int
+    energy_fractions: np.ndarray = field(repr=False)
+    _amplitude: np.ndarray = field(repr=False)
+    _mesh: Mesh = field(repr=False)
+    _direction: np.ndarray = field(repr=False)
+    _local: np.ndarray | None = field(repr=False)
 
 
 class _Metric:
@@ -142,58 +155,76 @@ class _Metric:
         return np.r_[weights[0], weights[1::2] + weights[2::2]] / weights.sum()
 
 
-class CoupledTangent(LinearOperator):
-    """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
+class TrialSpace:
+    """Embed the solution in the perturbation space and test its imbalance."""
 
-    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None):
-        if state.geometry != "nonlinear":
-            raise ValueError("Use a nonlinear equilibrium before testing stability.")
+    def __init__(self, state: HarmonicSolution | Solution, orders, angles=None, *, metric=None):
+        from tensyl.shells.solution import Solution
+
         self.orders = tuple(sorted(orders_tuple(orders)))
-        model = state.model
-        if not set(model.orders).issubset(self.orders):
+        repeat = gcd(*self.orders) or 1
+        if isinstance(state, Solution):
+            base = state.model
+            retained = (0,)
+            sectors = 0
+            minimum = 1
+        else:
+            base = state.model.base
+            retained = state.model.orders
+            sectors = state.model.repeats // repeat
+            minimum = state.model.angles * sectors
+        if not set(retained).issubset(self.orders):
             raise ValueError("Include every equilibrium order in the perturbation space.")
-        repeat = gcd(*self.orders)
-        required = max(
-            2 * (self.orders[-1] + model.orders[-1]) // repeat + 1,
-            model.angles * model.repeats // repeat,
-        )
+        required = max(2 * (self.orders[-1] + retained[-1]) // repeat + 1, minimum)
         if angles is None:
             angles = required
         if type(angles) is not int or angles < required:
             raise ValueError(f"Use at least {required} angles per perturbation sector.")
         self.angles = angles
-        self._copies = gcd(model.repeats // repeat, angles)
+        self._copies = gcd(sectors, angles)
         self._action: _action.Action | None = None
-        base = model.base
         m = base._mesh
         if metric is not None and state.case.axial_force and 1 in self.orders:
             # Validate the tilt condition when axial loading begins at
             # a nonzero increment. Valid supports preserve the same map.
             restriction(base, state.case, 1)
         self.metric = _Metric(base, state.case, self.orders) if metric is None else metric
-        super().__init__(np.dtype(float), (self.metric.size,) * 2)
         self.products = 0
         q = np.zeros(self.metric.raw)
         indices = [0]
-        for n in model.orders[1:]:
+        for n in retained[1:]:
             j = self.orders.index(n)
             indices.extend([2 * j - 1, 2 * j])
-        q[:, indices] = state._q.reshape(m.size, model.width)
+        q[:, indices] = state._q.reshape(m.size, len(indices))
         self.local = q[m.indices].reshape(len(m.indices), -1)
         self.args = base._args(state.case, 1.0)
         self.phi = _harmonics.basis(self.orders, np.arange(angles) * 2 * np.pi / (angles * repeat))
-        self.joint = m.joints.harmonic(self.local, self.phi) if m.joints else None
-        if self.joint:
+        linear = state.geometry == "linear"
+        reference = np.zeros_like(self.local) if linear else self.local
+        self.joint = m.joints.harmonic(reference, self.phi) if m.joints else None
+        if self.joint and not linear:
             self.local = self.joint.local
         self._mesh = m
         self._indices = m.indices
         # Re-evaluate equilibrium against additional test functions.
         # Dead loads have no second variation.
         applied = np.zeros_like(q)
-        applied[:, indices] = model._forces(state.case, state.loads).reshape(m.size, model.width)
-        self._projection = Projection(m, self.orders, self.phi, model.lands)
+        if isinstance(state, Solution):
+            applied[0, 0] = -state.case.axial_force / (2 * np.pi)
+            applied[-6, 0] = state.case.axial_force / (2 * np.pi)
+        else:
+            applied[:, indices] = state.model._forces(state.case, state.loads).reshape(
+                m.size, len(indices)
+            )
+        self._projection = Projection(m, self.orders, self.phi, getattr(state.model, "lands", {}))
         self._temperature = state.case.delta_temperature
-        raw = self._projection.residual(self.local, self.args, self._temperature)
+        if linear:
+            raw = self._projection.residual(reference, self.args, self._temperature)
+            raw = raw + self._projection.product(
+                reference, self.local, base._args(state.case, 0.0), 0.0
+            )
+        else:
+            raw = self._projection.residual(self.local, self.args, self._temperature)
         self.raw = raw
         if self.joint:
             raw = self.joint.adjoint(raw)
@@ -209,6 +240,28 @@ class CoupledTangent(LinearOperator):
         total[self._indices[:, :6]] += values[:, :6]
         total[self._indices[:, 6:]] += values[:, 6:]
         return total
+
+    def mode(self, v):
+        amplitude = self.metric.expand(v)
+        nodal = amplitude[self._mesh.translations]
+        peak = float(np.max(abs(nodal)))
+        if not peak:
+            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
+        local = None
+        if self.joint:
+            c = self.joint.direct(amplitude[self._indices] / peak)
+            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+        return _readonly(self.metric.fractions(v)), _readonly(amplitude / peak), local
+
+
+class CoupledTangent(TrialSpace, LinearOperator):
+    """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
+
+    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None):
+        if state.geometry != "nonlinear":
+            raise ValueError("Use a nonlinear equilibrium before testing stability.")
+        super().__init__(state, orders, angles, metric=metric)
+        LinearOperator.__init__(self, np.dtype(float), (self.metric.size,) * 2)
 
     def prepare(self):
         """Cache local physical stiffness only for repeated applications."""
@@ -247,15 +300,7 @@ class CoupledTangent(LinearOperator):
         error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
         if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
             raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
-        amplitude = self.metric.expand(v)
-        nodal = amplitude[self._mesh.translations]
-        peak = float(np.max(abs(nodal)))
-        if not peak:
-            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
-        local = None
-        if self.joint:
-            c = self.joint.direct(amplitude[self._indices] / peak)
-            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+        fractions, amplitude, local = self.mode(v)
         return CoupledStability(
             self.orders,
             self.angles,
@@ -263,8 +308,8 @@ class CoupledTangent(LinearOperator):
             error,
             self.equilibrium_residual,
             self.products,
-            _readonly(self.metric.fractions(v)),
-            _readonly(amplitude / peak),
+            fractions,
+            amplitude,
             self._mesh,
             _readonly(v),
             local,

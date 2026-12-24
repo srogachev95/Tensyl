@@ -31,7 +31,8 @@ including the axial bending induced by end compression.
 
 ## Separate two stability calculations
 
-The benchmark alone constructs a fixed-reference pencil. Compute the
+The benchmark constructs a fixed-reference pencil by order as a check on
+[the coupled implementation](../user-guide/stability.md#compare-with-a-linear-buckling-prediction). Compute the
 linear pre-stress \(S_1=(N_1,M_1)\) for one load increment and hold the
 strain variations at the reference geometry. With \(\eta\) denoting the
 six [shell measures](../theory/shell-energy.md), the trial work is
