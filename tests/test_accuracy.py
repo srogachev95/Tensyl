@@ -183,3 +183,23 @@ def test_clustered_low_load_tangent_matches_the_full_matrix():
     checked = state.stability(orders=range(3))
     assert checked.ratio == pytest.approx(value, rel=2e-7)
     assert checked.residual < 1e-6
+
+
+@pytest.mark.parametrize("stage", [False, True])
+def test_motion_receipt_matches_part_norm_and_tracks_physical_station(stage):
+    model = models(contrast=1.5)[stage]
+    options = (
+        dict(loads=[ts.Action("b.end", axial=1e4)])
+        if stage
+        else dict(case=ts.Case(name="pull", axial_force=1e4))
+    )
+    state = model.solve(accuracy=ts.Accuracy(max_pairs=4), geometry="linear", **options)
+    first, last = state.convergence.history
+    assert first["observed"] is None
+    assert first["predicted"]["ratio"] == pytest.approx(first["motion"])
+    estimates = (last["predicted"], last["observed"])
+    assert last["motion"] == pytest.approx(max(x["scaled"] / x["reference"] for x in estimates))
+    for x in estimates:
+        assert x["part"] == "b" and 0 <= x["u"] <= 1 and x["component"]
+        assert x["scale"] > 0
+    assert set(first["orders"]) < set(last["orders"]) < set(last["checked"])

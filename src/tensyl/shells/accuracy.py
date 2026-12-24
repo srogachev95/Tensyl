@@ -185,6 +185,70 @@ def _stage(state, model, q):
     return residual, correction, work, scale, groups, force
 
 
+def _site(model, index):
+    """Identify a coefficient row in the original drawing, including a shared ring."""
+    base = getattr(model, "base", model)
+    mesh = base._mesh
+    if hasattr(model, "coordinates"):
+        coordinates = model.coordinates
+        if index >= coordinates.boundary:
+            i, slot = np.argwhere(coordinates.rows == index)[0]
+            ring, end = coordinates.names[i]
+            part, side = end.rsplit(".", 1)
+            components = (
+                "axial",
+                "radial",
+                "circumferential",
+                "rotation",
+                "relative_axial",
+                "relative_radial",
+                "relative_circumferential",
+                "relative_rotation",
+                "stretch",
+                "shear",
+            )
+            return dict(part=part, u=float(side == "end"), component=components[slot], ring=ring)
+        index = coordinates.raw[index]
+    element, slot = np.argwhere(mesh.indices == index)[0]
+    name = next(k for k, s in mesh.spans.items() if s.start <= element < s.stop)
+    node = element - mesh.spans[name].start + slot // 6
+    u = base.assembly.parts[name].stations[node]
+    component = (
+        "axial",
+        "axial_slope",
+        "radial",
+        "radial_slope",
+        "circumferential",
+        "circumferential_slope",
+    )[slot % 6]
+    return dict(part=name, u=float(u), component=component, ring=None)
+
+
+def _motion_site(model, values, norm, floor, amplitude, scale):
+    """Same part normalization as the motion check, with its governing coordinate."""
+    peak = -1.0
+    index = 0
+    denominator = floor
+    owner = "assembly"
+    for key, ids in values.items():
+        if not len(ids):
+            continue
+        j = int(ids[amplitude[ids].argmax()])
+        ref = max(floor, float(norm[ids].max()))
+        ratio = float(amplitude[j] / ref)
+        if ratio > peak:
+            peak, index, denominator, owner = ratio, j, ref, key
+    return dict(
+        **_site(model, index),
+        owner=owner,
+        index=index,
+        scale=float(scale[index]),
+        reference=denominator,
+        scaled=float(amplitude[index]),
+        ratio=peak,
+    )
+
+
 def evidence(state, orders, previous=None):
     """Free imbalance, elastic correction and change from the preceding basis.
 
@@ -206,7 +270,8 @@ def evidence(state, orders, previous=None):
         return np.linalg.norm(a, axis=1) * scale
 
     norm = size(q)
-    change = np.maximum(size(d), size(delta))
+    predicted, observed = size(d), size(delta)
+    change = np.maximum(predicted, observed)
     scaled = r / scale[:, None]
     waves = np.column_stack(
         [
@@ -260,6 +325,12 @@ def evidence(state, orders, previous=None):
         work_order=orders[priority + 1] if priority is not None and pairs[priority] else None,
         force=forces["assembly"],
         motion=max(motion.values()),
+        predicted=_motion_site(state.model, values, norm, floor, predicted, scale),
+        observed=(
+            _motion_site(state.model, values, norm, floor, observed, scale)
+            if previous is not None
+            else None
+        ),
         work=float(work),
         locations={k: dict(force=forces[k], motion=motion[k]) for k in values},
     )

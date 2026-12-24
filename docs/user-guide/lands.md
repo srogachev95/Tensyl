@@ -318,6 +318,14 @@ and normalizes by the applied load scale. The motion test multiplies rotations
 by that length, then checks the maximum relative correction at parts and
 connections. The work test divides correction energy by reference elastic
 energy. Both motion and work also check the change since the preceding solve.
+In each convergence history row, `predicted` locates the largest elastic
+correction and `observed` locates the largest change from the last solved
+basis. The first solve has no observed change. Both records name the part,
+station `u`, component, ring if applicable and normalization group. Divide
+`scaled` by `reference` to recover the ratio. The larger ratio gives
+`motion`. A large slope correction can coexist with a small change in a
+specific line load. Compare that load at the same location.
+
 The motion denominator has a floor of the square root of machine epsilon
 times peak assembly motion. These are dimensionless engineering checks.
 
