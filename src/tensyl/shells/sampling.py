@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from tensyl.shells.probe import Probe
     from tensyl.shells.sensitivity import Linearization
     from tensyl.shells.solution import ShellState
+    from tensyl.shells.variable import Parameter
 
 
 def base_model(solution):
@@ -122,14 +123,15 @@ class FieldQueries:
         self,
         probes: Mapping[str, Probe],
         *,
-        wrt: Iterable[str] | str | None = None,
+        wrt: Iterable[Parameter] | Parameter | None = None,
         method: Literal["auto", "adjoint", "direct"] = "auto",
     ) -> Linearization:
         """Return the fixed-station response Jacobian, one row per named probe.
 
         Defaults to all drawing dimensions. Add pressure, axial_force,
         extension, delta_temperature or load.i.scale when admissible.
-        The meridian, support set, angular space and stations stay fixed.
+        Pass DesignVariable instances to change the meridian or couple
+        dimensions at fixed supports, orders and part fractions.
         Use on a regular branch. Check stability and scaling separately.
         """
         from tensyl.shells.sensitivity import linearize

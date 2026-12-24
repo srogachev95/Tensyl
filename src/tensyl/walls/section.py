@@ -91,7 +91,7 @@ class PreparedSection:
         return _derivatives.dimensions(self.wall)
 
     def derivatives(self) -> dict[str, _derivatives.SectionDerivative]:
-        """Differentiate the drawing at fixed skin midplane and zero temperature change.
+        """Differentiate the drawing at fixed analysis datum and zero temperature change.
 
         One entry per dimension. The thermal entry gives the derivative of
         the load per unit change in temperature. Both pitches are continuous.

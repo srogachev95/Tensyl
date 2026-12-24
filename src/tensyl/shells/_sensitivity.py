@@ -44,6 +44,36 @@ class System:
                 vector[kept] += ratio * vector[removed]
         return vector
 
+    def nearby(self, variable):
+        """Re-evaluate operators at the nominal q. Neither trial state is equilibrated."""
+        for model in (variable.minus, variable.plus):
+            trial = System(replace(self.state, model=model))
+            trial.base._check_case(trial.state.case)
+            if self.state.case.delta_temperature and any(
+                land.section.thermal is None for land in trial.lands.values()
+            ):
+                raise ValueError("Supply land thermal expansion on both neighboring drawings.")
+            yield trial
+
+    def balance(self):
+        """Unconstrained residual, with geometry-dependent load conversion."""
+        case = self.state.case
+        if not self.coupled:
+            residual = self.forces(
+                case.pressure, self.mesh.abd, case.delta_temperature * self.mesh.thermal
+            )
+            residual[0] += case.axial_force / (2 * np.pi)
+            residual[-6] -= case.axial_force / (2 * np.pi)
+            return residual
+        projection = self.model._projection
+        point = self.zero if self.linear else self.physical
+        force = projection.residual(point, self.base._args(case, 1.0), case.delta_temperature)
+        if self.linear:
+            force = force + projection.product(
+                point, self.physical, self.base._args(case, 0.0), 0.0
+            )
+        return self.scatter(force) - self.model._forces(case, self.state.loads)
+
     def forces(self, p, abd, thermal):
         """Partial derivative at fixed physical displacement.
 

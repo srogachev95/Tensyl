@@ -12,6 +12,7 @@ from tensyl.shells._band import multiply, solve
 from tensyl.shells._batch_probe import locate
 from tensyl.shells._probe_gradient import reading
 from tensyl.shells._sensitivity import System
+from tensyl.shells.variable import bind
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
@@ -79,6 +80,22 @@ def _solve(K, rhs):
     return x, residual
 
 
+def _perturb(system, variable, locations):
+    """Center both partials on the same physical neighbors, before redistribution."""
+    a, b = system.nearby(variable)
+    direct = []
+    for loc in locations.values():
+        p = loc.probe
+        samples = [
+            s.state.at(p.part, u=p.u, theta=p.theta, side=p.side, region=p.region)
+            for s in (a, b, system)
+        ]
+        if len({state.region for state in samples}) > 1:
+            raise ValueError(f"A moving land edge crosses probe {p!r}. Check the parameter step.")
+        direct.append(float(p._read(samples[1]) - p._read(samples[0])))
+    return (b.balance() - a.balance()) / (2 * variable.step), np.array(direct) / (2 * variable.step)
+
+
 def linearize(state, probes, *, wrt, method):
     """Discrete tangent and adjoint identities for R(q,x)=0.
 
@@ -90,14 +107,7 @@ def linearize(state, probes, *, wrt, method):
         raise ValueError("Choose method='auto', 'adjoint' or 'direct'.")
     system = System(state)
     keys = system.keys()
-    if wrt is None:
-        variables = tuple(system.dimensions)
-    else:
-        variables = (wrt,) if isinstance(wrt, str) else tuple(wrt)
-    if not variables or len(set(variables)) != len(variables) or not set(variables) <= keys.keys():
-        raise ValueError(
-            f"Received {variables!r}. Choose distinct variables for this case from {tuple(keys)}."
-        )
+    variables, variations = bind(wrt, keys, system.dimensions, state.model)
     if not probes:
         raise ValueError("Choose at least one named Probe.")
     locations = locate(system.base, probes, lands=system.lands)
@@ -114,7 +124,12 @@ def linearize(state, probes, *, wrt, method):
     values = np.array([r[0] for r in results], dtype=float)
     direct = np.array([r[1] for r in results], dtype=float)
     G = np.array([r[2] for r in results], dtype=float)
-    R = np.column_stack([system.partial(k, derivatives.get(k)) for k in variables])
+    R = np.empty((system.band.size, len(variables)))
+    for j, k in enumerate(variables):
+        if k in variations:
+            R[:, j], direct[:, j] = _perturb(system, variations[k], locations)
+        else:
+            R[:, j] = system.partial(k, derivatives.get(k))
     G[:, system.band.fixed] = 0.0
     R[system.band.fixed] = 0.0
     if method == "auto":

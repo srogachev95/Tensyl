@@ -12,10 +12,11 @@ from scipy.linalg import eig_banded
 
 from tensyl.shells._band import multiply
 from tensyl.shells._fourier import FourierTangent
-from tensyl.shells._modal_gradient import work_gradient
+from tensyl.shells._modal_gradient import element_work, work_gradient
 from tensyl.shells._sensitivity import System
 from tensyl.shells.sensitivity import _solve
 from tensyl.shells.stability import _combine
+from tensyl.shells.variable import bind
 
 if TYPE_CHECKING:
     import polars as pl
@@ -121,9 +122,7 @@ def critical(scan, *, wrt):
         for key in _ACTIONS:
             if key in available:
                 names[f"{prefix}.{key}"] = getattr(loads, key)
-    keys = tuple(dims) if wrt is None else ((wrt,) if isinstance(wrt, str) else tuple(wrt))
-    if not keys or len(keys) != len(set(keys)) or not set(keys) <= names.keys():
-        raise ValueError(f"Choose distinct variables from {tuple(names)}.")
+    keys, variations = bind(wrt, names, dims, base)
     _, G, dC, dT, dp = work_gradient(s, mode.order, mode._amplitude)
     imposed = G[-6]
     G[system.band.fixed] = 0.0
@@ -151,7 +150,13 @@ def critical(scan, *, wrt):
     derivatives = {}
     gradient = {}
     for key in keys:
-        if key in dims:
+        if key in variations:
+            variable = variations[key]
+            a, b = system.nearby(variable)
+            wa = element_work(a.state, mode.order, mode._amplitude)[0]
+            wb = element_work(b.state, mode.order, mode._amplitude)[0]
+            total = (wb - wa - z @ (b.balance() - a.balance())) / (2 * variable.step)
+        elif key in dims:
             part, _, dim = key.rpartition(".")
             if part not in derivatives:
                 derivatives[part] = base.assembly.parts[part].section.derivatives()

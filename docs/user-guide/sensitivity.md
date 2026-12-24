@@ -95,7 +95,7 @@ and `delta_temperature` are available when the restraints, temperature
 data and closure admit them. In a coupled solve, `load.0.scale` is a
 dimensionless multiplier of the first action in `state.loads`, evaluated
 at one. This scales its signed components together and holds the other
-loads fixed. All derivatives hold the meridian, mesh, supports, angles,
+loads fixed. These built-in inputs keep the meridian, mesh, supports, angles,
 material, section datum and probe coordinates fixed. The evaluation
 point on the selected face moves with its thickness or rib height.
 
@@ -260,3 +260,64 @@ crossings. They do not exclude nearby competing orders outside the
 bracket or establish physical applicability. Repeat the search after
 a design step. Use a separate study for mode switches, limit points or
 loss of stability about a nonaxisymmetric equilibrium.
+
+## Change radius at fixed volume
+
+Increasing the tank radius shortens the barrel at fixed internal volume.
+With 150 stringers and 30 ring pitches the two pitches change in opposite
+directions. The pressure also acts over a different area. Express those
+relations in a drawing function so all four effects enter the same
+derivative.
+
+```python
+--8<-- "docs/examples/scripts/shape.py"
+```
+
+At the nominal 1.5 m radius, a 1 mm increase predicts a 0.197 kg mass
+reduction, a 26.2 kPa increase in the nominal stringer tip stress and a
+0.000976 increase in the ideal external pressure multiplier. These are
+local slopes under the stated loads. A different wave can govern after a
+finite step. The pitch and mode checks still apply.
+
+`DesignVariable` prepares `model`, `minus` and `plus` once at \(x\) and
+\(x\pm h\). The mass includes any replacement lands. `mass_gradient`
+is absent (`None`) for missing density. `volume_gradient` uses the
+initial [pressure surface](equilibrium.md), including its offset.
+In this example the gradient vanishes by construction. The shell
+datum encloses the specified volume. Displaced volume from the ribs
+is excluded.
+
+Use the variable directly or combine several directions with the built-in
+parameter names. The nominal drawings must agree. At the *same* free
+coordinates the solver centers differences of the residual, each
+probe reading and, for a critical factor, the work of the same mode.
+The nominal tangent then gives redistribution as above. This costs two
+residual evaluations per custom direction without tracing a Newton solve
+or repeating a critical search. Loads stay fixed in their specified
+form. For instance a fixed ring moment has a changing lever arm. A
+probe stays at the same part fraction and azimuth, so it can move in
+space. A change that carries a land boundary across it is rejected.
+
+### Check both step and mesh
+
+The table compares the order-five factor derivative per metre at two
+partial-difference steps with two full neighboring searches separated
+by 0.4 mm. The latter interpolate the crossing from signed modal work
+with a relative bracket of \(2\times10^{-6}\). The study used orders
+0 through 99. At 320 elements one perturbed search with a tighter
+\(10^{-7}\) bracket could no longer establish both signs of work.
+Keep the resolved bracket and check its width against the response
+change.
+
+| Elements | \(h=10\) µm | \(h=5\) µm | Independent searches |
+|---:|---:|---:|---:|
+| 80 | 0.976321 | 0.976321 | 0.976321 |
+| 160 | 0.976321 | 0.976320 | 0.976321 |
+| 320 | 0.976321 | 0.976321 | 0.976329 |
+
+Use a smooth drawing function and a step in its input units. Check
+step size again after refining the mesh. The 320-element result at
+\(h=100\) µm was 0.976431. Keep part and member identities,
+supports, element layout, orders and quadrature fixed. Sweep integer
+counts, gauge lists and changes of topology separately. The solver
+cannot detect arbitrary discontinuities inside the drawing function.

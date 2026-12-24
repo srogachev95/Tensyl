@@ -125,6 +125,7 @@ from tensyl.shells.loads import (
 )
 from tensyl.shells.probe import Peak, Probe
 from tensyl.shells.strength import strength
+from tensyl.shells.variable import DesignVariable
 from tensyl.walls import (
     LoadSplit,
     MemberResponse,
@@ -143,6 +144,7 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "DesignVariable",
     "Land",
     "write_html",
     "SkinSweep",

@@ -26,6 +26,7 @@ from tensyl.walls.state import _real
 if TYPE_CHECKING:
     from tensyl.shells.critical import CriticalSensitivity
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.variable import Parameter
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,8 +118,12 @@ class BucklingResult:
         """Largest relative equilibrium residual among the accepted load samples."""
         return max(self.solve_residuals)
 
-    def linearize(self, *, wrt: Iterable[str] | str | None = None) -> CriticalSensitivity:
-        """Differentiate a single isolated nonzero-order crossing at fixed meridian.
+    def linearize(
+        self, *, wrt: Iterable[Parameter] | Parameter | None = None
+    ) -> CriticalSensitivity:
+        """Differentiate a single isolated nonzero-order crossing.
+
+        Pass a DesignVariable for a smooth drawing change at fixed topology.
 
         Default to the available drawing dimensions. Prefix a load field
         with preload. or increment. to select its role on the path. Repeat
