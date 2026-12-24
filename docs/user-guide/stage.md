@@ -210,7 +210,9 @@ the reference actions, motion, pressure field and tangent. The fixture
 keeps that preload automatically. Cut actions and the motion at one
 cut can depend on another cut. Use the full assembly when the omitted
 parts may soften or become unstable. Re-extract after changing the
-installed geometry, supports, sections or coupled basis. A partial fill
+installed geometry, supports or sections. When the requested orders
+add waves to a coupled equilibrium, Tensyl repeats the installed solve
+at the original loads before condensing the wider tangent. A partial fill
 that crosses the selection requires a separate prescribed pressure
 preload. Tensyl refuses to redistribute its inventory.
 

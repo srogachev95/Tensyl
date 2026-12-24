@@ -68,6 +68,9 @@ def test_patterned_installed_restraint_can_widen_at_same_reference_load():
     cut = narrow.extract("b", state=installed)
     wide = cut.fourier(range(5))
     ref = wide.restraint.reference
+    direct = narrow.extract("b", state=installed, orders=range(5))
+    assert direct.orders == wide.orders
+    np.testing.assert_allclose(direct.solve().q, wide.solve().q, rtol=1e-10, atol=1e-13)
     assert ref.loads == (action,)
     np.testing.assert_allclose(wide.solve().q, ref.q[wide.restraint.index], atol=1e-12)
     # Affine condensation must freeze, including off-diagonal Fourier work.

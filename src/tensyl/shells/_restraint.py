@@ -13,6 +13,7 @@ import numpy as np
 from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import splu
 
+from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._spans import Partition, symmetric
 from tensyl.shells._spectrum import Spectrum
 from tensyl.shells.fluids import Fill, Pressure, Profile
@@ -170,11 +171,20 @@ class Restraint:
 def extract(model, *parts, state=None, orders=()):
     if model.restraint is not None:
         raise ValueError("Extract from the complete stage.")
-    state = state or model.solve()
+    orders = tuple(orders)
+    if orders:
+        orders = orders_tuple(orders)
+    if state is None:
+        if orders and (model.patterned or model.width > 1):
+            model = model.fourier(sorted(set(model.orders).union(orders)))
+        state = model.solve()
     if state.model is not model and state.model.coordinates is model.coordinates:
         model = state.model
     if state.model is not model or state.geometry != "nonlinear":
         raise ValueError("Extract from a nonlinear equilibrium on this preparation.")
+    if model.width > 1 and not set(orders) <= set(model.orders):
+        model = model.fourier(sorted(set(model.orders).union(orders)))
+        state = model.solve(state.case, loads=state.loads)
     kept = model.assembly.isolate(*parts)
     cuts = tuple(
         k for k, r in kept.layout.rings.items() if set(r.ends) != set(model.layout.rings[k].ends)
@@ -187,10 +197,8 @@ def extract(model, *parts, state=None, orders=()):
     local = PreparedStage(kept, supports, model.quadrature, model.orders)
     result = PreparedStage(kept, supports, model.quadrature, model.orders, local.coordinates)
     r = Restraint(state, local, cuts)
-    for n in orders:
-        if model.width == 1:
+    if model.width == 1:
+        for n in orders:
             r.matrix(n)
-        elif n not in model.orders:
-            raise ValueError("Extract coupled stiffness in the installed harmonic basis.")
     result.restraint = r
     return result

@@ -81,8 +81,21 @@ def _hardware(bound, j, *, solve):
             if j.supports is not None:
                 raise ValueError("Choose extraction or explicit cut supports.")
             if solve:
+                selected = orders(j.orders) or ()
+                if model.patterned or model.width > 1 or any(a.pattern or a.order for a in loads):
+                    # An installed equilibrium may have sparse symmetry orders.
+                    # Start on the first complete perturbation window so that
+                    # both reductions use the same installed loads.
+                    if not selected:
+                        from tensyl.shells._refinement import _cutoffs
+                        from tensyl.shells.accuracy import limits
+
+                        required = max([model.orders[-1], *(a.order for a in loads)])
+                        first = _cutoffs(limits(j.controls), required, coupled=True)[0]
+                        selected = range(first + 1)
+                    model = model.fourier(sorted(set(selected) | {0}))
                 state = model.solve(case, loads=loads)
-                model = model.extract(*j.parts, state=state, orders=orders(j.orders) or ())
+                model = model.extract(*j.parts, state=state, orders=selected)
                 case, loads = None, ()
             elif case is not None:
                 model.boundary.check(case)
