@@ -70,7 +70,7 @@ def test_smeared_acreage_and_explicit_angular_lands(monkeypatch):
         # Further refinement lowers both answers. Keep the measured
         # higher-order residual to prevent taking a coarse match as proof.
         assert check.dominant_order == 12 and check.residual < 1e-5
-        assert 1000 * check.factor == pytest.approx(suite["REFERENCE"][side], rel=0.04)
+        assert 1000 * check.factor == pytest.approx(suite["REFERENCE"][side][0], rel=0.04)
         assert 1000 * check.factor < CHECK["STAGS"][side][0]
         assert state.equilibrium_error(orders=range(0, 61, 6)) > 0.01
         assert state.pickup("wall", u=0.5)["pickup"][0] > 2.0
@@ -91,3 +91,40 @@ def test_clustered_sector_modes_on_the_updated_branch(monkeypatch):
     result = model.solve(case).stability(orders=range(49), tolerance=1.0e-8)
     assert result.ratio == pytest.approx(0.547025185551, abs=1.0e-7)
     assert result.residual < 1.0e-7
+
+
+def test_selected_nasa_drawings_and_reflection(monkeypatch):
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    suite = runpy.run_path(str(root / "weld_lands.py"))
+    rows = list(suite["specimens"](True))
+    assert len({r[:-1] for r in rows}) == len(rows) == 42
+    assert [r[-1] for r in rows if r[-1]] == [
+        3034,
+        2693,
+        4429,
+        4077,
+        4898,
+        4326,
+        7079,
+        6532,
+        698,
+        599,
+        932,
+        888,
+    ]
+    for design, side, w, t, ecc, _ in rows:
+        if not w:
+            continue
+        m = suite["drawing"](
+            side, design=design, width=w, thickness=t, eccentricity=ecc, elements=2, order=6
+        )
+        stock = m.lands["wall"]
+        panel = m.base.assembly.parts["wall"]
+        assert stock.area(panel) == pytest.approx(6 * w * 162)
+        g = CHECK["DIMENSIONS"][design - 1][0]
+        z = (g - t) * (0.5 - ecc) * (1 if side == "inward" else -1)
+        np.testing.assert_allclose(stock.section.B, z * stock.section.A, atol=1e-8)
+        assert m.mass == pytest.approx(
+            panel.mass + 6 * w * 162 * (0.098 * t - panel.section.areal_mass)
+        )

@@ -180,3 +180,24 @@ restarted Lanczos search now retains up to 72 vectors on zoned shells,
 with a size-dependent limit for larger models. It still checks the
 residual against the original tangent. The regression checks the lowest
 work ratio and allows the two nearly coincident modes to exchange order.
+
+## Replay both tables and selected land designs
+
+Run `uv run --locked --extra solver python benchmarks/weld_lands.py --tables`
+for all twelve published comparisons. Use `--trends` instead to include 30
+more drawings from the ranges in Figures 4.1 through 4.6. Each JSON line
+reports one attempt. Compare the signed fractional difference only where
+NASA tabulates a load. Predictions are linear compression magnitudes in kip.
+A failed solve leaves a record and makes the command exit unsuccessfully.
+
+Use `--elements 48 --order 240` for a finer replay. Uniform walls use
+orders 0 through 60 for stability. With lands, equilibrium includes every
+sixth order up to the chosen cutoff and stability includes every order.
+The wider check adds two multiples of six. A match to a published load
+alone cannot establish equilibrium at a sharp edge.
+
+At widths of 1 and 6 in, compare gauges of 0.15, 0.20, 0.325 and 0.40 in.
+For a 4 in wide strip of 0.325 in stock, move the center from outer faces
+flush (0) through coincident midsurfaces (0.5) to inner faces flush (1).
+These last comparisons use inward ribs. Check the direction of the change
+and where the trend reverses. The plots give no precise pointwise targets.
