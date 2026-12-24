@@ -355,6 +355,13 @@ cosine pairs. They are combinations of functions at the edges. Use
 `at` for physical motion and `edge_fraction` for their share of the
 mode's reference energy.
 
+Use `model.space.record()` to save the orders, minimum quadrature,
+slope transition and physical owners of the edges. Coincident cuts
+share a knot and keep each owner. A cyclic mode also records the
+sector from which the full circumference rule was constructed.
+Use `type(model.space).from_record(record)` for a replay with the
+same solver revision.
+
 The section still changes abruptly. Periodic cubic and quartic functions
 permit a change in curvature without opening the seam. A rounded quadratic
 adds a steep change of slope while keeping a common tangent plane through

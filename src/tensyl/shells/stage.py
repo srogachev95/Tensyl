@@ -62,12 +62,13 @@ class PreparedStage:
         self.enrichment = _angular.policy(enrichment)
         self.pattern_loads = tuple(loads)
         if space is None:
+            owners = []
             knots = (
                 ()
                 if self.enrichment == "off" or len(self.orders) == 1
-                else _angular.edges(self, 1, self.pattern_loads)
+                else _angular.edges(self, 1, self.pattern_loads, owners=owners)
             )
-            space = _angular.Angular(self.orders, 1, 8 * max(self.orders) + 1, knots)
+            space = _angular.Angular(self.orders, 1, 8 * max(self.orders) + 1, knots, owners=owners)
         self.space = space
         self.phi = space.phi
         self.width = self.phi.shape[-1]

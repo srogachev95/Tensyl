@@ -27,7 +27,7 @@ def policy(value):
     return value
 
 
-def edges(base, repeat, loads=()):
+def edges(base, repeat, loads=(), *, owners=None):
     """One set of stationary knots shared across connected parts.
 
     Put knots at physical edge angles. For changing radius use a dictionary
@@ -37,15 +37,18 @@ def edges(base, repeat, loads=()):
     period = TAU / repeat
     locations = []
 
-    def add(pattern, radius):
+    def add(pattern, radius, kind, owner):
         if pattern.count % repeat:
             raise ValueError("The selected sector excludes a load harmonic.")
         half = np.unique(pattern.aperture(radius)) / 2
         centers = pattern.angle + np.arange(pattern.count // repeat) * pattern.period
         for center in centers:
-            locations.extend(np.r_[center - half, center + half] % period)
+            for angle in np.r_[center - half, center + half] % period:
+                locations.append(angle)
+                if owners is not None:
+                    owners.append(dict(kind=kind, owner=owner, angle=float(angle)))
 
-    for (part, _), band in base.assembly.region_map.items():
+    for (part, name), band in base.assembly.region_map.items():
         shell = base.assembly.parts[part]
         if (
             np.array_equal(band.section.abd, shell.section.abd)
@@ -64,12 +67,14 @@ def edges(base, repeat, loads=()):
         ):
             continue
         u = np.linspace(band.start, band.end, 3)
-        add(band, base.assembly.at(part, u=u).radius)
+        add(band, base.assembly.at(part, u=u).radius, "wall", f"{part}/{name}")
     stage = hasattr(base, "coordinates")
     if stage:
-        for _, radius, law in base.coordinates.pads:
-            add(law.pattern, radius)
-    for action in loads:
+        for owner, (_, radius, law) in zip(
+            base.coordinates.pad_names, base.coordinates.pads, strict=True
+        ):
+            add(law.pattern, radius, "attachment", owner)
+    for index, action in enumerate(loads):
         if getattr(action, "pattern", None) is None:
             continue
         if stage:
@@ -78,7 +83,7 @@ def edges(base, repeat, loads=()):
             at = action.at
             node = (0 if at == "start" else -1) if isinstance(at, str) else at._node(base._mesh)
             radius = base._mesh.nodes[node, 1]
-        add(action.pattern, radius)
+        add(action.pattern, radius, "load", f"{index}/{action.at}")
     return unique(locations, period)
 
 
@@ -149,7 +154,12 @@ def jets(x, knots, period, rounding=0.0):
 class Angular:
     """The actual integration points, mean weights, basis and dual projection."""
 
-    def __init__(self, orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0):
+    def __init__(
+        self, orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0, owners=()
+    ):
+        self.minimum = angles
+        self.owners = tuple(owners)
+        self.sector_record = sector.record() if sector is not None else None
         self.orders = tuple(orders)
         self.repeat = repeat
         self.period = TAU / repeat
@@ -234,7 +244,32 @@ class Angular:
             points=len(self.theta),
             cutoff=self.cutoff,
             phase=self.phase,
+            minimum=self.minimum,
+            owners=[dict(row) for row in self.owners],
+            sector=self.sector_record,
         )
+
+    @classmethod
+    def from_record(cls, record):
+        """Rebuild a recorded basis including the quadrature of a cyclic block."""
+        sector = record["sector"]
+        result = cls(
+            record["orders"],
+            record["repeat"],
+            record["minimum"],
+            record["knots"],
+            cutoff=record["cutoff"],
+            phase=record["phase"],
+            owners=record["owners"],
+            sector=None if sector is None else cls.from_record(sector),
+        )
+        if (result.width, len(result.theta), result.rounding) != (
+            record["columns"],
+            record["points"],
+            record["rounding"],
+        ):
+            raise ValueError("Angular replay changed rank, quadrature or slope transition.")
+        return result
 
     def at(self, theta):
         main = _harmonics.basis(self.orders, theta)
@@ -258,7 +293,14 @@ class Angular:
                 self.knots,
                 cutoff=max(orders[-1], cutoff or 0),
             )
-        return Angular(orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase)
+        owners = [
+            dict(row, angle=row["angle"] + j * self.period)
+            for j in range(self.repeat // repeat)
+            for row in self.owners
+        ]
+        return Angular(
+            orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase, owners=owners
+        )
 
     def phases(self, theta, repeat, k):
         """Two quadratures reproduce the mean bilinear work over every sector."""

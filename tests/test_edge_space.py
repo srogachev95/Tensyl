@@ -1,5 +1,6 @@
 """Angular compatibility, independent work checks and NASA Design 1."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,21 @@ def test_periodic_c1_motion_transfer_and_duality():
     t = x.at(theta)
     np.testing.assert_allclose(x.at(theta + x.period)[:, :2], t[:, :2], atol=1e-8)
     assert not models()[0].fourier(orders=(0, 3), enrichment="auto").space.knots
+
+
+def test_cyclic_basis_record_and_coincident_edge_owners():
+    chain, _ = models(contrast=1.3)
+    pattern = ts.Pattern(count=3, width=0.1)
+    load = ts.RingLoad(pattern=pattern, cosine=(1.0, 0.0, 0.0))
+    x = chain.fourier(orders=(0, 3, 6), loads=[load], enrichment="fixed").space
+    assert len(x.knots) == 2
+    assert [(r["kind"], r["owner"]) for r in x.owners[:2]] == [("wall", "b/seam")] * 2
+    assert [r["kind"] for r in x.owners[2:]] == ["load"] * 2
+    y = x.extend((0, 1, 2, 4, 5, 7, 8), 65, 1, phase=1)
+    z = Angular.from_record(json.loads(json.dumps(y.record())))
+    assert len(z.owners) == 12 and z.phase == 1
+    np.testing.assert_array_equal(y.theta, z.theta)
+    np.testing.assert_allclose(y.phi, z.phi, rtol=2e-12, atol=2e-12)
 
 
 def test_graph_and_chain_share_an_enriched_shell():

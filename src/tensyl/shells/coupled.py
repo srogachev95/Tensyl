@@ -363,12 +363,13 @@ class HarmonicModel:
         self.angles = angles
         self.enrichment = _angular.policy(enrichment)
         self.pattern_loads = tuple(loads)
+        owners = []
         knots = (
             ()
             if self.enrichment == "off"
-            else _angular.edges(base, self.repeats, self.pattern_loads)
+            else _angular.edges(base, self.repeats, self.pattern_loads, owners=owners)
         )
-        self.space = _angular.Angular(self.orders, self.repeats, angles, knots)
+        self.space = _angular.Angular(self.orders, self.repeats, angles, knots, owners=owners)
         self.width = self.space.width
         self._phi = self.space.phi
         self.regions = base.assembly.region_map

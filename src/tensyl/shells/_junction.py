@@ -132,13 +132,15 @@ class Coordinates:
         self.ends = []
         self.springs = []
         self.pads = []
+        self.pad_names = []
 
-        def spring(ids, radius, law):
+        def spring(ids, radius, law, owner):
             if law.pattern is None:
                 self.springs.append((ids, radius * law.stiffness))
             else:
                 law.pattern.aperture(radius)
                 self.pads.append((ids, radius, law))
+                self.pad_names.append(owner)
 
         self.boundary = k
         for name, ring in layout.rings.items():
@@ -150,7 +152,7 @@ class Coordinates:
                 held = np.array([getattr(edge, d) for d in DIRECTIONS])
             elif isinstance(edge, Attachment):
                 held = edge.rigid
-                spring(ids, ring.radius, edge)
+                spring(ids, ring.radius, edge, name)
             else:
                 raise TypeError(f"Supply Edge or Attachment for {name}.")
             self.fixed.extend(ids[held])
@@ -163,7 +165,7 @@ class Coordinates:
                 self.ends.append(j + np.arange(6))
                 self.info.append([ring.radius, r - ring.radius, tx, tr])
                 self.fixed.extend((k + np.arange(4))[law.rigid])
-                spring(k + np.arange(4), ring.radius, law)
+                spring(k + np.arange(4), ring.radius, law, f"{name}/{end}")
                 self.laws.append(law)
                 k += 6
         self.info = np.asarray(self.info).reshape(-1, 4)
