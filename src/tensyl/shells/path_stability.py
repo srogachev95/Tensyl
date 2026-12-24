@@ -1,0 +1,170 @@
+"""First sampled loss along an ordered path, including a turning point."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from tensyl.core._validation import positive_number
+from tensyl.shells._fourier import FourierTangent, orders_tuple
+from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.solution import Solution
+from tensyl.shells.stability import Mode, _mode
+
+if TYPE_CHECKING:
+    from tensyl.shells.continuation import EquilibriumPath, PathPoint
+
+
+@dataclass(frozen=True, slots=True)
+class PathSample:
+    """Conditions at one stability trial, in evaluation order."""
+
+    distance: float
+    factor: float
+    residual: float
+    equilibrium_residual: float
+    nonpositive: tuple[int, ...] | None
+    ratio: float | None
+
+    @property
+    def failed(self):
+        return bool(self.nonpositive) if self.ratio is None else self.ratio <= 0.0
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PathBuckling:
+    """Two successive points in path order. Load itself can reverse inside the bracket."""
+
+    orders: tuple[int, ...]
+    before: PathPoint = field(repr=False)
+    after: PathPoint | None = field(repr=False)
+    turn: PathPoint | None
+    modes: tuple[Mode | CoupledStability, ...] = field(repr=False)
+    work: tuple[tuple[float, float], ...]
+    samples: tuple[PathSample, ...] = field(repr=False)
+    equilibrium_tolerance: float
+    path_status: str
+
+    @property
+    def status(self) -> str:
+        if any(p.equilibrium_residual > self.equilibrium_tolerance for p in self.samples):
+            return "unresolved_equilibrium"
+        if self.after is None:
+            return "incomplete_path" if self.path_status == "step_too_small" else "no_loss_sampled"
+        if not self.work or any(not (a > 0.0 > b) for a, b in self.work):
+            return "unresolved_mode"
+        return "bracketed"
+
+    @property
+    def factor(self) -> float | None:
+        """Multiplier at a bracketed turn or midpoint of the two sampled multipliers."""
+        if self.after is None or self.status != "bracketed":
+            return None
+        if self.turn is not None:
+            return self.turn.factor
+        return 0.5 * (self.before.factor + self.after.factor)
+
+    @property
+    def order(self) -> int | None:
+        """Unique Fourier order or the dominant order of a coupled mode."""
+        if len(self.modes) != 1:
+            return None
+        mode = self.modes[0]
+        return mode.order if isinstance(mode, Mode) else mode.dominant_order
+
+
+@dataclass(slots=True)
+class _Trial:
+    point: PathPoint
+    sample: PathSample
+    operator: FourierTangent | CoupledTangent
+    check: CoupledStability | None
+
+
+def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance):
+    selected = tuple(sorted(orders_tuple(orders)))
+    if selected[0] != 0:
+        raise ValueError("Include order zero to test the traced equilibrium branch.")
+    tol = positive_number(rtol, name="rtol")
+    if not 1.0e-10 <= tol < 1.0:
+        raise ValueError("Choose 1e-10 <= rtol < 1.")
+    limit = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
+    samples = []
+    metric = None
+
+    def evaluate(point, distance):
+        nonlocal metric
+        state = point.solution()
+        if isinstance(state, Solution):
+            if angles is not None:
+                raise ValueError("Select angles only for a coupled Fourier equilibrium.")
+            op = FourierTangent(state)
+            sample = PathSample(
+                distance, point.factor, point.residual, point.residual, op.unstable(selected), None
+            )
+            check = None
+        else:
+            op = CoupledTangent(state, selected, angles, metric=metric)
+            metric = op.metric
+            check = op.minimum(tolerance=1.0e-8)
+            sample = PathSample(
+                distance,
+                point.factor,
+                point.residual,
+                check.equilibrium_residual,
+                None,
+                check.ratio,
+            )
+        samples.append(sample)
+        return _Trial(point, sample, op, check)
+
+    left = evaluate(path.points[0], 0.0)
+    if left.sample.failed:
+        raise ValueError("Preload already has a nonpositive tangent.")
+    distance = 0.0
+    for point in path.points[1:]:
+        right = evaluate(point, distance + point.step)
+        if right.sample.failed:
+            break
+        left = right
+        distance += point.step
+    else:
+        return PathBuckling(
+            selected, left.point, None, None, (), (), tuple(samples), limit, path.status
+        )
+
+    # All refinements use the same tangent hyperplane chart, including
+    # at a fold where the load alone is multivalued as a path coordinate.
+    origin = left.point
+    end = right.point
+    branch = origin._branch
+    a, b = 0.0, end.step
+    while b - a > tol * max(abs(left.point.factor), abs(right.point.factor), 1.0e-10):
+        mid = a + 0.5 * (b - a)
+        if not a < mid < b:
+            raise ArithmeticError("Cannot refine the stability interval at this precision.")
+        p = branch.correct(origin, mid, path.tolerance, path.max_iterations)
+        check = evaluate(p, distance + mid)
+        if check.sample.failed:
+            right, b = check, mid
+        else:
+            left, a = check, mid
+    turn = None
+    if left.point.load_rate * right.point.load_rate <= 0.0:
+        turn = branch.turn(origin, end, path.tolerance, path.max_iterations)
+    if right.check is None:
+        assert isinstance(left.operator, FourierTangent) and isinstance(
+            right.operator, FourierTangent
+        )
+        modes = tuple(
+            _mode(left.operator, right.operator, n) for n in right.sample.nonpositive or ()
+        )
+        work = tuple((mode.lower_work, mode.upper_work) for mode in modes)
+    else:
+        assert isinstance(left.operator, CoupledTangent)
+        v = right.check._direction
+        work = ((float(v @ (left.operator @ v) / (v @ v)), right.check.ratio),)
+        modes = (right.check,)
+    return PathBuckling(
+        selected, left.point, right.point, turn, modes, work, tuple(samples), limit, path.status
+    )

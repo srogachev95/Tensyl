@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import polars as pl
 
     from tensyl.shells.coupled import HarmonicSolution
+    from tensyl.shells.path_stability import PathBuckling
     from tensyl.shells.probe import Probe
     from tensyl.shells.solution import Solution
 
@@ -69,6 +70,27 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
     points: tuple[PathPoint[S], ...] = field(repr=False)
     turns: tuple[PathPoint[S], ...]
     rejected: tuple[tuple[int, float, str], ...] = field(repr=False)
+
+    tolerance: float
+    max_iterations: int
+
+    def buckling(
+        self,
+        *,
+        orders: Iterable[int],
+        angles: int | None = None,
+        rtol: float = 1e-4,
+        equilibrium_tolerance: float = 1e-5,
+    ) -> PathBuckling:
+        """Find the first sampled loss on this traced branch.
+
+        Include order zero. Check every accepted equilibrium, then
+        bisect in path order to a distance rtol times the local load
+        factor. The before and after states may straddle a load maximum.
+        """
+        from tensyl.shells.path_stability import first_loss
+
+        return first_loss(self, orders, angles, rtol, equilibrium_tolerance)
 
     def table(self, probes: Mapping[str, Probe] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""
@@ -425,5 +447,13 @@ def trace(
         if point.iterations <= 4:
             ds = min(ds * 1.35, step)
     return EquilibriumPath(
-        preload, increment, scale, status, tuple(points), tuple(turns), tuple(rejected)
+        preload,
+        increment,
+        scale,
+        status,
+        tuple(points),
+        tuple(turns),
+        tuple(rejected),
+        tolerance,
+        max_iterations,
     )

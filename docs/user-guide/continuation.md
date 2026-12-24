@@ -111,3 +111,37 @@ Tensyl halves a rejected step down to `min_step`, by default `step/2048`,
 and grows a step completed in at most four iterations by up to 35%.
 On a sign change, solve for zero load rate with a bracketed scalar root
 on that step. Check convergence by changing the maximum step and mesh.
+
+## Find the first observed loss on the traced branch
+
+```python
+axis = path.buckling(orders=[0])
+loss = path.buckling(orders=range(31))
+print(axis.status, axis.factor, axis.order, axis.turn)
+print(loss.status, loss.factor, loss.order, loss.turn)
+print(loss.work)
+```
+
+On the 32-element cap, restricting the search to order zero gives a
+turn at factor 1.02255. Including all orders through 30 gives order
+two near 0.76970, with no turn in the final bracket. Reduce the half
+angle to 0.13 rad on the same drawing and the first detected loss in
+this order range occurs at the pressure maximum, near factor 0.67333.
+
+`before` and `after` are points in **path order**. The calculation tests
+every accepted equilibrium up to the first detected loss, then bisects
+the distance on the previous tangent plane. The target width is `rtol`
+times the local absolute load factor. If the load rate changes sign in
+the final interval, `turn` holds the corrected extremum and `factor` uses
+its load. Otherwise the reported factor averages the two sampled loads.
+Read `work` for the signed trial work at the endpoints. A unit-peak mode
+has arbitrary scale, so compare the signs within each pair.
+
+For a coupled trace, request all equilibrium orders plus the desired
+perturbations. `order` then denotes the dominant energy contribution.
+`equilibrium_tolerance` applies to imbalance on the perturbation space.
+As with a [load-controlled search](coupled.md), test additional orders
+and a finer path. A loss between positive samples can be missed.
+`no_loss_sampled` describes the tested path only. A path cut short by
+failed correctors with no earlier crossing returns `incomplete_path`.
+Both outcomes have no reported multiplier.

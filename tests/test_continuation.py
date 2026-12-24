@@ -35,6 +35,13 @@ def test_cap_has_two_folds_and_a_lower_asymmetric_instability():
     assert data["table"]["index"].to_list() == list(range(len(path.points)))
     check = data["check"]
     assert check.order == 2 and check.upper < trough.factor
+    loss = path.buckling(orders=range(31), rtol=1.0e-5)
+    assert loss.order == 2 and loss.turn is None and loss.status == "bracketed"
+    assert loss.factor == pytest.approx(check.factor, rel=1.0e-5)
+    assert loss.work[0][0] > 0.0 > loss.work[0][1]
+    axis = path.buckling(orders=[0])
+    assert axis.order == 0 and axis.turn is not None
+    assert axis.factor == pytest.approx(peak.factor, rel=1.0e-8)
     assert data["table"]["pole"][0] == 0
     # A separate mesh and a smaller step resolve each extremum to within
     # 1e-5 in load. The incident tangent must lose its axial order-zero
@@ -56,6 +63,7 @@ def test_cap_has_two_folds_and_a_lower_asymmetric_instability():
         data["load"], step=5.0, steps=5, min_step=5.0, displacement_scale=0.001
     )
     assert incomplete.status == "step_too_small" and incomplete.rejected and not incomplete.turns
+    assert incomplete.buckling(orders=range(4)).status == "incomplete_path"
 
 
 def test_uniform_axial_response_and_prescribed_motion():
@@ -144,3 +152,33 @@ def test_coupled_thermal_pressure_dead_loads_and_multiple_sections():
     fd = (b._system(p._x + delta)[2] - b._system(p._x - delta)[2]) / 0.002
     fd[b.band.fixed] = 0.0
     assert np.linalg.norm(fd - rhs) < 1e-8 * np.linalg.norm(rhs)
+
+
+def test_coupled_search_uses_every_trial_order_and_both_sides_of_fold():
+    shell = ts.Shell(
+        surface=ts.SphericalCap(1.0, half_angle_rad=0.13),
+        elements=16,
+        section=ts.prepare(ts.Skin(material=ts.IsotropicMaterial(70e9, 0.3), thickness=0.002)),
+    )
+    base = ts.Assembly({"cap": shell}).prepare(end=ts.Edge.clamped())
+    load = ts.Case(name="external", pressure=-336000, caps=True)
+    path = base.fourier(orders=[0, 3]).trace(
+        load, steps=40, step=0.2, displacement_scale=0.001, stop_after_turns=1
+    )
+    assert path.status == "turn_limit"
+    fold = path.turns[0]
+    check = fold.solution().stability(orders=range(7))
+    # There must be a near-null direction at the maximum and no earlier
+    # instability in this order range. Guard against converging to the
+    # second mode because the first is close to zero.
+    assert abs(check.ratio) < 1e-7 and check.dominant_order == 0
+    result = path.buckling(orders=range(7), rtol=1e-3)
+    assert result.status == "bracketed" and result.order == 0
+    assert result.turn is not None and result.after is not None
+    assert result.factor == pytest.approx(fold.factor, rel=1e-8)
+    assert result.work[0][0] > 0.0 > result.work[0][1]
+    assert result.before.load_rate > 0.0 > result.after.load_rate
+    limited = replace(path, points=path.points[:3], turns=(), status="step_limit")
+    assert limited.buckling(orders=range(7)).status == "no_loss_sampled"
+    with pytest.raises(ValueError, match="order zero"):
+        path.buckling(orders=[3, 4])
