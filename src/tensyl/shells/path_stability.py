@@ -28,6 +28,7 @@ class PathSample:
     nonpositive: tuple[int, ...] | None
     ratio: float | None
     family_ratios: tuple[tuple[int, float], ...] = ()
+    balance: float | None = None
 
     @property
     def failed(self):
@@ -61,7 +62,11 @@ class PathBuckling:
     def status(self) -> str:
         if self.convergence and not self.convergence.resolved:
             return "unresolved_harmonics"
-        if any(p.equilibrium_residual > self.equilibrium_tolerance for p in self.samples):
+        if any(
+            (p.equilibrium_residual if p.balance is None else p.balance)
+            > self.equilibrium_tolerance
+            for p in self.samples
+        ):
             return "unresolved_equilibrium"
         if self.after is None:
             return "incomplete_path" if self.path_status == "step_too_small" else "no_loss_sampled"
@@ -114,8 +119,7 @@ def first_loss(
     def evaluate(point, distance):
         nonlocal metric
         state = point.solution()
-        if audit:
-            audit(point.factor, state)
+        balance = audit(point.factor, state) if audit else None
         if isinstance(state, Solution):
             if cyclic:
                 raise ValueError("Cyclic families need a repeated Fourier equilibrium.")
@@ -138,6 +142,7 @@ def first_loss(
                 None,
                 check.ratio,
                 op.family_ratios,
+                balance,
             )
         samples.append(sample)
         return _Trial(point, sample, op, check)

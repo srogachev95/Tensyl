@@ -28,6 +28,7 @@ class StabilitySample:
     dominant_order: int
     solve_residual: float
     family_ratios: tuple[tuple[int, float], ...]
+    balance: float | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -83,7 +84,11 @@ class CoupledBuckling:
         """Distinguish failed resolution, unsampled loss and a signed trial mode."""
         if self.convergence and not self.convergence.resolved:
             return "unresolved_harmonics"
-        if any(s.equilibrium_residual > self.equilibrium_tolerance for s in self.samples):
+        if any(
+            (s.equilibrium_residual if s.balance is None else s.balance)
+            > self.equilibrium_tolerance
+            for s in self.samples
+        ):
             return "unresolved_equilibrium"
         if self.upper_check is None:
             return "no_loss_sampled"
@@ -164,8 +169,7 @@ def scan(
         solution = model.solve(
             case, loads=actions, initial=initial, tolerance=tolerance, solver=solver
         )
-        if audit:
-            audit(factor, solution)
+        balance = audit(factor, solution) if audit else None
         tangent = operator(solution, orders, angles, metric=metric)
         metric = tangent.metric
         check = tangent.minimum(tolerance=1.0e-8)
@@ -178,6 +182,7 @@ def scan(
                 check.dominant_order,
                 solution.residual,
                 tangent.family_ratios,
+                balance,
             )
         )
         return _Point(solution, check, tangent), check.ratio <= 0.0

@@ -18,6 +18,9 @@ def test_minimum_pressure_at_preload_and_first_event():
     full = m.capability(test, preload=preload, accuracy=opts)
     assert early.requirement == "pass"
     assert early.bound == -50000
+    assert early.convergence.quantity("bound")["status"] == "resolved"
+    assert early.convergence.quantity("critical")["status"] == "unchecked"
+    assert full.convergence.quantity("critical")["estimate"] == full.critical
     assert early.critical is early.bracket is None and early.modes == ()
     assert len(early.history) < len(full.history)
     assert full.critical == pytest.approx(-258619 + 20000, rel=2e-4)
@@ -43,6 +46,7 @@ def test_bounded_compression_and_unresolved_threshold():
     assert result.requirement == "pass", result.convergence.history[-1]
     assert result.bound == 0.25 and result.factor is None
     assert result.convergence.table().height == 2
+    assert all(s.balance is not None for s in result.samples)
     for level in result.convergence.history:
         assert len(level["equilibria"]) == level["sample_count"]
         assert level["equilibria"][0]["factor"] == 0.0
@@ -150,8 +154,15 @@ def test_suction_first_loss_on_a_bonded_two_strip_shell():
     options: dict = dict(orders=range(7), intervals=2, rtol=0.002, tolerance=1.0e-8)
     scan = m.buckling(vacuum, cyclic=True, **options)
     full = m.buckling(vacuum, **options)
-    path = m.trace(vacuum, step=0.25, steps=8, tolerance=1.0e-8)
-    traced = path.buckling(orders=range(7), cyclic=True, rtol=0.002)
+    # Compare the automatic path on two equilibrium and perturbation spaces.
+    # Use loose motion and work limits to isolate the equilibrium force check.
+    control = ts.Accuracy(max_order=10, motion=0.1, work=0.01)
+    path = base.trace(vacuum, step=0.25, steps=8, tolerance=1.0e-8, accuracy=control)
+    traced = path.buckling(accuracy=control, cyclic=True, rtol=0.002)
+    assert traced.convergence is not None
+    assert all(r["outcome"] == "bracketed" for r in traced.convergence.history)
+    assert traced.convergence.quantity("factor")["status"] == "resolved"
+    assert traced.convergence.history[-1]["mode_residual"] < np.sqrt(control.work)
     assert scan.status == full.status == traced.status == "bracketed"
     assert (scan.lower, scan.upper) == (full.lower, full.upper)
     assert scan.lower_work is not None and scan.upper_check is not None

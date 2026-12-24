@@ -418,3 +418,11 @@ Ordinary Fourier also requires the wider force check. Work is the elastic
 energy of the correction relative to the displacement energy. These
 are screening indicators on this mesh. A stability search needs its own
 check of the perturbation space.
+
+Automatic buckling and continuation use the same equilibrium checks at
+accepted samples. For an enriched sample, `balance` is the retained
+force check and `equilibrium_residual` includes the omitted tests.
+Explicit orders retain the wider residual test for a fixed replay.
+Use `run.convergence.quantity("factor")` after a chain search. On a
+stage use `"critical"`, `"bound"` or `"prediction"` according to the test.
+An absent quantity remains unchecked.

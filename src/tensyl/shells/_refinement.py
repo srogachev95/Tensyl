@@ -15,8 +15,12 @@ def _audit(rows, control):
     """Retain the angular checks, releasing each assembled tangent after use."""
 
     def check(factor, state):
+        balance = None
         for record in _state_check(state, control):
             rows.append(dict(factor=float(factor), **record))
+            if record["basis"]["knots"]:
+                balance = record["balance"]
+        return balance
 
     return check
 
@@ -78,6 +82,38 @@ def _report(history, control):
         )
         and all(passed(check, control) for check in row.get("equilibria", []))
     )
+    if "bracket" in row:
+        previous = {}
+        for sample in history:
+            values = {}
+            if sample.get("bound") is not None:
+                values["bound"] = sample["bound"]
+            if sample["estimate"] is not None:
+                name = (
+                    "prediction"
+                    if sample["outcome"] == "linear_estimate"
+                    else ("factor" if sample["outcome"] == "bracketed" else "critical")
+                )
+                values[name] = sample["estimate"]
+            sample["outputs"] = []
+            for key, value in values.items():
+                old = previous.get(key)
+                status = (
+                    "unchecked"
+                    if old is None
+                    else ("resolved" if sample is row and resolved else "unresolved")
+                )
+                sample["outputs"].append(
+                    dict(
+                        name=key,
+                        estimate=value,
+                        previous=old,
+                        change=None if old is None else abs(value - old),
+                        status=status,
+                        tolerance=control.stability * max(abs(value), abs(old or 0.0)),
+                    )
+                )
+            previous = values
     return Convergence(
         "resolved_on_mesh" if resolved else "order_limit",
         tuple(row["orders"]),
@@ -155,8 +191,9 @@ def mode_check(state, control, solve):
             row["growth"] = len({n % repeat for n in added}) == repeat
         _mode_guard(row, state, result, control)
     proof = _report(history, control)
+    enriched = bool(checks and checks[-1]["basis"]["knots"])
     if (
-        result.equilibrium_residual > control.force
+        (not enriched and result.equilibrium_residual > control.force)
         or (report and not report.resolved)
         or not all(passed(check, control) for check in checks)
     ):
@@ -463,14 +500,24 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             any(getattr(m, "order", getattr(m, "dominant_order", None)) == n for m in result.modes),
         )
         row.update(
-            equilibria=checks, equilibrium_orders=list(retained), sample_count=len(result.samples)
+            equilibria=checks,
+            equilibrium_orders=list(retained),
+            sample_count=len(result.samples),
+            bracket=(result.before.factor, result.after.factor) if result.after else None,
         )
-        if history and getattr(model, "space", None) and model.space.knots and result.after:
-            for mode in result.modes:
-                _mode_guard(row, result.after.solution(), mode, control)
+        if history and getattr(model, "space", None) and model.space.knots:
+            if result.after:
+                errors = []
+                for mode in result.modes:
+                    _mode_guard(row, result.after.solution(), mode, control)
+                    errors.append(row["mode_residual"])
+                if errors:
+                    row.update(mode_errors=errors, mode_residual=max(errors))
             row["growth"] = len(trial) - len(history[-1]["orders"]) >= model.repeats
         history.append(row)
     proof = _report(history, control)
     if path.convergence and not path.convergence.resolved:
+        for reading in history[-1]["outputs"]:
+            reading["status"] = "equilibrium"
         proof = replace(proof, status="unresolved_equilibrium")
     return replace(result, convergence=proof)

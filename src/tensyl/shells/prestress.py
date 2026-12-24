@@ -55,7 +55,10 @@ class LinearBuckling(HarmonicShape):
     def status(self) -> str:
         if self.convergence and not self.convergence.resolved:
             return "unresolved_harmonics"
-        if self.equilibrium_residual > self.equilibrium_tolerance:
+        balance = self.equilibrium_residual
+        if self.convergence and self._space and self._space.knots:
+            balance = self.convergence.history[-1]["equilibria"][-1]["balance"]
+        if balance > self.equilibrium_tolerance:
             return "unresolved_equilibrium"
         if not self.sign_resolved:
             return "unresolved_sign"
