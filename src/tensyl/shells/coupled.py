@@ -141,6 +141,20 @@ class HarmonicSolution(FieldQueries):
 
         return TrialSpace(self, orders, angles).equilibrium_residual
 
+    def equilibrium_spectrum(
+        self, *, orders: Iterable[int], angles: int | None = None
+    ) -> pl.DataFrame:
+        """Test each order for unsatisfied work, including the retained orders.
+
+        cosine and sine are normalized free force maxima. residual is
+        the larger of the two. correction_energy is the full-circle
+        energy of a correction using the uniform unloaded wall, in
+        force times length. This diagnostic cannot bound a local stress.
+        """
+        from tensyl.shells._matrix_free import TrialSpace
+
+        return TrialSpace(self, orders, angles).spectrum()
+
     def stability(
         self,
         *,

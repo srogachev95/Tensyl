@@ -148,11 +148,15 @@ class _Metric:
                 y[:, 0] = dtbsv(len(L) - 1, L, y[:, 0], lower=1)
         return y[self.free]
 
-    def fractions(self, v):
+    def squares(self, v):
         weights = np.zeros(self.raw)
         weights[self.free] = v**2
         weights = weights.sum(axis=0)
-        return np.r_[weights[0], weights[1::2] + weights[2::2]] / weights.sum()
+        return np.r_[weights[0], weights[1::2] + weights[2::2]]
+
+    def fractions(self, v):
+        weights = self.squares(v)
+        return weights / weights.sum()
 
 
 class TrialSpace:
@@ -230,8 +234,30 @@ class TrialSpace:
             raw = self.joint.adjoint(raw)
         imbalance = self.metric.constrain(self._scatter(raw) - applied)
         scale = max(base._load_scale(state.case), float(np.max(abs(applied))))
-        self.equilibrium_residual = float(np.max(abs(imbalance / base._scale[:, None]))) / (
-            scale or 1.0
+        self._imbalance = imbalance
+        self._retained = retained
+        self._phase_error = np.max(abs(imbalance / base._scale[:, None]), axis=0) / (scale or 1.0)
+        self.equilibrium_residual = float(self._phase_error.max())
+
+    def spectrum(self):
+        """Summarize free residuals and their unloaded compliance weights by order."""
+        import polars as pl
+
+        x = self._phase_error
+        cosine = np.r_[x[0], x[1::2]]
+        sine = np.r_[0.0, x[2::2]]
+        # The constrained imbalance has zeros in all eliminated slots.
+        # Reapplying the constraint adjoint therefore leaves it unchanged.
+        v = self.metric.adjoint(self._imbalance)
+        return pl.DataFrame(
+            {
+                "order": self.orders,
+                "retained": np.isin(self.orders, self._retained),
+                "cosine": cosine,
+                "sine": sine,
+                "residual": np.maximum(cosine, sine),
+                "correction_energy": np.pi * self.metric.squares(v),
+            }
         )
 
     def _scatter(self, local):

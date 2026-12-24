@@ -156,6 +156,18 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
     wide = CoupledTangent(a, range(10))
     assert wide.equilibrium_residual > 1e-4
     assert a.equilibrium_error(orders=range(10)) == pytest.approx(wide.equilibrium_residual)
+    spectrum = a.equilibrium_spectrum(orders=range(10))
+    assert spectrum.filter(retained=True)["order"].to_list() == [0, 3, 6]
+    assert max(spectrum["residual"][:9]) < 1e-8
+    assert spectrum["residual"][9] == pytest.approx(wide.equilibrium_residual)
+    # Independent real-space work against the direct uniform-wall band.
+    from tensyl.shells._band import solve
+
+    uniform = base.fourier(orders=range(10)).solve(FILL, geometry="linear")
+    rhs = wide._imbalance.ravel()
+    energy = np.pi * rhs @ solve(uniform._tangent, rhs)[0]
+    assert spectrum["correction_energy"].sum() == pytest.approx(energy, rel=1e-8)
+    assert spectrum["correction_energy"][9] == pytest.approx(energy, rel=1e-8)
     x = a.pickup("wall", u=[0.0, 0.5, 0.72], quadrature=64)
     y = b.pickup("wall", u=[0.0, 0.5, 0.72])
     for key in ("pickup", "acreage_force", "land_mean", "land_share"):

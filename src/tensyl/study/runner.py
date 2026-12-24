@@ -162,8 +162,9 @@ def _solution(bound, job, objects, checks, key, data):
         ]
     if job.check_orders is not None:
         extra = orders(job.check_orders)
+        spectrum = solution.equilibrium_spectrum(orders=extra)
         data["equilibrium_check"] = dict(
-            orders=extra, residual=solution.equilibrium_error(orders=extra)
+            orders=extra, residual=spectrum["residual"].max(), spectrum=spectrum.to_dicts()
         )
     if job.linear_buckling is not None:
         frozen = solution.linear_buckling(orders=orders(job.linear_buckling))

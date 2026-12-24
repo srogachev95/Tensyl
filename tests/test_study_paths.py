@@ -30,6 +30,8 @@ def test_land_drawing_reaction_grids_and_trial_orders():
     assert pickup["land_mean"] * 24 == pytest.approx(pickup["land_force"], rel=1.0e-12)
     assert solve["probes"]["centre"] < solve["probes"]["bay"] < 0
     assert solve["probes"]["rib"] < 0
+    spectrum = solve["equilibrium_check"]["spectrum"]
+    assert [x["order"] for x in spectrum if not x["retained"]] == [54, 60]
     assert solve["equilibrium_check"]["residual"] > 0.01 > solve["residual"]
     assert {row["region"] for row in solve["strength"]} == {"acreage", "land"}
     check = r["jobs"]["proportional"]["linear_buckling"]

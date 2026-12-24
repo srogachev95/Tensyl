@@ -191,6 +191,29 @@ patches already included in the reported forces. A denominator within
 sampled \(|N_{11}|\) gives a null ratio and a finding. The minimum
 `quadrature` per land and per half panel can be increased independently.
 
+### Identify the missing harmonics
+
+```python
+spectrum = state.equilibrium_spectrum(orders=range(0, 121, 10))
+print(spectrum.filter(~spectrum["retained"]).sort("residual", descending=True))
+```
+
+Each row tests one order. `cosine` and `sine` give the scaled maximum
+imbalance of the free equations for each phase. The constant uses the
+cosine column. `residual` is their maximum. The largest entry over the
+table is `state.equilibrium_error`. The study output under
+`equilibrium_check.spectrum` contains the same rows for `check_orders`.
+
+A high force residual on a stiff short wave need not correspond to a large
+displacement. `correction_energy` weights the imbalance \(r_n\) by the
+compliance of the unloaded, uniform acreage. For the real per-radian
+equations, including both phases, this is
+\(\pi r_n^T K_{a,n}^{-1}r_n\) in units of work. It is the elastic energy
+associated with balancing that residual on the reference wall. Use it
+to choose harmonics to add. It does not bound stress error or the change
+in a buckling factor. Check again after enrichment. Keep the full range
+of symmetry-breaking orders in the stability calculation.
+
 ### One check on angular convergence
 
 With the example above, change Poisson's ratio to 0.30, use 24 uniform
