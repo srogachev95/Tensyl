@@ -29,6 +29,16 @@ def test_full_stage_round_trip(tmp_path, capsys):
     assert len(result["assembly"]["source_sha256"]) == 64
     jobs = result["jobs"]
     assert jobs["service"]["strength"]
+    # Integrate the two extreme skin stresses and return actual beam
+    # resultants to the skin midplane using the dimensions of the drawing.
+    state = run.objects["service"].at("lower", u=0.32)
+    a, b = (state.skin_stress(face=k)[:2] for k in ("inward", "outward"))
+    ribs = state.recover()
+    pitch = np.array([0.08, 0.12])
+    force = 0.008 * (a + b) / 2 + ribs.axial_force / pitch
+    moment = 0.008**2 * (b - a) / 12 + (ribs.bending_moment - 0.0125 * ribs.axial_force) / pitch
+    np.testing.assert_allclose(force, state.membrane_force[:2], rtol=1.0e-10)
+    np.testing.assert_allclose(moment, state.moment[:2], rtol=1.0e-10)
     assert jobs["service"]["liquids"]["fuel"]["mass"] == pytest.approx(800 * 1.5 * np.pi)
     # In this coarse demonstration the first upper trial only loses
     # orders 0 and 1, but order 2 crosses earlier on the connected path.

@@ -189,3 +189,62 @@ def test_cone_wall_axial_projection_and_end_reversal():
     assert last.evaluation.work.thrust["cone.start"] == pytest.approx(-np.pi * 1000)
     assert last.evaluation.work.thrust["cone.end"] > 0
     assert abs(last.connection("cone.start").reaction[0, 0]) < 1e-6
+
+
+def test_closed_head_and_inventory_failures():
+    m = tank().prepare(supports={"base": ts.Edge.clamped()})
+    with pytest.raises(ValueError, match="exposed"):
+        m.fixture(
+            ts.DeltaPressure(
+                target="dome", through=-1.0e4, reaction="base", ends={"common": "closed"}
+            )
+        )
+    with pytest.raises(ValueError, match="mass"):
+        m.solve(
+            ts.Case(name="equipment", dry_inertia=True, acceleration=10.0, masses={"absent": 1.0})
+        )
+    missing = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3)))
+    with pytest.raises(ValueError, match="first"):
+        m.with_sections({"first": missing}).solve(
+            ts.Case(name="dry", dry_inertia=True, acceleration=10.0)
+        )
+    case = ts.Case(
+        name="too much", cavities={"a": ts.Fill(volume=10.0, density=900.0, ullage_pressure=1.0e5)}
+    )
+    bad = m.capability(ts.Action("upper", axial=-100), preload=case, orders=[0])
+    assert bad.status == "invalid_inventory" and bad.critical is None and bad.bound is None
+    empty = ts.Case(
+        name="gas",
+        acceleration=9.8,
+        cavities={"a": ts.Fill(mass=0.0, density=900.0, ullage_pressure=2.0e5)},
+    )
+    solution = m.solve(empty)
+    assert solution.liquids["a"].mass == 0
+    assert solution.at("aft", u=0.2).pressure == pytest.approx(2.0e5)
+
+
+def test_moving_level_at_an_element_boundary():
+    from tensyl.shells._pressure import PressureWork
+
+    m = tank().prepare(supports={"base": ts.Edge.clamped()})
+    # The aft head holds pi/3. The next 0.8 m ends precisely at a node.
+    case = ts.Case(
+        name="node",
+        acceleration=10.0,
+        cavities={"a": ts.Fill(volume=np.pi * (1 / 3 + 0.8), density=820.0, ullage_pressure=0.0)},
+    )
+    fill = m.boundary.prepare(case)[1]
+    q = np.zeros((m._mesh.size, 1))
+    work = PressureWork(m.boundary, case, q, fill)
+    assert work.liquids["a"].level == pytest.approx(1.3, abs=1e-10)
+    T, _ = m.coordinates.restriction([0])
+    d = (
+        m.coordinates.map(np.zeros((m.coordinates.size, 1)), m.phi).derivative()
+        @ T
+        @ np.random.default_rng(7).normal(size=T.shape[1])
+    )
+    analytic = work.derivative() @ d
+    for h in [1.0e-7, -1.0e-7]:
+        y = PressureWork(m.boundary, case, q + h * d[:, None], fill)
+        slope = (y.force - work.force).ravel() / h
+        assert np.linalg.norm(slope - analytic) / np.linalg.norm(analytic) < 1e-5

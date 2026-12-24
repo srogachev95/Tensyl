@@ -222,6 +222,12 @@ replay = population.design(2).solve(case)
 print(rows, limits, replay.at("dome", u=0.5).membrane_force)
 ```
 
+For the grid in the packaged example, `state.at("lower", u=0.32).load_split()`
+returns all six section resultants per unit width carried by the sheet and
+each rib family. The regression check separately integrates skin stresses
+and adds the recovered beam actions divided by their actual pitches. Include
+the eccentricity times the axial force in the beam moment.
+
 The population accepts the same sheet, grid and prepared section catalogs
 as a chain. Use `chunks` for a bounded stream of Polars tables and
 `candidates=[2, 0]` to replay original drawing IDs in a different order.
