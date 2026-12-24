@@ -7,6 +7,7 @@ from dataclasses import asdict
 import numpy as np
 
 import tensyl as ts
+from tensyl.shells.capability import search_reading
 from tensyl.shells.probe import readings
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders
@@ -313,6 +314,7 @@ def execute(bound, job, objects, checks, key, data):
         method=run.method,
         outcome=run.status,
         convergence=run.convergence,
+        **search_reading(run.convergence),
         diagnostic=run.diagnostic,
         preload=job.preload,
         critical=run.critical,

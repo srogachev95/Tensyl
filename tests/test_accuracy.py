@@ -98,6 +98,7 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
     import json
 
     from tensyl import study
+    from tensyl.study.cli import _summary
 
     chain, stage = models(contrast=2.0)
     for model in (chain, stage):
@@ -126,6 +127,14 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
         (reading,) = row["convergence"]["history"][0]["outputs"]
         assert reading["tolerance"] == pytest.approx(1.0e-8 + 0.005 * abs(reading["estimate"]))
         assert reading["status"] == "equilibrium"
+        assert reading["quality"] == "estimate"
+        first = row["convergence"]["history"][0]
+        limits = row["convergence"]["limits"]
+        balanced = first["balance"] <= limits["force"] and first["work"] <= limits["work"]
+        why = "unchecked" if balanced else "equilibrium"
+        assert reading["reason"] == why and reading["action"]
+        assert "_previous" not in row["convergence"]
+        assert f"rim    estimate    {why}" in _summary(result)
         assert row["equilibrium_orders"] == [0, 3, 6]
         assert row["convergence"]["history"][0]["checked"] == [0, 3, 6, 9, 12]
 

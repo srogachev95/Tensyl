@@ -15,6 +15,8 @@ from typing import Any
 import numpy as np
 
 from tensyl import __version__
+from tensyl.shells._sizing import label
+from tensyl.shells.capability import search_reading
 from tensyl.shells.probe import readings
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders, prepare
@@ -244,6 +246,7 @@ def _solution(bound, job, objects, checks, key, data):
                 "dominant_order",
             ),
             resolution=frozen.resolution(),
+            **label(frozen.reciprocal, "fixed_prestress"),
         )
         if frozen._space and frozen._space.knots:
             data["linear_buckling"].update(
@@ -328,6 +331,7 @@ def _buckling(bound, job, objects, checks, key, data):
         search=result.status,
         orders=result.orders,
         convergence=result.convergence,
+        **search_reading(result.convergence),
         required_factor=result.required_factor,
         requirement=result.requirement,
         bound=result.bound,

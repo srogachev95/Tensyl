@@ -143,6 +143,13 @@ def _summary(data):
             for field in ("critical", "prediction", "bracket", "bound", "findings"):
                 if job[field] is not None and job[field] != []:
                     lines.append(f"  {field}    {job[field]}")
+        report = job.get("convergence")
+        if report and report.get("history"):
+            for reading in report["history"][-1].get("outputs", []):
+                lines.append(
+                    f"  {reading['name']}    {reading['quality']}    {reading['reason']}"
+                    f"    {reading['action']}"
+                )
         if "residual" in job:
             lines.append(f"  Relative residual {job['residual']:.3g}")
         for probe, value in job.get("probes", {}).items():
@@ -163,7 +170,7 @@ def _summary(data):
             c = job["linear_buckling"]
             lines.append(
                 f"  Frozen {c['status']}    factor {c['factor']}    "
-                f"dominant order {c['dominant_order']}"
+                f"dominant order {c['dominant_order']}    {c['quality']}    {c['action']}"
             )
         if "termination" in job:
             lines.append(f"  Path {job['termination']}    {len(job.get('points', []))} equilibria")

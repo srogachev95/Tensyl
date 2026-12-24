@@ -686,6 +686,10 @@ function record() {
           findings: p.findings,
         }))), false);
     }
+    const outputs = job.convergence?.history?.at(-1)?.outputs;
+    if (outputs?.length) records(name + " · Angular convergence", outputs, true);
+    if (job.linear_buckling?.quality)
+      records(name + " · Fixed prestress", [job.linear_buckling], false);
     if (job.probes && Object.keys(job.probes).length) {
       const readings = Object.entries(job.probes).map(([name, value]) => {
         const p = job.peak_locations?.[name] ?? report.input.probes[name];

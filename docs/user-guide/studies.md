@@ -368,3 +368,19 @@ Supply `orders` including zero for `loss`, the first sampled instability
 and its pair of equilibrium states. An earlier nonaxisymmetric loss can
 govern. In Python, `run.objects[name]` holds the path or solved field and
 `run.checks[name]` holds the corresponding path loss or linear prediction.
+
+### Read partial results
+
+Run `uv run --locked --extra solver tensyl run benchmarks/six-lands.yaml --format text`
+from the repository. The nonlinear service job and the fixed linear
+prediction use the same inward orthogrid drawing. A partial job preserves
+the last valid readings. The text summary and HTML inspector show angular
+quality by quantity. In JSON inspect `convergence.history[-1].outputs`
+and the rows in `strength`. The prior field used to compute changes stays
+in Python. Exports contain the resulting comparisons.
+
+A linear prediction with a single prestress field remains an estimate.
+In automatic capability jobs, compare `test_estimate` or `tested_bound`
+with `test_quality`, `test_reason` and `test_action`. Use `requirement`
+for the signed decision. See the [stage example](stage.md#verify-a-minimum-pressure)
+for an isolated dome under an additional external pressure.
