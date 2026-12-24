@@ -94,6 +94,43 @@ class Pattern:
             quadrature=quadrature,
         )
 
+    def gram(self, radius, orders):
+        """Full-circle mean of indicator × basis × basis transpose.
+
+        Integrate complex exponentials on the active arcs. Product-to-sum
+        then gives the mean of each pair of real Fourier test functions,
+        including the constant and off-diagonal sine terms.
+        """
+        n = np.r_[0, np.repeat(orders[1:], 2)].astype(int)
+        span = float(self.aperture(radius))
+        duty = span / self.period
+
+        def integral(k):
+            return (
+                duty
+                * (k % self.count == 0)
+                * np.sinc(k * span / (2 * np.pi))
+                * np.exp(1j * k * self.angle)
+            )
+
+        total = integral(n[:, None] + n)
+        diff = integral(n[:, None] - n)
+        sine = (np.arange(len(n)) > 0) & (np.arange(len(n)) % 2 == 0)
+        return 0.5 * np.where(
+            sine[:, None],
+            np.where(sine, (diff - total).real, (total + diff).imag),
+            np.where(sine, (total - diff).imag, (diff + total).real),
+        )
+
+    def projection(self, radius, orders, measure):
+        """Mean load coefficients per radian for a total or line intensity."""
+        scale = (
+            1 / (2 * np.pi)
+            if measure == "total"
+            else radius * float(self.aperture(radius)) / self.period
+        )
+        return scale * self.moments(radius, orders)
+
     def moments(self, radius, orders):
         """Mean Fourier test functions over all active arcs, including both phases."""
         n = np.asarray(orders[1:], dtype=int)

@@ -58,11 +58,25 @@ class PreparedStage:
         self._setup_regions()
         self.weights = np.where(_waves(self.orders) == 0, 1.0, 0.5)
         self.spring = kron(self.coordinates.spring, diags(self.weights), format="csc")
+        if self.coordinates.pads:
+            indices, blocks = [], []
+            for ids, radius, law in self.coordinates.pads:
+                indices.append((ids[:, None] * self.width + np.arange(self.width)).ravel())
+                blocks.append(
+                    np.kron(radius * law.stiffness, law.pattern.gram(radius, self.orders))
+                )
+            self.spring += scatter(
+                np.array(indices), np.array(blocks), self.coordinates.size * self.width
+            )
         self.indices = (
             self._mesh.indices[:, :, None] * self.width + np.arange(self.width)
         ).reshape(len(self._mesh.indices), -1)
         self.quadrature = quadrature
         self.boundary = Boundary(self)
+
+    @property
+    def patterned(self):
+        return bool(self.regions or self.coordinates.pads)
 
     def _setup_regions(self):
         self.regions = self.assembly.region_map
@@ -139,7 +153,12 @@ class PreparedStage:
             if a.order not in self.orders:
                 raise ValueError(f"Include equilibrium order {a.order} for {a.at}.")
             ids = self.coordinates.rings[a.at]
-            amp = np.array([a.axial, a.radial, a.circumferential, a.rotation]) / (2 * np.pi)
+            amp = np.array([a.axial, a.radial, a.circumferential, a.rotation])
+            radius = self.layout.rings[a.at].radius
+            if a.pattern is not None:
+                f[ids] += amp[:, None] * a.pattern.projection(radius, self.orders, a.measure)
+                continue
+            amp = amp * (radius if a.measure == "per_length" else 1 / (2 * np.pi))
             if a.order == 0:
                 f[ids, 0] += amp
             else:
@@ -450,9 +469,20 @@ class StageSolution(FieldQueries):
 
     def pressure(self, part, *, u, theta=0.0):
         """Resolved side pressures, test increment and signed differential."""
-        state = self.at(part, u=u, theta=theta)
-        x = state.x if self.geometry == "linear" else state.x + state.axial
-        return self.evaluation.work.at(part, state.x, x)
+        # Pressure is continuous across a change in stock. No section
+        # selection is needed, even for a vector crossing several edges.
+        coords, t = np.broadcast_arrays(np.asarray(u, float), np.asarray(theta, float))
+        _, pos, _, _, shape, indices = station(self.model, part, u=coords, side="right")
+        x = pos.x
+        if self.geometry != "linear":
+            axial = np.einsum(
+                "ai,aik,ak->a",
+                shape[:, 0, 0, 0],
+                self.evaluation.mapping.local[indices],
+                _harmonics.basis(self.model.orders, t.ravel())[:, 0],
+            )
+            x = x + axial.reshape(coords.shape)
+        return self.evaluation.work.at(part, pos.x, x)
 
     @property
     def findings(self):
@@ -605,12 +635,71 @@ class Connection:
                 "slip_circumferential",
                 "rotation",
             )
-            rows.append(
-                pl.DataFrame(
-                    {"end": [end] * len(t), "theta": t, **dict(zip(keys, values.T, strict=True))}
+            data = {"end": [end] * len(t), "theta": t, **dict(zip(keys, values.T, strict=True))}
+            ring = self.state.model.layout.rings[self.name]
+            if any(law.pattern is not None for law in ring.attachments.values()):
+                law = ring.attachments.get(end)
+                traction = values[:, :4].copy()
+                active = np.ones(len(t), bool)
+                if law and law.pattern is not None:
+                    active = law.pattern.contains(self.radius, t)
+                    finite = ~law.rigid
+                    physical = (values[:, 4:] @ law.stiffness.T) * active[:, None]
+                    traction[:, finite] = physical[:, finite]
+                data.update(
+                    on_pad=active,
+                    **{"traction_" + k: v for k, v in zip(keys[:4], traction.T, strict=True)},
                 )
-            )
+            rows.append(pl.DataFrame(data))
         return pl.concat(rows)
+
+    def pads(self):
+        """Integrated loads on finite attachment directions about the ring center.
+
+        Return one row per physical attachment pad. Rigid directions
+        are continuous and are excluded from the pad law. Use totals()
+        for all branch actions including continuous restraints.
+        """
+        import polars as pl
+        from scipy.special import roots_legendre
+
+        ring = self.state.model.layout.rings[self.name]
+        rows = []
+        orders = self.state.model.orders
+        for end, law in ring.attachments.items():
+            pattern = law.pattern
+            if pattern is None:
+                continue
+            # Arc length belongs to the common ring. Relative translations
+            # act at the attached end, so use its radius for the arm.
+            arm = self.state.model.layout.points[end][1]
+            width = float(pattern.aperture(self.radius))
+            t, w = roots_legendre(10 + int(np.ceil(width * (orders[-1] + 1))))
+            weight = w * self.radius * width / 2
+            for i in range(pattern.count):
+                center = pattern.angle + i * pattern.period
+                a = center + t * width / 2
+                slip = _harmonics.basis(orders, a)[:, 0] @ self.relative[end].T
+                x, r, h, m = (slip @ law.stiffness.T).T
+                c, s = np.cos(a), np.sin(a)
+                rows.append(
+                    dict(
+                        end=end,
+                        pad=i,
+                        theta=center,
+                        axial=weight @ x,
+                        radial=weight @ r,
+                        circumferential=weight @ h,
+                        rotation=weight @ m,
+                        fx=weight @ x,
+                        fy=weight @ (r * c - h * s),
+                        fz=weight @ (r * s + h * c),
+                        mx=arm * (weight @ h),
+                        my=weight @ ((arm * x - m) * s),
+                        mz=weight @ ((m - arm * x) * c),
+                    )
+                )
+        return pl.DataFrame(rows)
 
     def balance(self):
         """Residual per radian in the retained real harmonic basis, four rows by width."""

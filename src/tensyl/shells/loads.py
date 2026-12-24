@@ -13,6 +13,7 @@ from numpy.typing import ArrayLike
 from tensyl.core._validation import finite_number
 from tensyl.core.typing import FloatArray
 from tensyl.shells.fluids import Fill, Pressure, Profile
+from tensyl.shells.lands import Pattern
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +197,9 @@ class RingLoad:
     Use Case.axial_force for balanced uniform axial loading.
     """
 
-    order: int
+    order: int = 0
+    pattern: Pattern | None = None
+    measure: Literal["total", "per_length"] = "total"
     cosine: Triple = (0.0, 0.0, 0.0)
     sine: Triple = (0.0, 0.0, 0.0)
     at: Location = "end"
@@ -212,7 +215,14 @@ class RingLoad:
             object.__setattr__(self, name, values)
         if self.order == 0 and any(self.sine):
             raise ValueError("Order zero has no sine component.")
-        if self.order == 0 and self.cosine[0]:
+        if self.measure not in ("total", "per_length") or (
+            self.pattern is None and self.measure != "total"
+        ):
+            raise ValueError("Use total or per_length on patterned actions only.")
+        if self.pattern is not None:
+            if not isinstance(self.pattern, Pattern) or self.order:
+                raise ValueError("Use a Pattern or a single harmonic separately.")
+        elif self.order == 0 and self.cosine[0]:
             raise ValueError("Use Case.axial_force for uniform axial action.")
 
     def _ring(self, radius: float) -> RingLoad:

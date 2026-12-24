@@ -12,6 +12,7 @@ import numpy as np
 
 from tensyl.core._validation import positive_number
 from tensyl.geometry.meridian import meridian
+from tensyl.shells.lands import Pattern
 
 type Restraint = float | Literal["rigid", "free"]
 DIRECTIONS = ("axial", "radial", "circumferential", "rotation")
@@ -25,6 +26,7 @@ class Attachment:
     A matrix replaces all four settings. Its energy is d.T K d / 2,
     with translation in the axial, radial and positive hoop directions
     and rotation about the increasing azimuth in radians.
+    A pattern masks the finite law. Rigid directions remain continuous.
     """
 
     axial: Restraint = "rigid"
@@ -32,6 +34,7 @@ class Attachment:
     circumferential: Restraint = "rigid"
     rotation: Restraint = "rigid"
     matrix: object | None = None
+    pattern: Pattern | None = None
 
     def __post_init__(self):
         values = [getattr(self, k) for k in DIRECTIONS]
@@ -59,6 +62,11 @@ class Attachment:
                     or val < 0
                 ):
                     raise ValueError("Use rigid, free or a nonnegative stiffness.")
+
+        if self.pattern is not None and (
+            not isinstance(self.pattern, Pattern) or not self.stiffness.any()
+        ):
+            raise ValueError("Supply a Pattern and finite stiffness for discrete attachments.")
 
     @property
     def rigid(self):
@@ -256,6 +264,8 @@ class Action:
 
     With a nonzero order multiply by cos(order*theta - phase). Use
     axial=2*M/R and order=1 for a bending moment M at reference radius R.
+    For a pattern, supply the total over all arcs or choose per_length
+    for intensity per reference length. Use local cylindrical components.
     """
 
     at: str
@@ -265,10 +275,16 @@ class Action:
     rotation: float = 0.0
     order: int = 0
     phase: float = 0.0
+    pattern: Pattern | None = None
+    measure: Literal["total", "per_length"] = "total"
 
     def __post_init__(self):
         if not self.at or type(self.order) is not int or self.order < 0:
             raise ValueError("Use a named ring and a nonnegative integer order.")
+        if self.measure not in ("total", "per_length"):
+            raise ValueError("Use total or per_length for a ring action.")
+        if self.pattern is not None and (not isinstance(self.pattern, Pattern) or self.order):
+            raise ValueError("Supply a Pattern or a harmonic ring action separately.")
         if self.order == 0 and self.phase:
             raise ValueError("Order zero has no phase.")
         if not np.isfinite(

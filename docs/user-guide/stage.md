@@ -298,3 +298,43 @@ components with the same normalization as the peak. An
 `unresolved_mode_cluster` finding means another direction within the
 same block is close to singular. Refine the basis and the load interval
 before assigning separate mode shapes.
+
+## Pads and distributed actions
+
+Use the same angular drawing on a wall, connection or load. Each pad in this
+example is 0.12 radians wide. Angles increase from the positive transverse
+y axis toward z. Axial force is positive toward increasing x.
+
+```python
+import tensyl as ts
+
+pads = ts.Pattern(count=4, span=0.12, angle=0.1)
+law = ts.Attachment(pattern=pads, axial=2e8, radial=2e8,
+                    circumferential=1e8, rotation="free")
+joint = ts.Ring("barrel.end", "sleeve.start", attachments={"sleeve.start": law})
+push = ts.Action("sleeve.end", axial=-10000, pattern=pads)
+```
+
+The action distributes a total of 10000 over all four arcs. For a force or
+couple per unit reference arc length set `measure="per_length"`. Use a
+single arc to load just one pad. Independent actions add. The four local
+components are axial, radial, hoop and rotation about the hoop tangent.
+
+The spring law acts per unit length on the common ring. Its finite terms
+vanish in the gaps. A direction left at `"rigid"` ties that direction
+around the **whole** circle. Set it to `"free"` for a release. A coupled
+positive semidefinite matrix replaces all four directions. A discrete
+attachment always needs a finite stiffness.
+
+On a solved connection, `at(theta=...)` includes the projected forces and
+the `traction_*` fields evaluated from slip and the pad law. The latter
+vanish in the gaps for finite directions. `pads()` integrates that law on
+each pad using the attached end radius for the moment arm. These are
+reference moments about the ring center. Continuous constraint forces
+appear in `totals()` and `resultant()`. At finite rotation use the
+generalized branch forces for equilibrium checks.
+
+For a chain, `ts.RingLoad(at="end", pattern=pads, cosine=(-10000, 0, 0))`
+applies the same total in the three translation directions. Without a
+pattern the cosine and sine components remain amplitudes per radian.
+Attach a ring in a stage to apply a distributed couple.

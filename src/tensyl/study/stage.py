@@ -20,6 +20,13 @@ from tensyl.study.model import PreparedStudy, orders
 _GC = 9.80665 / 0.0254
 
 
+def _arguments(item):
+    args = item.model_dump()
+    if args.get("pattern") is not None:
+        args["pattern"] = ts.Pattern(**args["pattern"])
+    return args
+
+
 def mounts(items):
     out = {}
     for k, s in items.items():
@@ -27,7 +34,7 @@ def mounts(items):
             out[k] = ts.Edge.clamped() if s == "clamped" else ts.Edge()
         else:
             kind = ts.Attachment if isinstance(s, spec.Interface) else ts.Edge
-            out[k] = kind(**s.model_dump())
+            out[k] = kind(**_arguments(s))
     return out
 
 
@@ -37,7 +44,7 @@ def prepare_stage(study, parts):
         k: ts.Ring(
             *v.ends,
             radius=v.radius,
-            attachments={p: ts.Attachment(**a.model_dump()) for p, a in v.attachments.items()},
+            attachments={p: ts.Attachment(**_arguments(a)) for p, a in v.attachments.items()},
         )
         for k, v in g.rings.items()
     }
@@ -86,7 +93,7 @@ def _hardware(bound, j, *, solve):
     elif j.extract or j.supports is not None:
         raise ValueError("Name the parts to isolate.")
     test = (ts.DeltaPressure if isinstance(j.test, spec.Differential) else ts.Action)(
-        **j.test.model_dump()
+        **_arguments(j.test)
     )
     if not j.extract or solve:
         model.fixture(test, preload=case, preload_loads=loads)
@@ -106,10 +113,13 @@ def bind(study, sections, model):
             walls={k: _face(v) for k, v in c.walls.items()},
             **args,
         )
-        loads[key] = tuple(ts.Action(**v.model_dump()) for v in c.loads)
+        loads[key] = tuple(ts.Action(**_arguments(v)) for v in c.loads)
     probes = {}
     for name, p in study.probes.items():
-        if p.part not in model.assembly.parts or p.region:
+        if p.part not in model.assembly.parts or (
+            p.region
+            and p.region not in ("acreage", *(b.name for b in model.assembly.parts[p.part].regions))
+        ):
             raise ValueError(f"Unknown stage probe location {name}.")
         probes[name] = (ts.Peak if isinstance(p, spec.Extremum) else ts.Probe)(**p.model_dump())
     bound = PreparedStudy(study, sections, model, model, cases, loads, probes, {})
@@ -208,6 +218,7 @@ def execute(bound, job, objects, checks, key, data):
             joints[name] = dict(
                 radius=j.radius,
                 totals=j.totals().to_dicts(),
+                pads=j.pads().to_dicts(),
                 resultants=j.resultant().to_dicts(),
                 distribution=j.at(theta=job.angles).to_dicts(),
                 balance=j.balance(),

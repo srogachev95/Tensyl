@@ -246,6 +246,10 @@ class TrialSpace(ModalCoordinates):
         if isinstance(state, Solution):
             applied[0, 0] = -state.case.axial_force / (2 * np.pi)
             applied[-6, 0] = state.case.axial_force / (2 * np.pi)
+        elif any(getattr(a, "pattern", None) for a in state.loads):
+            applied = (
+                base.fourier(orders=self.orders)._forces(state.case, state.loads).reshape(q.shape)
+            )
         else:
             applied[:, indices] = state.model._forces(state.case, state.loads).reshape(
                 m.size, len(indices)

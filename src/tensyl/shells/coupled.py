@@ -463,7 +463,13 @@ class HarmonicModel:
             ):
                 raise ValueError(f"Load at {at!r} acts on a restrained component or planar cap.")
             position = base._mesh.translations[idx]
-            if n == 0:
+            if action.pattern is not None:
+                if action.pattern.count % self.repeats:
+                    raise ValueError("The selected sector excludes a load harmonic.")
+                radius = base._mesh.nodes[idx, 1]
+                projection = action.pattern.projection(radius, self.orders, action.measure)
+                force[position] += np.asarray(action.cosine)[:, None] * projection
+            elif n == 0:
                 force[position, 0] += action.cosine
             else:
                 k = 2 * self.orders.index(n) - 1

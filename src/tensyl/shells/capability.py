@@ -174,6 +174,8 @@ class Path:
                 at=test.at,
                 radius=model.layout.rings[test.at].radius,
                 order=test.order,
+                measure=test.measure,
+                pattern=test.pattern,
                 phase=test.phase,
                 amplitudes=amp.tolist(),
                 ends=dict(self.preload.ends),

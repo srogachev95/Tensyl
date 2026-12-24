@@ -127,7 +127,10 @@ def _location(at):
 
 
 def _action(item):
-    return _ACTIONS[item.kind](at=_location(item.at), **item.model_dump(exclude={"kind", "at"}))
+    args = item.model_dump(exclude={"kind", "at"})
+    if args.get("pattern") is not None:
+        args["pattern"] = ts.Pattern(**args["pattern"])
+    return _ACTIONS[item.kind](at=_location(item.at), **args)
 
 
 def _assembly(study, sections):

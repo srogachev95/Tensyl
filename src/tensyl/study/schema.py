@@ -213,12 +213,21 @@ class Torque(_Spec):
     torque: float
 
 
+class Pattern(_Spec):
+    count: PositiveInt = 1
+    width: PositiveFloat | None = None
+    span: PositiveFloat | None = None
+    angle: float = 0.0
+
+
 class Ring(_Spec):
     """Reference force per radian in the axial, radial, positive azimuthal frame."""
 
     kind: Literal["ring"]
     at: Place = "end"
-    order: Annotated[int, Field(ge=0)]
+    order: Annotated[int, Field(ge=0)] = 0
+    pattern: Pattern | None = None
+    measure: Literal["total", "per_length"] = "total"
     cosine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     sine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
 
@@ -352,6 +361,7 @@ class Sweep(_Spec):
 
 
 class Interface(_Spec):
+    pattern: Pattern | None = None
     axial: Literal["rigid", "free"] | float = "rigid"
     radial: Literal["rigid", "free"] | float = "rigid"
     circumferential: Literal["rigid", "free"] | float = "rigid"
@@ -392,6 +402,8 @@ class Inventory(_Spec):
 
 
 class RingAction(_Spec):
+    pattern: Pattern | None = None
+    measure: Literal["total", "per_length"] = "total"
     at: Name
     axial: float = 0.0
     radial: float = 0.0
