@@ -1,0 +1,28 @@
+format: tensyl.study/v1
+id: Shallow spherical cap
+units: SI
+materials:
+  metal: {E: 70e9, nu: 0.30, density: 2700}
+walls:
+  sheet: {kind: skin, thickness: 0.002, material: metal}
+parts:
+  - name: cap
+    surface: {kind: cap, radius: 1.0, half_angle: 0.16}
+    wall: sheet
+    elements: 32
+supports:
+  - {at: end, edge: clamped}
+cases:
+  outside: {pressure: -336000, caps: true}
+probes:
+  pole: {part: cap, quantity: axial, u: 0}
+jobs:
+  snap:
+    kind: trace
+    increment: outside
+    step: 0.06
+    steps: 100
+    displacement_scale: 0.001
+    stop_after_turns: 2
+    orders: {through: 30}
+    rtol: 0.00001

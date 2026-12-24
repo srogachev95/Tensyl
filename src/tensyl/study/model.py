@@ -113,16 +113,24 @@ def _assembly(study, sections):
     )
 
 
-def _validate_target(base, probe, coupled):
+def _validate_target(base, probe, model):
     from tensyl.shells.probe import _FACE
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
-    if coupled and base.assembly.at(probe.part, u=probe.u).radius == 0.0:
+    radius = base.assembly.at(probe.part, u=probe.u).radius
+    section = shell.section
+    land = getattr(model, "lands", {}).get(probe.part)
+    if land is not None:
+        if land._region(radius, probe.theta, probe.region) == "land":
+            section = land.section
+    elif probe.region is not None:
+        raise ValueError("Choose a region only on a part with longitudinal lands.")
+    if model is not base and radius == 0.0:
         raise ValueError("Read coupled strains away from the pole.")
     if probe.quantity in _FACE or probe.quantity == "axial_stress":
         # A unit reading asks the actual section for the specified
         # feature and side. A supplied matrix may not carry a drawing.
-        zero = shell.section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))
+        zero = section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))
         probe._feature(zero)
 
 
@@ -174,7 +182,20 @@ class PreparedStudy:
                 )
             if item.wrt is not None and (not self.probes or not item.wrt):
                 raise ValueError("Derivatives require named probes and at least one variable.")
-        elif isinstance(item, spec.Buckling):
+            if item.wrt is not None and getattr(self.model, "lands", None):
+                raise ValueError("Response derivatives require uniform circumferential sections.")
+            for part in item.pickup:
+                _get(getattr(self.model, "lands", {}), part, "part with longitudinal lands")
+            extra = orders(item.check_orders)
+            if extra and (not self.coupled or not set(self.model.orders) <= set(extra)):
+                raise ValueError("check_orders requires a coupled model and all retained orders.")
+            if item.linear_buckling is not None:
+                check = orders(item.linear_buckling)
+                if item.geometry != "linear" or 0 not in check:
+                    raise ValueError(
+                        "Use linear geometry and include order zero for linear_buckling."
+                    )
+        elif isinstance(item, (spec.Buckling, spec.Trace)):
             _get(self.cases, item.increment, "increment")
             if item.preload is not None:
                 _get(self.cases, item.preload, "preload")
@@ -183,12 +204,23 @@ class PreparedStudy:
                 item.angles is not None or item.equilibrium_tolerance != 1.0e-5
             ):
                 raise ValueError("Angular stability controls require a coupled equilibrium.")
-            if item.wrt is not None and not item.wrt:
-                raise ValueError("Supply at least one variable for derivatives.")
-            if self.coupled and item.wrt is not None:
-                raise ValueError(
-                    "Critical derivatives currently require an axisymmetric equilibrium."
-                )
+            if isinstance(item, spec.Trace):
+                if check and 0 not in check:
+                    raise ValueError("Include order zero to test the traced branch.")
+                if check is None and (
+                    item.angles is not None
+                    or item.mode_shapes
+                    or item.equilibrium_tolerance != 1.0e-5
+                    or item.rtol != 1.0e-4
+                ):
+                    raise ValueError("Supply orders to test stability along a trace.")
+            elif item.wrt is not None:
+                if not item.wrt:
+                    raise ValueError("Supply at least one variable for derivatives.")
+                if self.coupled:
+                    raise ValueError(
+                        "Critical derivatives currently require an axisymmetric equilibrium."
+                    )
         else:
             if self.coupled:
                 raise ValueError("A sweep requires axisymmetric equilibrium.")
@@ -226,7 +258,14 @@ def prepare(study: spec.Study) -> PreparedStudy:
         return PreparedStudy(study, sections, None, None, {}, {}, {}, {})
     model = base = _assembly(study, sections)
     if study.harmonics:
-        model = base.fourier(orders=orders(study.harmonics.orders), angles=study.harmonics.angles)
+        h = study.harmonics
+        lands = {
+            part: ts.Land(
+                section=_get(sections, item.wall, "land wall"), **item.model_dump(exclude={"wall"})
+            )
+            for part, item in h.lands.items()
+        }
+        model = base.fourier(orders=orders(h.orders), angles=h.angles, lands=lands)
     cases = {}
     loads = {}
     for key, item in study.cases.items():
@@ -244,7 +283,7 @@ def prepare(study: spec.Study) -> PreparedStudy:
     for key, target in study.probes.items():
         try:
             p = ts.Probe(**target.model_dump())
-            _validate_target(base, p, study.harmonics is not None)
+            _validate_target(base, p, model)
             probes[key] = p
         except (ValueError, TypeError) as exc:
             raise ValueError(f"probes.{key} — {exc}") from exc

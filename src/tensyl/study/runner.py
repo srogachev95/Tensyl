@@ -73,13 +73,19 @@ def _description(bound):
     )
     if bound.base is not None:
         assembly = bound.base.assembly
+        lands = getattr(bound.model, "lands", {})
         data["assembly"] = dict(
-            **_values(assembly, "mass", "area", "volume", "length", "closed"),
+            mass=bound.model.mass if bound.coupled else assembly.mass,
+            **_values(assembly, "area", "volume", "length", "closed"),
             axisymmetric_free_dofs=bound.base.free_dofs,
             equilibrium_orders=getattr(bound.model, "orders", (0,)),
             angles=getattr(bound.model, "angles", 1),
             parts={
-                key: _values(part, "elements", "mass", "area", "length")
+                key: dict(
+                    **_values(part, "elements", "area", "length"),
+                    mass=lands[key].mass(part) if key in lands else part.mass,
+                    land_area=lands[key].area(part) if key in lands else 0.0,
+                )
                 for key, part in assembly.parts.items()
             },
         )
@@ -110,7 +116,19 @@ def _coupled(check, *, shape=False):
     return data
 
 
-def _solution(bound, job, objects, key, data):
+def _mode(mode, shape):
+    if hasattr(mode, "coefficients"):
+        return _coupled(mode, shape=shape)
+    item = _values(
+        mode, "order", "residual", "eigenvalue", "lower_work", "upper_work", "element_work"
+    )
+    item["resolution"] = mode.resolution()
+    if shape:
+        item["shape"] = dict(real=mode.shape.real, imaginary=mode.shape.imag)
+    return item
+
+
+def _solution(bound, job, objects, checks, key, data):
     controls = dict(geometry=job.geometry, steps=job.steps, tolerance=job.tolerance)
     if bound.coupled:
         controls["loads"] = bound.loads[job.case]
@@ -131,6 +149,38 @@ def _solution(bound, job, objects, key, data):
     data["resolution"] = solution.resolution(**args)
     if job.strength:
         data["strength"] = solution.strength(**args).to_dicts()
+    if job.pickup:
+        data["pickup"] = [
+            row
+            for part, locations in job.pickup.items()
+            for row in solution.pickup(part, u=locations).to_dicts()
+        ]
+    if job.check_orders is not None:
+        extra = orders(job.check_orders)
+        data["equilibrium_check"] = dict(
+            orders=extra, residual=solution.equilibrium_error(orders=extra)
+        )
+    if job.linear_buckling is not None:
+        frozen = solution.linear_buckling(orders=orders(job.linear_buckling))
+        checks[key] = frozen
+        data["linear_buckling"] = dict(
+            **_values(
+                frozen,
+                "orders",
+                "angles",
+                "reciprocal",
+                "sign_resolved",
+                "residual",
+                "equilibrium_residual",
+                "equilibrium_tolerance",
+                "products",
+                "energy_fractions",
+                "status",
+                "factor",
+                "dominant_order",
+            ),
+            resolution=frozen.resolution(),
+        )
     if job.stability is not None:
         check = solution.stability(orders=orders(job.stability))
         data["stability"] = (
@@ -142,7 +192,7 @@ def _solution(bound, job, objects, key, data):
         data["derivatives"] = solution.linearize(bound.probes, wrt=job.wrt).table().to_dicts()
 
 
-def _buckling(bound, job, objects, key, data):
+def _buckling(bound, job, objects, checks, key, data):
     controls = dict(
         orders=orders(job.orders),
         preload=bound.cases.get(job.preload),
@@ -181,7 +231,6 @@ def _buckling(bound, job, objects, key, data):
     else:
         data.update(
             order=result.order,
-            modes=[],
             samples=[
                 dict(factor=factor, nonpositive=failed, solve_residual=residual)
                 for (factor, failed), residual in zip(
@@ -189,21 +238,76 @@ def _buckling(bound, job, objects, key, data):
                 )
             ],
         )
-        for mode in result.modes:
-            item = _values(
-                mode, "order", "residual", "eigenvalue", "lower_work", "upper_work", "element_work"
-            )
-            item["resolution"] = mode.resolution()
-            if job.mode_shapes:
-                item["shape"] = dict(real=mode.shape.real, imaginary=mode.shape.imag)
-            data["modes"].append(item)
+        data["modes"] = [_mode(mode, job.mode_shapes) for mode in result.modes]
     if job.mode_shapes and result.upper_state is not None:
         data["nodes"] = bound.base._mesh.nodes[:, :2]
     if job.wrt:
         data["derivatives"] = result.linearize(wrt=job.wrt).table().to_dicts()
 
 
-def _sweep(bound, job, objects, key, data):
+def _trace(bound, job, objects, checks, key, data):
+    controls = _values(
+        job,
+        "step",
+        "steps",
+        "min_step",
+        "displacement_scale",
+        "tolerance",
+        "max_iterations",
+        "stop_after_turns",
+    )
+    if bound.coupled:
+        controls.update(
+            loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
+        )
+    path = bound.model.trace(
+        bound.cases[job.increment], preload=bound.cases.get(job.preload), **controls
+    )
+    objects[key] = path
+    data.update(
+        increment=job.increment,
+        preload=job.preload,
+        termination=path.status,
+        **_values(path, "displacement_scale", "tolerance", "rejected"),
+    )
+    if path.status == "step_too_small":
+        data["status"] = "partial"
+    data["points"] = path.table(bound.probes).to_dicts()
+    data["turns"] = []
+    for turn in path.turns:
+        state = turn.solution()
+        data["turns"].append(
+            dict(**_plain(turn), probes={name: p(state) for name, p in bound.probes.items()})
+        )
+    if job.orders is not None:
+        loss = path.buckling(
+            orders=orders(job.orders),
+            angles=job.angles,
+            rtol=job.rtol,
+            equilibrium_tolerance=job.equilibrium_tolerance,
+        )
+        checks[key] = loss
+        data["loss"] = dict(
+            **_values(
+                loss,
+                "orders",
+                "before",
+                "after",
+                "turn",
+                "work",
+                "samples",
+                "equilibrium_tolerance",
+                "status",
+                "factor",
+                "order",
+            ),
+            modes=[_mode(mode, job.mode_shapes) for mode in loss.modes],
+        )
+        if job.mode_shapes and loss.modes:
+            data["loss"]["nodes"] = bound.base._mesh.nodes[:, :2]
+
+
+def _sweep(bound, job, objects, checks, key, data):
     sweep = bound.sweeps[key]
     table = sweep.solve(
         [bound.cases[name] for name in job.cases],
@@ -233,6 +337,7 @@ class Run:
     bound: PreparedStudy
     objects: dict[str, Any]
     report: dict[str, Any]
+    checks: dict[str, Any]
 
     def write_html(self, path: str | Path) -> Path:
         """Write the solved fields, mode shapes and study record to one offline file."""
@@ -267,12 +372,13 @@ def run(study: spec.Study | PreparedStudy, *, jobs: Iterable[str] | str | None =
     report = _description(bound)
     objects: dict[str, Any] = {}
     results: dict[str, Any] = {}
-    execute = {"solve": _solution, "buckling": _buckling, "sweep": _sweep}
+    checks: dict[str, Any] = {}
+    execute = {"solve": _solution, "buckling": _buckling, "sweep": _sweep, "trace": _trace}
     for key in selected:
         job = choices[key]
         data = {"kind": job.kind, "status": "computed"}
         try:
-            execute[job.kind](bound, job, objects, key, data)
+            execute[job.kind](bound, job, objects, checks, key, data)
         except (
             ValueError,
             TypeError,
@@ -289,4 +395,4 @@ def run(study: spec.Study | PreparedStudy, *, jobs: Iterable[str] | str | None =
     if any(r["status"] != "computed" for r in results.values()):
         status = "partial" if objects else "error"
     report.update(status=status, jobs=results)
-    return Run(bound, objects, report)
+    return Run(bound, objects, report, checks)

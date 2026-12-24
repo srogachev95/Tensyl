@@ -157,3 +157,36 @@ one-based, including blank lines in the count. `id` is available once
 the study parses. Invalid fields have a path and reason. A partial or
 failed job returns process status one after the remaining jobs and lines.
 Use a sweep within a study when designs share geometry.
+
+## Follow a load transfer or a turning point
+
+Use `tensyl example lands > lands.yaml` to reproduce the coarse
+[Design 1 comparison](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands).
+The wall in `parts` describes the acreage. `harmonics.lands` maps a part
+to a **replacement** wall, count, optional angular origin and either
+`width` along the reference arc or `span` in radians. This changes both
+mass and stiffness. Every wall uses the same reference surface. The
+example includes the signed offset that keeps the outer faces flush.
+
+Each `solve` can request the following checks.
+
+- `pickup: {wall: [0.25, 0.5, 0.75]}` returns the signed integrals, arc
+  means and their ratio. Use `region: land` or `region: acreage` on a
+  probe to read one side of an edge. The default at an edge is the land.
+- `check_orders` tests force balance outside the retained equilibrium
+  space. Include higher multiples of the symmetry order. Compare
+  `equilibrium_check.residual` with the solve residual.
+- For `geometry: linear`, `linear_buckling: {through: 48}` scales the
+  [frozen stress field](stability.md#compare-with-a-linear-buckling-prediction).
+  Its factor belongs to this particular trial space. Refine both equilibrium
+  and perturbation orders. The six-land example still has unresolved
+  boundary forces.
+
+Use `tensyl example cap > cap.yaml` for [continuation](continuation.md).
+A `trace` job takes an increment and an optional fixed preload. The
+ordered `points` include probe readings. `turns` contains refined extrema
+of the load on that branch. `termination` explains why tracing stopped.
+Supply `orders` including zero for `loss`, the first sampled instability
+and its pair of equilibrium states. An earlier nonaxisymmetric loss can
+govern. In Python, `run.objects[name]` holds the path or solved field and
+`run.checks[name]` holds the corresponding path loss or linear prediction.

@@ -180,6 +180,7 @@ class Target(_Spec):
     quantity: str = Field(json_schema_extra={"enum": list(_QUANTITIES)})
     u: Annotated[float, Field(ge=0, le=1)]
     theta: float = 0.0
+    region: Literal["land", "acreage"] | None = None
     side: Literal["left", "right"] = "right"
     member: Name | Annotated[int, Field(ge=0)] | None = None
     fiber: Literal["inward", "outward", "centroid"] | None = None
@@ -191,10 +192,22 @@ class Through(_Spec):
     through: Annotated[int, Field(ge=0)]
 
 
+class Land(_Spec):
+    """A full replacement wall. Supply a physical arc width or a fixed included angle."""
+
+    wall: Name
+    count: PositiveInt = 1
+    width: PositiveFloat | None = None
+    span: PositiveFloat | None = None
+    angle: float = 0.0
+    quadrature: Annotated[int, Field(ge=0)] = 0
+
+
 class Harmonics(_Spec):
     """Retained equilibrium orders. Include zero and at least one other order."""
 
     orders: Orders
+    lands: dict[Name, Land] = Field(default_factory=dict)
     angles: PositiveInt | None = None
 
 
@@ -205,6 +218,11 @@ class Solve(_Spec):
     steps: PositiveInt = 1
     tolerance: Ratio = 1.0e-8
     stability: Orders | None = None
+    linear_buckling: Orders | None = None
+    check_orders: Orders | None = None
+    pickup: dict[
+        Name, Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=1)]
+    ] = Field(default_factory=dict)
     strength: bool = False
     samples_per_element: Annotated[int, Field(ge=3)] = 4
     angles: PositiveInt | None = None
@@ -226,6 +244,26 @@ class Buckling(_Spec):
     equilibrium_tolerance: Ratio = 1.0e-5
 
 
+class Trace(_Spec):
+    """Follow a path through turns. Supply orders to test its first sampled loss."""
+
+    kind: Literal["trace"]
+    increment: Name
+    preload: Name | None = None
+    step: PositiveFloat = 0.05
+    steps: PositiveInt = 40
+    min_step: PositiveFloat | None = None
+    displacement_scale: PositiveFloat | None = None
+    tolerance: Ratio = 1.0e-8
+    max_iterations: PositiveInt = 16
+    stop_after_turns: PositiveInt | None = None
+    orders: Orders | None = None
+    angles: PositiveInt | None = None
+    rtol: Annotated[float, Field(ge=1.0e-10, lt=1)] = 1.0e-4
+    equilibrium_tolerance: Ratio = 1.0e-5
+    mode_shapes: bool = False
+
+
 class Sweep(_Spec):
     """Pairs broadcast by default. A product varies the last axis fastest."""
 
@@ -242,7 +280,7 @@ class Sweep(_Spec):
     candidates: list[Annotated[int, Field(ge=0)]] | None = None
 
 
-type Job = Annotated[Solve | Buckling | Sweep, Field(discriminator="kind")]
+type Job = Annotated[Solve | Buckling | Trace | Sweep, Field(discriminator="kind")]
 
 
 class Study(_Spec):

@@ -139,6 +139,25 @@ def _summary(data):
             lines.append(
                 f"  {probe} = {value:.8g}" if value is not None else f"  {probe} unavailable"
             )
+        for row in job.get("pickup", []):
+            lines.append(f"  {row['part']}    u {row['u']:.6g}    N11 pickup {row['pickup']}")
+        if "equilibrium_check" in job:
+            lines.append(f"  Wider residual {job['equilibrium_check']['residual']:.3g}")
+        if "linear_buckling" in job:
+            c = job["linear_buckling"]
+            lines.append(
+                f"  Frozen {c['status']}    factor {c['factor']}    "
+                f"dominant order {c['dominant_order']}"
+            )
+        if "termination" in job:
+            lines.append(f"  Path {job['termination']}    {len(job.get('points', []))} equilibria")
+            for turn in job.get("turns", []):
+                lines.append(f"  Turn at factor {turn['factor']:.8g}")
+        if "loss" in job:
+            c = job["loss"]
+            lines.append(
+                f"  First loss {c['status']}    factor {c['factor']}    order {c['order']}"
+            )
         if "stability" in job:
             c = job["stability"]
             if "nonpositive" in c:
@@ -165,6 +184,8 @@ def _summary(data):
             *job.get("modes", []),
             job.get("upper_check", {}),
             job.get("stability", {}),
+            job.get("linear_buckling", {}),
+            *job.get("loss", {}).get("modes", []),
         ]:
             for r in entry.get("resolution", []):
                 if r["findings"]:
