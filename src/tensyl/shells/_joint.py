@@ -15,6 +15,12 @@ import numpy as np
 _SLOTS = np.array([3, 9])
 
 
+def _correction(y):
+    """Scalar joint relation shared by NumPy assembly and higher JAX derivatives."""
+    e, b, g, a, d, z = (y[..., i] for i in range(6))
+    return b * e + g * (d - b * a) / (1.0 + z)
+
+
 def _slope(y):
     """Return the correction to beta with its gradient and Hessian.
 
@@ -29,7 +35,8 @@ def _slope(y):
     valid = (1.0 + z > 0.0) & ((1.0 + e) * (1.0 + z) > a * g)
     inv = 1.0 / np.where(valid, 1.0 + z, np.nan)
     psi = (d - b * a) * inv
-    slope = b * e + g * psi
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slope = np.where(valid, _correction(y), np.nan)
     grad = np.stack((b, e - a * g * inv, psi, -b * g * inv, g * inv, -psi * g * inv), axis=-1)
     H = np.zeros((*y.shape, 6), dtype=y.dtype)
     H[..., 0, 1] = 1.0

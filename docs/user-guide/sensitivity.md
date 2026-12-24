@@ -171,3 +171,75 @@ Recheck near buckling, where the tangent can become singular. A fixed
 probe does not differentiate a maximum across interchangeable stations
 or cases. At zero equivalent stress use a signed component. The von
 Mises norm has no unique gradient there.
+
+## Critical load on a single mode branch
+
+Change pressure while keeping the magnitude and direction of the
+compression increment fixed. The shell equilibrates at the combined
+load each time. Use the [pressure and compression fixture](stability.md)
+to differentiate the dimensionless multiplier.
+
+```python
+--8<-- "docs/examples/scripts/critical.py"
+```
+
+`check.linearize()` defaults to the drawing dimensions. Use
+`preload.pressure` for the effect of holding a different pressure
+while applying the same compression. `increment.axial_force` changes
+the load represented by one unit of multiplier. This distinction also
+applies to extension and temperature. The signed force is negative for
+compression, so the derivative of its critical **magnitude** with
+respect to gauge is \(-F_\text{increment}\,d\lambda/dt\) for this
+example. Include any derivative of the load itself when changing its
+definition.
+
+The following values are for the specified capped, restrained fixture.
+Each search checked orders 0 through 34. Re-run with a relative bracket
+of \(10^{-6}\) and change `elements` to reproduce the refinement trend.
+
+| Elements | Order | Factor | Factor derivative per m of gauge | Factor derivative per Pa of preload |
+|---:|---:|---:|---:|---:|
+| 8 | 12 | 0.94260 | 606.41 | 8.54 × 10⁻⁷ |
+| 16 | 12 | 0.90147 | 594.02 | 2.13 × 10⁻⁷ |
+| 32 | 11 | 0.88897 | 581.10 | 9.98 × 10⁻⁸ |
+| 64 | 11 | 0.88735 | 580.52 | 9.64 × 10⁻⁸ |
+| 128 | 11 | 0.88723 | 580.48 | 9.62 × 10⁻⁸ |
+
+The tests perturb the preload and gauge in separate complete searches.
+A second comparison varies all six dimensions of an inward orthogrid
+under external pressure with a held temperature change. A third test
+checks the derivative of modal work on a twisted joint against perturbed
+Fourier matrices.
+
+### Why the mode can stay fixed in this derivative
+
+At a simple zero of the [Hermitian tangent](stability.md), define
+\(W=v^*H_n v\) for the mode \(v\). Both terms containing \(dv\)
+vanish because \(H_n v=0\). Let \(R=0\) be the order-zero equilibrium,
+including preload. Differentiate along that branch.
+
+\[
+K_0^T z=W_q^T,\quad
+\bar W_x=W_x-z^T R_x,\qquad
+\frac{d\lambda}{dx}=-\frac{\bar W_x}{\bar W_\lambda}.
+\]
+
+Tensyl differentiates the real and imaginary modal work with JAX,
+including the second variation of the joint constraint. It interpolates
+the zero of signed work in the bracket, solves equilibrium there and
+uses the upper witness. `slopes.factor` is that interpolated coordinate.
+`check.factor` remains the bracket midpoint. Tighten the bracket to
+check the effect of the finite witness error.
+
+`slope` is the total work derivative along the path. `slope_error`
+compares it with the bracket secant. `separation` compares the second
+eigenvalue of the diagonally scaled upper tangent in this order with
+the first mode's work change across the bracket in the same coordinates.
+`residual` checks the order-zero adjoint solve. The implementation
+requires one reported nonzero order, regular order-zero equilibrium,
+a separation greater than one bracket work change and a descending
+slope within 1% of the secant. These numerical checks detect unresolved
+crossings. They do not exclude nearby competing orders outside the
+bracket or establish physical applicability. Repeat the search after
+a design step. Use a separate study for mode switches, limit points or
+loss of stability about a nonaxisymmetric equilibrium.

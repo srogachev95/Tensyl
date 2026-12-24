@@ -143,3 +143,5 @@ couple opposite phases. A nonzero incompatible entry of any magnitude
 keeps the complex path. Complex pole constraints, mode recovery and
 signed work checks continue to use the full Hermitian band. Both
 circumferential phases remain available in every search.
+
+For a resolved nonzero-order crossing, [differentiate the load factor](sensitivity.md#critical-load-on-a-single-mode-branch) with respect to a drawing dimension, preload or load increment.

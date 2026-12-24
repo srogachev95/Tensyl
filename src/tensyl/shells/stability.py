@@ -24,6 +24,7 @@ from tensyl.shells.solution import Solution
 from tensyl.walls.state import _real
 
 if TYPE_CHECKING:
+    from tensyl.shells.critical import CriticalSensitivity
     from tensyl.shells.equilibrium import PreparedAssembly
 
 
@@ -105,6 +106,17 @@ class BucklingResult:
     rejected: tuple[tuple[float, str], ...] = field(repr=False)
     lower_state: Solution = field(repr=False)
     upper_state: Solution | None = field(repr=False)
+
+    def linearize(self, *, wrt: Iterable[str] | str | None = None) -> CriticalSensitivity:
+        """Differentiate a single isolated nonzero-order crossing at fixed meridian.
+
+        Default to the available drawing dimensions. Prefix a load field
+        with preload. or increment. to select its role on the path. Repeat
+        the search on nearby designs to check order switches and resolution.
+        """
+        from tensyl.shells.critical import critical
+
+        return critical(self, wrt=wrt)
 
     @property
     def factor(self) -> float | None:

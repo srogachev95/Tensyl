@@ -156,3 +156,35 @@ def test_rotation_chart_and_coupled_angular_refinement():
     raw[1, 4, 8] = -1.0
     good, bad = m.joints.axis(raw).local
     assert np.isfinite(good).all() and not np.isfinite(bad).all()
+
+
+def test_third_variation_of_twisted_joint_matches_directional_work():
+    from dataclasses import replace
+
+    from tensyl.shells._band import multiply
+    from tensyl.shells._fourier import FourierTangent
+    from tensyl.shells._modal_gradient import work_gradient
+
+    model = stepped(coupled=True)
+    s = model.solve(ts.Case(name="pressure", pressure=3e4, caps=True))
+    rng = np.random.default_rng(53)
+    n = 7
+    v = rng.normal(size=len(s._q)) + 1j * rng.normal(size=len(s._q))
+    v[FourierTangent(s).constraints(n).fixed] = 0.0
+
+    def work(state):
+        return np.vdot(v, multiply(FourierTangent(state).band(n), v)).real
+
+    w, g, _, _, dp = work_gradient(s, n, v)
+    assert w == pytest.approx(work(s), rel=1.0e-12)
+    direction = rng.normal(size=len(v))
+    direction[model._band.fixed] = 0.0
+    h = 1.0e-6
+    high = work(replace(s, _q=s._q + h * direction))
+    low = work(replace(s, _q=s._q - h * direction))
+    assert g @ direction == pytest.approx((high - low) / (2 * h), rel=1.0e-7)
+    above, below = (
+        work(replace(s, case=replace(s.case, pressure=s.case.pressure + sign * 100000)))
+        for sign in (1, -1)
+    )
+    assert dp == pytest.approx((above - below) / 200000, rel=1e-7)
