@@ -246,6 +246,7 @@ def _combine(preload: Case, increment: Case, factor: float) -> Case:
     return Case(
         name=f"{increment.name} @ {factor:.12g}",
         pressure=preload.pressure + factor * increment.pressure,
+        pressure_gradient=preload.pressure_gradient + factor * increment.pressure_gradient,
         axial_force=preload.axial_force + factor * increment.axial_force,
         extension=preload.extension + factor * increment.extension,
         delta_temperature=preload.delta_temperature + factor * increment.delta_temperature,
@@ -353,6 +354,7 @@ def search(
     if not any(
         (
             increment.pressure,
+            increment.pressure_gradient,
             increment.axial_force,
             increment.extension,
             increment.delta_temperature,

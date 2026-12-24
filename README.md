@@ -109,6 +109,7 @@ allowables in the sizing application.
 
 | Engineering question | Entry point |
 |---|---|
+| How does a full tank load a support ring? | [Axial pressure gradient](docs/user-guide/equilibrium.md#load-a-full-tank-with-a-pressure-gradient) |
 | What happens under bending, shear or torque? | [Coupled Fourier equilibrium and stability](docs/user-guide/coupled.md) |
 | Where is the critical skin or rib stress? | [One-sided recovery and envelopes](docs/user-guide/strength.md) |
 | Are the grid and mesh fine enough? | [Mode wavelength and strain variation](docs/user-guide/resolution.md) |

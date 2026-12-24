@@ -24,6 +24,17 @@ def measures(field, reference, *, xp=np):
     Use the same operations with NumPy for field queries and JAX for the
     derivatives of virtual work. Quadrature points must lie off the axis.
     """
+    strain, dv, _ = volume_moments(field, reference, xp=xp)
+    return strain, dv
+
+
+def volume_moments(field, reference, *, x=None, xp=np):
+    """Generalized strains and changes of volume and its axial first moment.
+
+    x is the reference axial station on the datum, in assembly coordinates.
+    Omit it to skip the first moment. See the shell energy derivation for
+    the divergence theorem and the parallel surface normal integral.
+    """
     u, us, uss, ut, ust, utt = (field[..., i, :] for i in range(6))
     r, tx, tr, k = (reference[..., i] for i in range(4))
     zero = xp.zeros_like(r)
@@ -73,6 +84,9 @@ def measures(field, reference, *, xp=np):
     # div(0, y/2, z/2)=1 in Cartesian axes. Flat closure disks have
     # zero flux. Subtract the initial volume before integrating.
     dv = 0.5 * (r * delta_area[..., 1] + u[..., 1] * area[..., 1] + u[..., 2] * area[..., 2])
+    # Divergence of x(0,y/2,z/2) is x. Use the current x when computing
+    # flux. A rigid axial move adds displacement times enclosed volume.
+    dm = 0.0 * dv if x is None else (x + u[..., 0]) * dv + 0.5 * u[..., 0] * r * tx
     if reference.shape[-1] == 5:
         # Integrate det(I - h S) from h=0 to z along the moving
         # normal. See Dumas, Math 442 (2009), parallel surfaces,
@@ -87,5 +101,19 @@ def measures(field, reference, *, xp=np):
             2 * norm
         )
         gaussian = (h1 * e + h2 * d + d * e - 0.25 * f * f - j * h1 * h2) / norm
-        dv = dv + z * (j + z * (mean + (z / 3.0) * gaussian))
-    return strain, dv
+        shell = z * (j + z * (mean + (z / 3.0) * gaussian))
+        dv = dv + shell
+        if x is not None:
+            # At normal distance h the axial station is x+u_x+h*n_x.
+            # Integrate once with unit weight and once weighted by h.
+            v0 = z * (1 + z * (0.5 * (h1 + h2) + z * h1 * h2 / 3))
+            m0 = z * z * (0.5 + z * ((h1 + h2) / 3 + z * h1 * h2 / 4))
+            layer = z * z * (0.5 * j + z * (2 * mean / 3 + z * gaussian / 4))
+            dm = (
+                dm
+                + (x + u[..., 0]) * shell
+                + u[..., 0] * v0
+                + current[..., 0] * layer
+                + dn[..., 0] * m0
+            )
+    return strain, dv, dm

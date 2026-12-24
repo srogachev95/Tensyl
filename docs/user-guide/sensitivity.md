@@ -90,7 +90,7 @@ and their signed sum `derivative`. The `positive_definite` field refers
 to the space used for equilibrium. Check wider orders separately.
 
 By default `state.linearize(targets)` selects the drawing dimensions.
-Use `wrt` to set the column order. `pressure`, `axial_force`, `extension`
+Use `wrt` to set the column order. `pressure`, `pressure_gradient`, `axial_force`, `extension`
 and `delta_temperature` are available when the restraints, temperature
 data and closure admit them. In a coupled solve, `load.0.scale` is a
 dimensionless multiplier of the first action in `state.loads`, evaluated

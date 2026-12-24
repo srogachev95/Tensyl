@@ -21,7 +21,7 @@ from tensyl.shells.variable import bind
 if TYPE_CHECKING:
     import polars as pl
 
-_ACTIONS = ("pressure", "axial_force", "extension", "delta_temperature")
+_ACTIONS = ("pressure", "pressure_gradient", "axial_force", "extension", "delta_temperature")
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,21 +123,26 @@ def critical(scan, *, wrt):
             if key in available:
                 names[f"{prefix}.{key}"] = getattr(loads, key)
     keys, variations = bind(wrt, names, dims, base)
-    _, G, dC, dT, dp = work_gradient(s, mode.order, mode._amplitude)
+    gradient_load = bool(case.pressure_gradient or scan.increment.pressure_gradient) or any(
+        key in keys for key in ("preload.pressure_gradient", "increment.pressure_gradient")
+    )
+    _, G, dC, dT, dp = work_gradient(s, mode.order, mode._amplitude, gradient=gradient_load)
     imposed = G[-6]
     G[system.band.fixed] = 0.0
     z, residual = _solve(s._tangent, G[:, None])
     z = z[:, 0]
     m = system.mesh
     direct = {
-        "pressure": dp,
+        "pressure": dp[0] if gradient_load else dp,
         "delta_temperature": np.sum(dT * m.thermal),
         "axial_force": 0.0,
         "extension": imposed,
     }
+    if gradient_load:
+        direct["pressure_gradient"] = dp[1]
     load_derivatives = {}
     for name in _ACTIONS:
-        if name in available:
+        if name in available and name in direct:
             load_derivatives[name] = direct[name] - z @ system.partial(name, None)
     slope = float(
         sum(value * getattr(scan.increment, key) for key, value in load_derivatives.items())

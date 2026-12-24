@@ -13,7 +13,7 @@ from tensyl.core.typing import FloatArray
 from tensyl.shells._mesh import interpolate
 from tensyl.shells.kinematics import measures
 from tensyl.shells.loads import Case
-from tensyl.shells.sampling import FieldQueries
+from tensyl.shells.sampling import FieldQueries, _pressure
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
@@ -25,7 +25,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ShellState(SectionState):
-    """A section state on the reference shell, plus its position and displacement."""
+    """A section state on the reference shell, plus its position and displacement.
+
+    pressure is the signed field on the physical pressure face, at the current
+    position for nonlinear geometry and the reference position for linear.
+    x and radius always locate the original analysis datum.
+    """
 
     part: str
     u: FloatArray
@@ -33,12 +38,14 @@ class ShellState(SectionState):
     radius: FloatArray
     displacement: FloatArray
     theta: FloatArray
+    pressure: FloatArray
     region: Region | None = None
 
     def _select(self, index, vector):
         return {
             "u": _readonly(np.asarray(self.u[index])),
             "theta": _readonly(np.asarray(self.theta[index])),
+            "pressure": _readonly(np.asarray(self.pressure[index])),
             "x": _readonly(np.asarray(self.x[index])),
             "radius": _readonly(np.asarray(self.radius[index])),
             "displacement": _readonly(self.displacement[vector]),
@@ -176,6 +183,9 @@ class Solution(FieldQueries):
             _readonly(np.asarray(positions.radius)),
             _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
             _readonly(angles.copy()),
+            _readonly(
+                _pressure(self, np.ravel(positions.x), ref[:, 0], value).reshape(coords.shape)
+            ),
         )
 
     def stability(self, *, orders: Iterable[int]) -> StabilityCheck:

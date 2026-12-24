@@ -58,12 +58,61 @@ use the local axes, with extension positive. Resultants are conjugate to
 reference strains. `state.radial` is a displacement away from the axis.
 On a sloping face it differs from the normal displacement.
 
+## Load a full tank with a pressure gradient
+
+```bash
+uv run --locked --extra solver tensyl example hydrostatic > full.yaml
+uv run --locked --extra solver tensyl run full.yaml --html full.html --format text
+```
+
+This drawing has a 4 m barrel, two hemispherical heads of radius 1.5 m,
+3 mm skins and **outward** ribs. Pressure acts on the smooth inside face
+1.5 mm below the datum. The aft head-to-barrel ring is held axially.
+The signed pressure difference is 194 kPa at the original origin and
+decreases by 18 kPa per metre toward the forward pole.
+
+```python
+from tensyl import study
+
+drawing = study.prepare(study.parse(study.example("hydrostatic")))
+state = drawing.model.solve(drawing.cases["full"])
+print(state.at("forward", u=1).pressure)
+print(state.at("barrel", u=0.5).membrane_force)
+print(state.support_reactions)
+```
+
+Specify `ts.Case(name="full", pressure=194000, pressure_gradient=-18000)`
+to use this load in Python. The two inputs define one [spatial
+field](../theory/shell-energy.md#axial-pressure-gradient). `case.pressure_at(x)`
+evaluates it at any physical x. `state.at(...).pressure` follows the
+loaded face and includes its normal offset. For linear geometry, readings
+refer to the original pressure face. With a gradient you must explicitly
+hold axial motion at a cut or joint. The otherwise arbitrary translation
+datum cannot stand in for a physical support.
+
+In this example the enclosed volume grows by 0.05527 m³. The signed
+pressure force is −762.622 kN and the reaction is +762.622 kN.
+`state.first_moment_change()` gives 0.16998 m⁴ about the original origin.
+The hoop resultant is 196.16 kN/m at barrel midspan. The second job
+raises outside pressure uniformly from this equilibrium. With 160, 320
+and 480 elements, orders 0 through 160, `rtol=1e-5` and `tolerance=1e-8`
+the observed order-six crossing lies between **169.958 and 169.961 kPa**
+of *additional* outside pressure. The packaged study uses a wider
+bracket and checks through order 80. The gradient stays fixed on this path.
+
+Use this prescribed field across a sealed cavity with no internal free
+surface. The example holds pressure at the origin and gradient fixed as
+the tank changes volume. It supplies no fluid mass constraint, inertial
+relief, slosh, moving fill line or liquid density model. Check the
+pressure range and whether the chosen supports and load controls
+describe the application.
+
 ## Convergence and scope
 
 The current equilibrium uses the rotationally uniform Fourier block,
 including circumferential displacement. The [energy](../theory/shell-energy.md)
 allows finite rotation with small elastic material strains. The pressure
-surface coincides with the section reference. Keep an eye on the scale
+surface defaults to the section reference. Keep an eye on the scale
 of rib pitch and depth relative to curvature and strain gradients.
 Resolve the web or use a shear-flexible model when the thin-shell
 assumptions are insufficient.

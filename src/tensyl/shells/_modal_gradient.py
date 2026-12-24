@@ -71,7 +71,7 @@ _gradient = jax.jit(
 _integrate = jax.jit(jax.vmap(_work, in_axes=_axes))
 
 
-def _arguments(state, order, amplitude):
+def _arguments(state, order, amplitude, *, gradient=False):
     model = state.model
     m = model._mesh
     D = np.zeros((len(m.indices), 2, 6, 12))
@@ -79,7 +79,7 @@ def _arguments(state, order, amplitude):
     if m.joints:
         D[m.joints.elements] = m.joints.D
         A[m.joints.elements] = m.joints.A
-    shape, ref, weights, abd, offset, pressure = model._args(state.case, 1.0)
+    shape, ref, weights, abd, offset, pressure = model._args(state.case, 1.0, gradient=gradient)
     v = amplitude[m.indices]
     return (
         state._q[m.indices],
@@ -103,10 +103,10 @@ def element_work(state, order, amplitude):
         return float(np.asarray(terms).sum()), float(np.asarray(scale).sum())
 
 
-def work_gradient(state, order, amplitude):
+def work_gradient(state, order, amplitude, *, gradient=False):
     """Return W and its derivatives with respect to q, C, thermal load and pressure."""
     model = state.model
     with jax.enable_x64():
-        (values, _), g = _gradient(*_arguments(state, order, amplitude))
+        (values, _), g = _gradient(*_arguments(state, order, amplitude, gradient=gradient))
         dq, dC, dT, dp = (np.asarray(x, dtype=float) for x in g)
-    return float(np.asarray(values).sum()), model._band.scatter(dq), dC, dT, float(np.sum(dp))
+    return float(np.asarray(values).sum()), model._band.scatter(dq), dC, dT, np.sum(dp, axis=0)

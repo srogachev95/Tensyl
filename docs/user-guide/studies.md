@@ -48,7 +48,9 @@ the file. Labels never rescale a number.
 - Declare a support for every open cut, including a free one. Omit poles.
   `{at: [aft, barrel], edge: {radial: true}}` holds the radial displacement
   of an entire joint ring. Positive pressure acts outward. Use `caps: true`
-  for the [pressure thrust at cuts](equilibrium.md).
+  for the [pressure thrust at cuts](equilibrium.md). For a sealed tank
+  the signed `pressure_gradient` acts per length along x. See the
+  [full tank study](equilibrium.md#load-a-full-tank-with-a-pressure-gradient).
 - Name `cases` and `probes`. For an applied moment, lateral force, torque
   or ring load, include `harmonics`. These are the retained equilibrium
   orders. A stability search can use a wider range. `{through: 80}` means

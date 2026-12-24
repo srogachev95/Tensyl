@@ -6,13 +6,20 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tensyl.shells.kinematics import measures
+from tensyl.shells.kinematics import measures, volume_moments
 
 
 def _density(field, reference, abd, offset, pressure):
-    strain, dv = measures(field, reference, xp=jnp)
+    # Keep a scalar pressure argument and the smaller reference array
+    # for uniform cases. Only the gradient kernel needs the axial coordinate.
+    if jnp.ndim(pressure):
+        strain, dv, dm = volume_moments(field, reference[..., :-1], x=reference[..., -1], xp=jnp)
+        work = pressure[0] * dv + pressure[1] * dm
+    else:
+        strain, dv = measures(field, reference, xp=jnp)
+        work = pressure * dv
     stress = jnp.einsum("ij,...j->...i", abd, strain)
-    return jnp.sum(strain * (0.5 * stress - offset), axis=-1) - pressure * dv
+    return jnp.sum(strain * (0.5 * stress - offset), axis=-1) - work
 
 
 def _potential(q, shape, reference, weights, abd, offset, pressure):

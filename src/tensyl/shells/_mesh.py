@@ -129,6 +129,7 @@ class Mesh:
     quadrature: int
     shape: FloatArray
     reference: FloatArray
+    graded_reference: FloatArray
     weights: FloatArray
     abd: FloatArray
     thermal: FloatArray
@@ -195,6 +196,7 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
     g, w = roots_legendre(quadrature)
     shapes = []
     references = []
+    axial = []
     weights = []
     nodes = []
     spans = {}
@@ -211,6 +213,8 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
             z = np.full_like(reference[..., :1], assembly.pressure_offset)
             reference = np.concatenate((reference, z), axis=-1)
         references.append(reference)
+        u = part._parameter(np.arange(n), (1 + g) / 2)
+        axial.append(assembly.at(name, u=u).x)
         shapes.append(shape)
         profile = assembly.at(name, u=part.stations)
         points = np.stack(
@@ -221,11 +225,13 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
     indices, translations, azimuthal = connectivity(pos, spans)
     locations = np.concatenate(nodes)
     abd, thermal, has_thermal = section_data(assembly)
+    common = np.concatenate(references)
     return Mesh(
         assembly,
         quadrature,
         np.concatenate(shapes),
-        np.concatenate(references),
+        common,
+        np.concatenate((common, np.concatenate(axial)[..., None]), axis=-1),
         np.concatenate(weights),
         abd,
         thermal,

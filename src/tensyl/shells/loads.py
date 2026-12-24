@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from math import cos, pi, sin
 from typing import Literal, NamedTuple
 
+import numpy as np
+from numpy.typing import ArrayLike
+
 from tensyl.core._validation import finite_number
 from tensyl.core.typing import FloatArray
 
@@ -81,7 +84,11 @@ class Edge:
 class Case:
     """One axisymmetric load state on the shell reference surface.
 
-    Pressure is internal minus external. Explicit caps on cut ends supply
+    Pressure is internal minus external at x=0. pressure_gradient is
+    its signed slope per length in the current axial coordinate. See
+    MIT 2.016 Hydrodynamics (2005), Reading 2, p. 6 for hydrostatics.
+    Apply this controlled field only over a full, sealed cavity. A gradient
+    requires an explicit axial restraint. Explicit caps on cut ends supply
     pressure thrust. axial_force is an additional balanced pair of total
     axial loads, positive in tension. extension is the imposed axial motion
     of a restrained end relative to a restrained start, positive for growth.
@@ -90,6 +97,7 @@ class Case:
 
     name: str
     pressure: float = 0.0
+    pressure_gradient: float = 0.0
     caps: bool = False
     axial_force: float = 0.0
     extension: float = 0.0
@@ -100,10 +108,23 @@ class Case:
             raise ValueError("A case needs a nonempty name.")
         if not isinstance(self.caps, bool):
             raise TypeError("caps must be True or False.")
-        for key in ("pressure", "axial_force", "extension", "delta_temperature"):
+        for key in (
+            "pressure",
+            "pressure_gradient",
+            "axial_force",
+            "extension",
+            "delta_temperature",
+        ):
             object.__setattr__(self, key, finite_number(getattr(self, key), name=key))
         if self.extension and self.axial_force:
             raise ValueError("Choose axial_force or extension. They control the same motion.")
+
+    def pressure_at(self, x: ArrayLike) -> FloatArray:
+        """Evaluate signed pressure at spatial axial coordinates of any shape."""
+        coords = np.asarray(x, dtype=float)
+        if not np.isfinite(coords).all():
+            raise ValueError("Use finite axial coordinates.")
+        return np.asarray(self.pressure + self.pressure_gradient * coords)
 
 
 class ConvergenceError(RuntimeError):

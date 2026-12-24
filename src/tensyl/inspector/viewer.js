@@ -7,6 +7,7 @@ const unitScales = {
   line: si ? [1e-3, "kN/m"] : [1, "lbf/in"],
   moment: [1, si ? "N·m/m" : "lbf·in/in"],
   stress: si ? [1e-6, "MPa"] : [1e-3, "ksi"],
+  pressure: si ? [1e-3, "kPa"] : [1, "psi"],
   force: [1, si ? "N" : "lbf"],
   couple: [1, si ? "N·m" : "lbf·in"],
   displacement: si ? [1e3, "mm"] : [1, "in"],

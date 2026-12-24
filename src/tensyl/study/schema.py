@@ -168,6 +168,7 @@ class Case(_Spec):
     """Positive internal pressure, tensile axial force and axial extension."""
 
     pressure: float = 0.0
+    pressure_gradient: float = 0.0
     caps: bool = False
     axial_force: float = 0.0
     extension: float = 0.0

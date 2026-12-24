@@ -60,7 +60,10 @@ class System:
         case = self.state.case
         if not self.coupled:
             residual = self.forces(
-                case.pressure, self.mesh.abd, case.delta_temperature * self.mesh.thermal
+                case.pressure,
+                self.mesh.abd,
+                case.delta_temperature * self.mesh.thermal,
+                case.pressure_gradient,
             )
             residual[0] += case.axial_force / (2 * np.pi)
             residual[-6] -= case.axial_force / (2 * np.pi)
@@ -74,7 +77,7 @@ class System:
             )
         return self.scatter(force) - self.model._forces(case, self.state.loads)
 
-    def forces(self, p, abd, thermal):
+    def forces(self, p, abd, thermal, gradient=0.0):
         """Partial derivative at fixed physical displacement.
 
         Internal work is affine in C, the thermal load and pressure.
@@ -82,7 +85,18 @@ class System:
         retains only the material tangent acting on displacement.
         """
         m = self.mesh
-        args = (m.shape, m.reference, m.weights, abd, thermal, np.full(len(m.indices), float(p)))
+        if gradient:
+            control = np.broadcast_to([p, gradient], (len(m.indices), 2))
+            args = (m.shape, m.graded_reference, m.weights, abd, thermal, control)
+        else:
+            args = (
+                m.shape,
+                m.reference,
+                m.weights,
+                abd,
+                thermal,
+                np.full(len(m.indices), float(p)),
+            )
         point = self.zero if self.linear else self.physical
         if self.coupled:
             F = _harmonics.residual(point, *args, phi=self.model._phi)
@@ -179,6 +193,8 @@ class System:
             K[span] = derivative.abd
             if derivative.thermal is not None:
                 T[span] = case.delta_temperature * derivative.thermal
+        elif key == "pressure_gradient":
+            return self.forces(0.0, K, T, 1.0)
         elif key == "pressure":
             p = 1.0
         elif key == "delta_temperature":
@@ -206,7 +222,13 @@ class System:
         """Inputs that have a smooth local parameter at this equilibrium."""
         result = self.dimensions.copy()
         case = self.state.case
-        for name in ("pressure", "axial_force", "extension", "delta_temperature"):
+        for name in (
+            "pressure",
+            "pressure_gradient",
+            "axial_force",
+            "extension",
+            "delta_temperature",
+        ):
             if name == "delta_temperature" and any(
                 land.section.thermal is None for land in self.lands.values()
             ):

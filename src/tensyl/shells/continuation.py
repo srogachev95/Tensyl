@@ -215,6 +215,7 @@ class _Branch:
             self.direction[-6] = -self.direction[0]
         if not (
             increment.pressure
+            or increment.pressure_gradient
             or increment.delta_temperature
             or increment.extension
             or np.any(self.direction)
@@ -269,7 +270,7 @@ class _Branch:
         rhs = -self.direction
         if inc.extension:
             rhs += self.band.scatter(np.einsum("eij,ej->ei", K, self.extra))
-        if inc.pressure or inc.delta_temperature:
+        if inc.pressure or inc.pressure_gradient or inc.delta_temperature:
             joints = self.base._mesh.joints
             coords = (self.layout.expand(q) if self.layout else q)[self.band.indices]
             if self.coupled:

@@ -117,6 +117,7 @@ def scan(
     action = model._forces(_combine(preload, increment, 1.0), loads)
     if not (
         increment.pressure
+        or increment.pressure_gradient
         or increment.axial_force
         or increment.extension
         or increment.delta_temperature

@@ -19,7 +19,7 @@ from tensyl.shells._newton import iterate
 from tensyl.shells._projection import Projection
 from tensyl.shells.lands import Land, Region
 from tensyl.shells.loads import Case, Joint, RingAction
-from tensyl.shells.sampling import FieldQueries
+from tensyl.shells.sampling import FieldQueries, _pressure
 from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
 
@@ -267,7 +267,7 @@ class HarmonicSolution(FieldQueries):
             raise ValueError("Sample coupled strains away from the exact pole.")
         q = self._local()[elements]
         value = np.einsum("aijk,akm->aijm", shape[:, 0], q)
-        eta, displacement = _harmonics.response(
+        eta, field = _harmonics.response(
             value, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
         )
         eta = eta.reshape(coords.shape + (6,))
@@ -295,8 +295,11 @@ class HarmonicSolution(FieldQueries):
             _readonly(coords),
             _readonly(np.asarray(positions.x)),
             _readonly(np.asarray(positions.radius)),
-            _readonly(displacement.reshape(coords.shape + (3,))),
+            _readonly(field[..., 0, :].reshape(coords.shape + (3,))),
             _readonly(angles.copy()),
+            _readonly(
+                _pressure(self, np.ravel(positions.x), ref[:, 0], field).reshape(coords.shape)
+            ),
             region,
         )
 

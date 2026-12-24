@@ -155,6 +155,14 @@ def _solution(bound, job, objects, checks, key, data):
         probes=values,
         peak_locations=locations,
     )
+    if solution.case.pressure_gradient:
+        volume = bound.base.assembly.pressure_volume
+        if solution.geometry == "nonlinear":
+            volume += data["volume_change"]
+        data.update(
+            first_moment_change=solution.first_moment_change(),
+            pressure_force=solution.case.pressure_gradient * volume,
+        )
     args = dict(samples_per_element=job.samples_per_element, angles=job.angles)
     data["joints"] = solution.joints(angles=job.angles).to_dicts()
     data["resolution"] = solution.resolution(**args)

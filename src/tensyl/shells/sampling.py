@@ -55,6 +55,34 @@ def _sampling(solution, part, samples_per_element, angles):
     return shell, local, theta
 
 
+def _pressure(solution, x, ref, field):
+    """Evaluate the same controlled pressure on the loaded face as in the potential."""
+    offset = base_model(solution).assembly.pressure_offset
+    case = solution.case
+    if not case.pressure_gradient:
+        return np.broadcast_to(case.pressure, field.shape[:-2])
+    x = np.broadcast_to(x, field.shape[:-2])
+    tr = ref[..., 2]
+    if solution.geometry == "linear":
+        return case.pressure_at(x - offset * tr)
+    u = field[..., 0, :]
+    station = x + u[..., 0]
+    if offset:
+        first = field[..., 1, :].copy()
+        first[..., :2] += ref[..., 1:3]
+        hoop = np.stack((np.zeros_like(u[..., 0]), -u[..., 2], ref[..., 0] + u[..., 1]), axis=-1)
+        if field.shape[-2] == 6:
+            hoop += field[..., 3, :]
+        area = np.cross(hoop, first)
+        norm = np.linalg.norm(area, axis=-1)
+        pole = ref[..., 0] == 0.0
+        if np.any((norm == 0) & ~pole):
+            raise ArithmeticError("Normal undefined at a collapsed pressure face.")
+        nx = np.where(pole, -tr, area[..., 0] / np.where(pole, 1.0, norm))
+        station += offset * nx
+    return case.pressure_at(station)
+
+
 class FieldQueries:
     """Queries shared by an axisymmetric equilibrium and a coupled equilibrium."""
 
@@ -76,8 +104,19 @@ class FieldQueries:
         returns the first variation at the original surface. Nonlinear geometry
         includes the full finite change on the current normal.
         """
+        return self._integral(moment=False)
+
+    def first_moment_change(self) -> float:
+        """Change in the integral of x over enclosed volume, in length to the fourth.
+
+        This is conjugate to pressure_gradient about the original assembly
+        origin. As for volume_change, linear geometry reports first variation.
+        """
+        return self._integral(moment=True)
+
+    def _integral(self, *, moment):
         from tensyl.shells import _harmonics
-        from tensyl.shells.kinematics import measures
+        from tensyl.shells.kinematics import volume_moments
 
         base = base_model(self)
         if not (base.assembly.closed or self.case.caps):
@@ -92,10 +131,11 @@ class FieldQueries:
         for i in range(0, len(phi), block):
             field = _harmonics.fields(value[:, :, None], phi[i : i + block], np)
             ref = mesh.reference[:, :, None, :]
-            if self.geometry == "linear":
-                dv = measures(1.0e-24j * field, ref)[1].imag / 1.0e-24
-            else:
-                dv = measures(field, ref)[1]
+            x = mesh.graded_reference[:, :, None, -1] if moment else None
+            linear = self.geometry == "linear"
+            dv = volume_moments(1e-24j * field if linear else field, ref, x=x)[2 if moment else 1]
+            if linear:
+                dv = dv.imag / 1e-24
             total += np.sum(mesh.weights * np.sum(dv, axis=-1))
         return float(total * (2 * np.pi / len(phi)))
 
@@ -128,7 +168,7 @@ class FieldQueries:
     ) -> Linearization:
         """Return the fixed-station response Jacobian, one row per named probe.
 
-        Defaults to all drawing dimensions. Add pressure, axial_force,
+        Defaults to all drawing dimensions. Add pressure, pressure_gradient, axial_force,
         extension, delta_temperature or load.i.scale when admissible.
         Pass DesignVariable instances to change the meridian or couple
         dimensions at fixed supports, orders and part fractions.
@@ -257,13 +297,16 @@ class FieldQueries:
             eta = _strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), linear)
             eta = np.broadcast_to(eta.reshape(*u.shape, 1, 6), (*dims, 6))
             displacement = np.broadcast_to(value[:, :, None, 0, :], (*dims, 3))
+            pressure = grid(_pressure(self, profile.x, ref, value))
         else:
             from tensyl.shells import _harmonics
 
             value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
-            eta, displacement = _harmonics.response(
+            eta, field = _harmonics.response(
                 value[:, :, None], ref[:, :, None, :], model.orders, theta, self.geometry
             )
+            displacement = field[..., 0, :]
+            pressure = _readonly(_pressure(self, profile.x[..., None], ref[:, :, None, :], field))
         state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
@@ -282,6 +325,7 @@ class FieldQueries:
             grid(profile.radius),
             _readonly(displacement),
             _readonly(np.broadcast_to(theta, dims)),
+            pressure,
             region,
         )
 

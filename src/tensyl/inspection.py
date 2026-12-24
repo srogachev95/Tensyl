@@ -120,6 +120,9 @@ def _fields(view, s, missing):
     for k, key in enumerate(("axial", "radial", "circumferential")):
         _field(view, key.capitalize(), "Translation", key, "displacement")
         values[key] = s.displacement[..., k]
+    if view["case"].caps or view["case"].pressure or view["case"].pressure_gradient:
+        _field(view, "Pressure", "Loading", "pressure", "pressure")
+        values["pressure"] = s.pressure
     for k, component in enumerate(("11", "22", "12")):
         for label, field, unit in (
             ("Strain", s.strain, "strain"),

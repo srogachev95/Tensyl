@@ -80,11 +80,17 @@ def inputs(model, batch, cases):
     thermal[invalid] = 0.0
     thermal *= delta[:, None, None]
     pressure = np.array([c.pressure for c in cases])
+    if any(c.pressure_gradient for c in cases):
+        pressure = np.column_stack((pressure, [c.pressure_gradient for c in cases]))
     axial = np.array([c.axial_force for c in cases])
     extension = np.array([c.extension for c in cases])
     pressure[invalid] = axial[invalid] = extension[invalid] = 0.0
     return (
-        (abd, thermal, np.broadcast_to(pressure[:, None], (count, len(m.indices)))),
+        (
+            abd,
+            thermal,
+            np.broadcast_to(pressure[:, None], (count, len(m.indices), *pressure.shape[1:])),
+        ),
         axial,
         extension,
         error,
@@ -103,10 +109,15 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
     correction = residual.copy()
     abd, thermal, pressure = coefficients
     radius = float(m.nodes[:, 1].max())
+    p = pressure[:, 0]
+    ref = m.reference
+    if p.ndim == 2:
+        ref = m.graded_reference
+        p = np.maximum(abs(p[:, 0]), abs(p[:, 0] + m.assembly.length * p[:, 1]))
     scale = np.maximum.reduce(
         [
             abs(axial) / (2 * np.pi),
-            abs(pressure[:, 0]) * radius**2,
+            abs(p) * radius**2,
             np.max(abs(thermal[:, :, :3]), axis=(1, 2)) * radius,
             abs(extension) / m.assembly.length * np.max(abd[:, :, 0, 0], axis=1) * radius,
         ]
@@ -126,7 +137,7 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
             F, K = _kernel.batch_derivatives(
                 joint.local if joint else raw,
                 m.shape,
-                m.reference,
+                ref,
                 m.weights,
                 abd,
                 thermal * fraction,
@@ -203,7 +214,8 @@ class StabilityScan:
         raw = np.where(valid[:, None], state.q, 0.0)[:, m.indices]
         joint = m.joints.axis(raw) if m.joints else None
         physical = joint.local if joint else raw
-        args = (m.shape, m.reference, m.weights, *coefficients)
+        ref = m.graded_reference if coefficients[2].ndim == 3 else m.reference
+        args = (m.shape, ref, m.weights, *coefficients)
         local = _kernel.batch_modal(physical, *args)
         if joint:
             local = joint.polynomial(local, _kernel.batch_residual(physical, *args))

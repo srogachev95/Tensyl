@@ -84,7 +84,7 @@ _geometric = jax.vmap(
 def _initial(q, shape, ref, weights, abd, offset, p, phi):
     # The elastic term is already in K. Differentiate S.e - p V
     # with S held fixed, using the same curvature as the nonlinear model.
-    zero, stress = _resultants(q, shape, ref, abd, offset, phi)
+    zero, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
     H = _geometric(zero, ref, jnp.zeros_like(abd), -stress, p)
     return _action._integrate(H.reshape(len(ref), phi.shape[-3], 18, 18), shape, weights, phi)
 
@@ -93,7 +93,7 @@ _initial_blocks = _action._kernels(_initial)
 
 
 def _direct(q, v, shape, ref, weights, abd, offset, p, phi):
-    _, stress = _resultants(q, shape, ref, abd, offset, phi)
+    _, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
     return _harmonics._product(
         jnp.zeros_like(q), v, shape, ref, weights, jnp.zeros_like(abd), -stress, p, phi
     )

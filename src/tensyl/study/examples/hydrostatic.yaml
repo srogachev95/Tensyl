@@ -1,0 +1,57 @@
+format: tensyl.study/v1
+id: full-tank
+units: SI
+materials:
+  aluminum: {E: 70000000000, nu: 0.33, density: 2700}
+walls:
+  sheet: {kind: skin, material: aluminum, thickness: 0.003}
+  grid:
+    kind: orthogrid
+    material: aluminum
+    side: outward
+    skin_thickness: 0.003
+    total_height: 0.022
+    stringers: {width: 0.002, pitch: 0.080}
+    rings: {width: 0.002, pitch: 0.100}
+parts:
+  - name: aft
+    surface: {kind: head, radius: 1.5, depth: 1.5, end: start}
+    wall: sheet
+    elements: 40
+    cluster: end
+  - name: barrel
+    surface: {kind: cylinder, radius: 1.5, length: 4.0}
+    wall: grid
+    elements: 80
+    cluster: both
+  - name: forward
+    surface: {kind: head, radius: 1.5, depth: 1.5, end: end}
+    wall: sheet
+    elements: 40
+    cluster: start
+pressure_offset: -0.0015
+supports:
+  - at: [aft, barrel]
+    edge: {axial: true}
+cases:
+  full: {pressure: 194000, pressure_gradient: -18000}
+  outside: {pressure: -200000}
+probes:
+  head: {part: aft, u: 0, quantity: N22}
+  base: {part: barrel, u: 0, quantity: N11}
+  hoop: {part: barrel, u: 0.5, quantity: N22}
+  tip: {part: barrel, u: 0.5, quantity: axial_stress, member: stringer, fiber: outward}
+jobs:
+  service:
+    kind: solve
+    case: full
+    tolerance: 1.0e-9
+    strength: true
+    stability: {through: 80}
+    wrt: [pressure, pressure_gradient]
+  outside:
+    kind: buckling
+    preload: full
+    increment: outside
+    tolerance: 1.0e-8
+    orders: {through: 80}

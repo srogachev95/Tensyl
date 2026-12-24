@@ -74,6 +74,49 @@ in this quantity with direct integration of the shell potential. Other
 checks use finite spherical dilation, sealed cylinder thrust and the
 pressure derivative of the radial displacement.
 
+## Axial pressure gradient
+
+For a controlled spatial pressure \(p(x)=p_0+g x\) over a sealed
+cavity \(\Omega\), take the external potential
+
+\[
+\Pi_p = -p_0 \Delta V_z - g\Delta M_z,\qquad
+M_z = \int_{\Omega_z} x\,dV.
+\]
+
+Here \(g\) denotes the **signed pressure gradient**. A hydrostatic
+example with \(x\) pointing upward uses minus the fluid density times
+the acceleration magnitude. See [MIT 2.016 Hydrodynamics, Reading 2
+(2005), p. 6](https://ocw.mit.edu/courses/2-016-hydrodynamics-13-012-fall-2005/e39d56269e95a75014c8e9a87b1324e4_2005reading2.pdf#page=6).
+The solver accepts the gradient in consistent units directly.
+
+The [divergence theorem](https://math.mit.edu/~poonen/02/notes.pdf#page=124)
+applied to \(x(0,y/2,z_{\rm cart}/2)\) gives \(M\) on the datum. Use
+the spatial axial coordinate in the integrand. At signed height \(h\)
+it becomes \(x+h n_x\), so the additional first moment on a parallel
+face is
+
+\[
+M_z - M = \int_{A_0} J\left[
+x\left(z-z^2H+\tfrac13 z^3 G\right)
++n_x\left(\tfrac12 z^2-\tfrac23 z^3H+\tfrac14 z^4G\right)
+\right]\,dA_0.
+\]
+
+Subtract the corresponding undeformed values. Differentiating the
+whole potential gives both the load and its tangent. A rigid axial
+translation by \(d\) changes the first moment by \(d V_z\), giving the
+independent net force check \(F_x=gV_z\). Linear geometry evaluates
+this force on the reference cavity. Nonlinear geometry uses its current
+volume. Reactions must also include any other applied axial forces.
+
+Tests integrate a stretched, translated, bulged tube by disks on its
+actual offset profile. They check reciprocity between uniform pressure
+and gradient, as well as the change in critical multiplier in two
+complete neighboring searches. Neither the fluid mass nor the wetted
+surface is solved for. A moving free surface or a prescribed fixed mass
+needs additional physics.
+
 ## Discretization and checks
 
 Use Hermite displacement fields on the exact reference geometry.

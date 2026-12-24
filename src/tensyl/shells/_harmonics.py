@@ -54,7 +54,7 @@ def fields(value, phi, xp):
 
 
 def response(value, ref, orders, theta, geometry):
-    """Strains and translations at broadcast-compatible stations and physical angles."""
+    """Strains and full displacement fields at broadcast-compatible physical angles."""
     from tensyl.shells.kinematics import measures
 
     field = fields(value, basis(orders, theta), np)
@@ -62,7 +62,7 @@ def response(value, ref, orders, theta, geometry):
         eta = measures(1.0e-24j * field, ref)[0].imag / 1.0e-24
     else:
         eta = measures(field, ref)[0]
-    return eta, field[..., 0, :]
+    return eta, field
 
 
 def _potential(q, shape, ref, weights, abd, offset, pressure, phi):

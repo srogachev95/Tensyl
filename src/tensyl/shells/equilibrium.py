@@ -235,8 +235,14 @@ class PreparedAssembly:
     def _check_case(self, case: Case):
         if not isinstance(case, Case):
             raise TypeError("Supply a Case or use solve_many for an envelope.")
-        if case.pressure and not self.assembly.closed and not case.caps:
+        if (case.pressure or case.pressure_gradient) and not self.assembly.closed and not case.caps:
             raise ValueError("Pressure on an open cut requires caps=True for sealed planar ends.")
+        if case.pressure_gradient and not any(
+            edge and edge.axial for edge in (self.start, self.end, *self.supports.values())
+        ):
+            raise ValueError(
+                "A pressure gradient needs an explicit axial restraint at a cut or joint."
+            )
         if case.caps and self.assembly.closed:
             raise ValueError("Both ends are poles. Do not add caps to a closed shell.")
         if case.delta_temperature and not self._mesh.has_thermal:
@@ -250,15 +256,23 @@ class PreparedAssembly:
             elif case.extension:
                 raise ValueError("Prescribed extension requires axial=True on both ends.")
 
-    def _args(self, case: Case, fraction: float):
+    def _args(self, case: Case, fraction: float, *, gradient: bool = False):
         m = self._mesh
+        if gradient or case.pressure_gradient:
+            pressure = np.broadcast_to(
+                np.array([case.pressure, case.pressure_gradient]) * fraction, (len(m.indices), 2)
+            )
+            ref = m.graded_reference
+        else:
+            pressure = np.full(len(m.indices), fraction * case.pressure)
+            ref = m.reference
         return (
             m.shape,
-            m.reference,
+            ref,
             m.weights,
             m.abd,
             m.thermal * (fraction * case.delta_temperature),
-            np.full(len(m.indices), fraction * case.pressure),
+            pressure,
         )
 
     def _balance(self, local, case, fraction):
@@ -275,6 +289,7 @@ class PreparedAssembly:
         return max(
             abs(case.axial_force) / (2 * np.pi),
             abs(case.pressure) * radius**2,
+            abs(case.pressure + case.pressure_gradient * self.assembly.length) * radius**2,
             abs(case.delta_temperature) * float(np.max(abs(m.thermal[:, :3]))) * radius,
             abs(case.extension) / self.assembly.length * float(m.abd[:, 0, 0].max()) * radius,
         )
