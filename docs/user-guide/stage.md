@@ -338,3 +338,9 @@ For a chain, `ts.RingLoad(at="end", pattern=pads, cosine=(-10000, 0, 0))`
 applies the same total in the three translation directions. Without a
 pattern the cosine and sine components remain amplitudes per radian.
 Attach a ring in a stage to apply a distributed couple.
+
+Try `tensyl example patterned | tensyl run --format text` to load one arc
+on a wet common-dome stage with a six-land barrel and four mounting pads.
+The supplied drawing fixes orders zero through six for a short replay.
+The top action breaks the rotational symmetry. Remove the stage orders
+for automatic refinement and inspect the service job's convergence history.

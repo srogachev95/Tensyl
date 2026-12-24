@@ -78,6 +78,7 @@ def _solution(view, state, count, angles):
         residual=state.residual,
         equilibrium_positive=state.positive_definite,
         repeats=getattr(state.model, "repeats", 1),
+        convergence=getattr(state, "convergence", None),
         orders=getattr(state.model, "orders", (0,)),
         resolution=state.resolution(samples_per_element=count, angles=angles),
         samples=count,

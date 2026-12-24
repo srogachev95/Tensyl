@@ -1,0 +1,91 @@
+"""Automatic angular checks use the complete drawing and no analyst probes."""
+
+import numpy as np
+import pytest
+
+import tensyl as ts
+
+pytest.importorskip("jax")
+
+
+def models(scale=1.0, contrast=1.0):
+    mat = ts.IsotropicMaterial(70e9 / scale**2, 0.25, density=2700 / scale**3)
+    wall = ts.prepare(ts.Skin(thickness=0.02 * scale, material=mat))
+    band = ts.prepare(ts.Skin(thickness=0.02 * scale * contrast, material=mat))
+    shell = ts.Shell(
+        surface=ts.Cylinder(scale, 2 * scale),
+        section=wall,
+        elements=3,
+        regions=(ts.Pattern(count=3, width=0.1 * scale).region("seam", band),),
+    )
+    edges = ts.Edge.clamped(), ts.Edge()
+    chain = ts.Assembly({"b": shell}).prepare(start=edges[0], end=edges[1])
+    stage = ts.Assembly({"b": shell}, rings={}).prepare(
+        supports={"b.start": edges[0], "b.end": edges[1]}
+    )
+    return chain, stage
+
+
+def test_equal_material_resolves_and_replays_on_both_topologies():
+    chain, stage = models()
+    control = ts.Accuracy(max_pairs=4)
+    case = ts.Case(name="pull", axial_force=1000)
+    a = chain.solve(case, accuracy=control, geometry="linear")
+    opts = dict(loads=[ts.Action("b.end", axial=1000)], geometry="linear")
+    b = stage.solve(accuracy=control, **opts)
+    for s in (a, b):
+        assert s.convergence.resolved
+        assert s.convergence.orders == (0, 3, 6, 9, 12)
+        assert s.convergence.table().height == 2
+        assert s.convergence.history[-1]["work"] < 1e-15
+        assert "b" in s.convergence.history[-1]["locations"]
+    np.testing.assert_allclose(
+        a._q, chain.fourier(orders=a.model.orders).solve(case, geometry="linear")._q, atol=1e-16
+    )
+    np.testing.assert_allclose(b.q, stage.fourier(b.model.orders).solve(**opts).q, atol=1e-16)
+
+
+def test_force_guard_detects_a_footprint_even_at_equilibrium():
+    a = ts.Action("b.end", pattern=ts.Pattern(span=0.1, angle=0.42), axial=3000)
+    _, stage = models()
+    state = stage.solve(loads=[a], accuracy=ts.Accuracy(max_pairs=2))
+    checks = state.convergence
+    assert checks.status == "order_limit"
+    assert checks.orders == (0, 1, 2)
+    assert state.residual < 1e-8
+    assert checks.history[-1]["force"] > 0.1
+    assert checks.history[-1]["worst_order"] > 2
+    assert state.model.assembly.parts["b"].elements == 3
+
+
+def test_dimensionless_checks_and_zero_loading():
+    rows = []
+    for scale in (1.0, 1000.0):
+        chain, _ = models(scale, 1.5)
+        case = ts.Case(name="pull", axial_force=5000, caps=True)
+        opts = ts.Accuracy(max_pairs=2)
+        s = chain.solve(case, accuracy=opts, geometry="linear")
+        assert not s.convergence.resolved
+        rows.append([s.convergence.history[-1][k] for k in ("force", "motion", "work")])
+    np.testing.assert_allclose(*rows, rtol=2e-7, atol=1e-11)
+    assert chain.solve(ts.Case(name="zero"), accuracy=ts.Accuracy(max_pairs=4)).convergence.resolved
+    with pytest.raises(ValueError, match="max_order"):
+        ts.Accuracy(max_order=0)
+
+
+def test_sweep_uses_zoned_mass_and_retains_unresolved_estimate():
+    model, _ = models(contrast=2.0)
+    sweep = model.designs(
+        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.01, 0.02])}
+    )
+    case = ts.Case(name="service", axial_force=1000)
+    options = ts.Accuracy(max_pairs=2)
+    probe = ts.Probe("b", "N11", u=0.5, region="seam")
+    rows = sweep.solve(case, accuracy=options, probes={"force_at_seam": probe})
+    for row in rows.iter_rows(named=True):
+        replay = sweep.design(row["candidate"])
+        assert replay.assembly.mass == pytest.approx(row["mass"])
+        assert not row["converged"] and row["diagnostic"] == "order_limit"
+        state = replay.solve(case, accuracy=options)
+        assert probe(state) == pytest.approx(row["force_at_seam"], rel=1e-9)
+        assert row["equilibrium_orders"] == list(state.model.orders)

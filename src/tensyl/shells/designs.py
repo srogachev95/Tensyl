@@ -110,6 +110,11 @@ class DesignSweep:
             take = (error == "") & (data.diagnostic != "")
             error[take] = name + "." + data.diagnostic[take]
             mass += part.area * data.areal_mass
+            for band in part.regions:
+                density = band.section.areal_mass
+                mass += band.area(part) * (
+                    (np.nan if density is None else density) - data.areal_mass
+                )
         mass[error != ""] = np.nan
         return _Batch(ids, parts, mass, error)
 
@@ -144,6 +149,8 @@ class DesignSweep:
         steps: int = 1,
         max_iterations: int = 24,
         tolerance: float = 1e-8,
+        accuracy=None,
+        loads=None,
     ) -> Iterator[pl.DataFrame]:
         """Stream nonlinear order-zero solutions, at most size design/case pairs at a time.
 
@@ -182,6 +189,24 @@ class DesignSweep:
         stop = len(self) if stop is None else stop
         self._interval(start, stop)
         probes = {} if probes is None else probes
+        if self.model.assembly.patterned or loads:
+            from tensyl.shells._stage_sweep import StageDesigns
+
+            yield from StageDesigns(self.model, self.parts).chunks(
+                items,
+                loads=loads,
+                probes=probes,
+                orders=orders,
+                candidates=chosen,
+                size=size,
+                start=start,
+                stop=None if chosen is not None else stop,
+                steps=steps,
+                max_iterations=max_iterations,
+                tolerance=tolerance,
+                accuracy=accuracy,
+            )
+            return
         locations = prepare_queries(self.model, probes)
         columns = peak_columns(probes)
         reserved = set(self._batch(np.array([start])).columns())
@@ -266,6 +291,8 @@ class DesignSweep:
         steps: int = 1,
         max_iterations: int = 24,
         tolerance: float = 1e-8,
+        accuracy=None,
+        loads=None,
     ) -> pl.DataFrame:
         """Collect candidate, mass, convergence and requested scalar outputs in one table."""
         import polars as pl
@@ -282,7 +309,10 @@ class DesignSweep:
                 steps=steps,
                 max_iterations=max_iterations,
                 tolerance=tolerance,
-            )
+                accuracy=accuracy,
+                loads=loads,
+            ),
+            how="diagonal_relaxed",
         )
 
     def refinement(
@@ -297,6 +327,8 @@ class DesignSweep:
         steps: int = 1,
         max_iterations: int = 24,
         tolerance: float = 1e-8,
+        accuracy=None,
+        loads=None,
     ) -> pl.DataFrame:
         """Replay selected IDs at increasing meridional resolution, keeping all levels.
 

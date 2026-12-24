@@ -211,6 +211,9 @@ def execute(bound, job, objects, checks, key, data):
             bound.cases[job.case], loads=bound.loads[job.case], steps=job.steps
         )
         objects[key] = state
+        data.update(equilibrium_orders=state.model.orders, convergence=state.convergence)
+        if state.convergence and not state.convergence.resolved:
+            data["status"] = "partial"
         probes, locations = readings(bound.probes, state)
         joints = {}
         for name in state.model.layout.rings:

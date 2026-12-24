@@ -15,6 +15,7 @@ from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
 from tensyl.shells._projection import Projection
 from tensyl.shells._spans import Partition, full_solve, scatter, symmetric
+from tensyl.shells.accuracy import Convergence, automatic
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, _strain, station
@@ -278,8 +279,29 @@ class PreparedStage:
         tolerance=1e-9,
         max_iterations=35,
         steps=1,
+        accuracy=None,
     ):
-        """Solve on the configured harmonics. Positive axial loading acts forward."""
+        """Select harmonics for angular features or solve on the prescribed basis."""
+        loads = tuple(loads)
+        variable = self.patterned or any(
+            getattr(a, "pattern", None) or getattr(a, "order", 0) for a in loads
+        )
+        if self.restraint is None and self.width == 1 and variable:
+            return automatic(
+                self,
+                case,
+                loads,
+                accuracy,
+                geometry=geometry,
+                initial=initial,
+                tolerance=tolerance,
+                max_iterations=max_iterations,
+                steps=steps,
+            )
+        if accuracy is not None and (self.width > 1 or self.restraint is not None):
+            raise ValueError(
+                "Choose automatic accuracy on the installed drawing before fixing orders."
+            )
         if self.restraint is not None:
             if steps != 1 or geometry != "nonlinear":
                 raise ValueError("Use the frozen equilibrium for a nonlinear one-step restart.")
@@ -405,6 +427,7 @@ class StageSolution(FieldQueries):
     iterations: int
     residual: float
     positive_definite: bool | None
+    convergence: Convergence | None = None
 
     def _local(self):
         local = self.evaluation.mapping.local
@@ -486,7 +509,14 @@ class StageSolution(FieldQueries):
 
     @property
     def findings(self):
-        return tuple(f"unassigned_gap:{p}:{q}:{a}:{b}" for p, q, (a, b) in self.model.boundary.gaps)
+        angular = (
+            ()
+            if not self.convergence or self.convergence.resolved
+            else ("harmonic_" + self.convergence.status,)
+        )
+        return angular + tuple(
+            f"unassigned_gap:{p}:{q}:{a}:{b}" for p, q, (a, b) in self.model.boundary.gaps
+        )
 
     @property
     def liquids(self):

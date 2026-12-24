@@ -52,7 +52,7 @@ class StageDesigns:
             self.catalog._interval(start, end)
             ids = range(start, end)
         else:
-            ids = tuple(candidates)
+            ids = tuple(int(i) if isinstance(i, np.integer) else i for i in candidates)
             if not ids or len(set(ids)) != len(ids) or start or stop is not None:
                 raise ValueError("Choose unique candidates or an interval.")
             for i in ids:
@@ -68,7 +68,10 @@ class StageDesigns:
         if set(loads) - {c.name for c in cases}:
             raise ValueError("Unknown case in loads.")
         probes = probes or {}
-        if "orders" in options:
+        trial = options.pop("orders", None) if test is None else None
+        if trial is not None:
+            trial = tuple(trial)
+        if options.get("orders") is not None:
             options["orders"] = tuple(options["orders"])
         for group in batched(ids, size):
             batch = self.catalog._batch(np.asarray(group))
@@ -110,7 +113,33 @@ class StageDesigns:
                         f = loads.get(case.name, ())
                         if test is None:
                             state = model.solve(case, loads=f, **options)
-                            data.update(status="computed", converged=True)
+                            report = getattr(state, "convergence", None)
+                            data.update(
+                                status="computed"
+                                if not report or report.resolved
+                                else report.status,
+                                converged=not report or report.resolved,
+                                equilibrium_orders=list(getattr(state.model, "orders", (0,))),
+                                harmonic_status=report.status if report else "fixed",
+                            )
+                            if report:
+                                data.update(
+                                    {k: report.history[-1][k] for k in ("force", "motion", "work")}
+                                )
+                                if not report.resolved:
+                                    data["diagnostic"] = report.diagnostic or report.status
+                            if trial is not None:
+                                check = state.stability(orders=trial)
+                                data.update(
+                                    checked_orders=list(trial),
+                                    orders_positive=bool(check.ratio > 0)
+                                    if hasattr(check, "ratio")
+                                    else check.positive_definite,
+                                )
+                                if getattr(check, "equilibrium_residual", 0) > 1e-5:
+                                    data.update(
+                                        converged=False, diagnostic="unresolved_equilibrium"
+                                    )
                         else:
                             run = model.capability(test, preload=case, preload_loads=f, **options)
                             data.update(

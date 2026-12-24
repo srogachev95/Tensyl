@@ -149,6 +149,9 @@ def strength(
         for report in reports:
             rows, missing = by_part[report.part, report.region]
             flags = [*report.findings, *missing]
+            convergence = getattr(solution, "convergence", None)
+            if convergence and not convergence.resolved:
+                flags.append("harmonic_" + convergence.status)
             if solution.positive_definite is None:
                 flags.append("equilibrium_tangent_unchecked")
             elif not solution.positive_definite:

@@ -36,6 +36,12 @@ The orders used for the loaded shape can be much lower than the orders
 needed for a [buckling check](../user-guide/stability.md). Test the
 force imbalance in a wider space when using `fourier`.
 
+::: tensyl.shells.accuracy.Accuracy
+
+::: tensyl.shells.accuracy.Convergence
+
+::: tensyl.shells.lands.Pattern
+
 ::: tensyl.shells.lands.Land
 
 ::: tensyl.shells.coupled.HarmonicModel

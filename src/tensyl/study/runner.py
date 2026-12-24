@@ -137,11 +137,15 @@ def _mode(mode, shape):
 
 def _solution(bound, job, objects, checks, key, data):
     controls = dict(geometry=job.geometry, steps=job.steps, tolerance=job.tolerance)
+    controls["loads"] = bound.loads[job.case]
     if bound.coupled:
-        controls["loads"] = bound.loads[job.case]
         controls["solver"] = job.solver
     solution = bound.model.solve(bound.cases[job.case], **controls)
     objects[key] = solution
+    report = getattr(solution, "convergence", None)
+    data.update(equilibrium_orders=getattr(solution.model, "orders", (0,)), convergence=report)
+    if report and not report.resolved:
+        data["status"] = "partial"
     data.update(_values(solution, "geometry", "iterations", "residual", "correction", "reactions"))
     values, locations = readings(bound.probes, solution)
     data.update(
@@ -226,7 +230,7 @@ def _solution(bound, job, objects, checks, key, data):
         check = solution.stability(orders=orders(job.stability))
         data["stability"] = (
             _coupled(check)
-            if bound.coupled
+            if hasattr(solution.model, "base")
             else (_values(check, "orders", "nonpositive", "positive_definite"))
         )
     if job.stability is not None and bound.coupled:

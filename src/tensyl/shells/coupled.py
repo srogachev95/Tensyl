@@ -16,6 +16,7 @@ from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
 from tensyl.shells._projection import Projection
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.lands import Region, section_at
 from tensyl.shells.loads import Case, Joint, RingAction
 from tensyl.shells.sampling import FieldQueries, _pressure
@@ -112,6 +113,7 @@ class HarmonicSolution(FieldQueries):
     _q: FloatArray = field(repr=False)
     _tangent: FloatArray | None = field(repr=False)
     products: int = 0
+    convergence: Convergence | None = None
 
     @property
     def solver(self) -> str:

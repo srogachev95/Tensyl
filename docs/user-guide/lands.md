@@ -285,3 +285,44 @@ increases, subtract the change from following the moving sample position,
 meridional gradient at fixed azimuth. Refine both sample counts to check
 these estimates. They describe variation within a region and exclude the
 discontinuity at the edge.
+
+## Let the drawing choose harmonics
+
+Call `solve` on the prepared assembly before choosing any orders. The
+same controls apply to a chain and a stage. A chain with no angular
+features retains its axisymmetric fast path.
+
+```python
+model = ts.Assembly({"barrel": barrel}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+load = ts.Case(name="pull", axial_force=2000)
+solution = model.solve(load, accuracy=ts.Accuracy(max_order=48, max_pairs=12))
+report = solution.convergence
+print(report.status, report.orders)
+print(report.table().select("orders", "checked", "force", "motion", "work"))
+replay = model.fourier(orders=report.orders).solve(load)
+```
+
+The initial period follows the greatest common divisor of the counts on
+all regions, pads and load footprints and the applied harmonic numbers.
+Six seams and four pads permit even orders. One loaded pad also needs odd
+orders. Every nonzero order has a sine and cosine coefficient. Refinement
+keeps the meridional nodes fixed.
+
+Each step checks additional test functions and solves for the corresponding
+motion correction in a positive reference stiffness. On a chain this metric
+uses the acreage. On a stage it includes the regions and pad springs. The
+force test excludes held reactions. It divides moments by a reference length
+and normalizes by the applied load scale. The motion test multiplies rotations
+by that length, then checks the maximum relative correction at parts and
+connections. The work test divides correction energy by reference elastic
+energy. Both motion and work also check the change since the preceding solve.
+The motion denominator has a floor of the square root of machine epsilon
+times peak assembly motion. These are dimensionless engineering checks.
+
+`resolved_on_mesh` requires all three checks and a preceding solve.
+`order_limit` and `solver_limit` retain the last estimate for inspection.
+A failed first solve still raises the solver error. The reported order list
+replays the calculation. Check the meridian mesh, the stability search and
+one-sided stress extrema separately. A near-zero Newton residual alone
+cannot establish angular resolution. A sharp jump in a traction can require
+many more harmonics than a displacement.

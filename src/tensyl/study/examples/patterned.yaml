@@ -1,0 +1,64 @@
+format: tensyl.study/v1
+id: patterned-stage
+units: SI
+materials:
+  metal: {E: 70000000000, nu: 0.3, density: 2700}
+walls:
+  sheet: {kind: skin, material: metal, thickness: 0.010}
+  grid:
+    kind: orthogrid
+    material: metal
+    side: inward
+    skin_thickness: 0.008
+    total_height: 0.025
+    stringers: {width: 0.003, pitch: 0.08}
+    rings: {width: 0.003, pitch: 0.12}
+parts:
+  - {name: skirt, surface: {kind: cylinder, radius: 1, length: 0.8}, wall: grid, elements: 6}
+  - {name: aft, surface: {kind: head, radius: 1, depth: 0.5, end: start}, wall: sheet, elements: 10}
+  - name: lower
+    surface: {kind: cylinder, radius: 1, length: 2}
+    wall: grid
+    elements: 12
+    regions:
+      weld: {wall: sheet, count: 6, width: 0.04}
+  - {name: dome, surface: {kind: head, radius: 1, depth: 0.5, end: start}, wall: sheet, elements: 10}
+  - {name: upper, surface: {kind: cylinder, radius: 1, length: 2}, wall: grid, elements: 12}
+  - {name: front, surface: {kind: head, radius: 1, depth: 0.5, end: end}, wall: sheet, elements: 10}
+stage:
+  orders: {through: 6}
+  rings:
+    mount:
+      ends: [skirt.end, aft.end, lower.start]
+      attachments:
+        skirt.end:
+          axial: 500000000
+          radial: 500000000
+          pattern: {count: 4, span: 0.32, angle: 0.1}
+    common: {ends: [lower.end, dome.end, upper.start]}
+    top: {ends: [upper.end, front.start]}
+  cavities:
+    fuel: {parts: [aft, lower, dome]}
+    oxidizer: {parts: [dome, upper, front]}
+  supports: {skirt.start: clamped}
+  cases:
+    ascent:
+      loads:
+        - {at: top, axial: -1500, pattern: {span: 0.1, angle: 0.4}}
+      acceleration: 9.80665
+      ambient_pressure: 101325
+      dry_inertia: true
+      masses: {top: 150}
+      cavities:
+        fuel: {density: 800, fraction: 0.75, ullage_pressure: 200000}
+        oxidizer: {density: 1000, fraction: 0.5, ullage_pressure: 180000}
+    proof:
+      cavities: {fuel: 120000, oxidizer: 140000}
+probes:
+  hoop: {part: lower, u: 0.5, quantity: N22}
+  rib: {part: lower, region: acreage, theta: 0.3, u: 0.5, quantity: axial_stress, member: stringer, fiber: inward}
+jobs:
+  service:
+    kind: service
+    case: ascent
+    angles: [0.0, 1.5707963267948966]

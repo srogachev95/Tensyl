@@ -14,6 +14,7 @@ from tensyl.shells import _kernel
 from tensyl.shells._band import Band
 from tensyl.shells._mesh import discretize, section_data
 from tensyl.shells._newton import iterate
+from tensyl.shells.accuracy import Accuracy, automatic
 from tensyl.shells.assembly import Assembly
 from tensyl.shells.loads import Case, Edge, Joint
 from tensyl.shells.solution import Solution
@@ -345,6 +346,8 @@ class PreparedAssembly:
         max_iterations: int = 24,
         tolerance: float = 1.0e-8,
         initial: Solution | None = None,
+        loads=(),
+        accuracy: Accuracy | None = None,
     ) -> Solution:
         """Solve equilibrium, taking equal load steps from zero if requested.
 
@@ -353,6 +356,19 @@ class PreparedAssembly:
         both a scaled force balance and a small displacement correction.
         """
         self._check_case(case)
+        loads = tuple(loads)
+        if self.assembly.patterned or loads:
+            return automatic(
+                self,
+                case,
+                loads,
+                accuracy,
+                geometry=geometry,
+                initial=initial,
+                tolerance=tolerance,
+                max_iterations=max_iterations,
+                steps=steps,
+            )
         if initial is not None and (not isinstance(initial, Solution) or initial.model is not self):
             raise ValueError("Warm starts need the same prepared model.")
 

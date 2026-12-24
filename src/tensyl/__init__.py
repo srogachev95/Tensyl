@@ -111,6 +111,7 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
+from tensyl.shells.accuracy import Accuracy, Convergence
 from tensyl.shells.capability import Capability, DeltaPressure
 from tensyl.shells.fluids import Fill, InventoryError, Pressure, Profile
 from tensyl.shells.lands import Land, Pattern
@@ -150,6 +151,8 @@ __all__ = [
     "DesignVariable",
     "Land",
     "Pattern",
+    "Accuracy",
+    "Convergence",
     "write_html",
     "SkinSweep",
     "SectionSweep",

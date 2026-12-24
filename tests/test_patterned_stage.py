@@ -78,3 +78,38 @@ def test_inertia_contains_the_truncated_doubler_and_its_phase():
     assert forces[1] == pytest.approx(
         extra @ (np.cos([0.3, 1.5]) * np.sinc(np.array([0.3, 0.15]) / np.pi))
     )
+
+
+def test_patterned_wet_stage_roundtrip_and_reaction():
+    from tensyl import study
+
+    bound = study.prepare(study.parse(study.example("patterned")))
+    copy = study.capture(
+        bound.model,
+        id="replay",
+        units="SI",
+        cases=bound.cases.values(),
+        loads=bound.loads,
+        probes=bound.probes,
+        jobs={k: v.model_dump() for k, v in bound.study.jobs.items()},
+    )
+    run = study.run(study.parse(copy.yaml()))
+    s = run.objects["service"]
+    assert s.residual < 1e-9
+    assert len(s.connection("mount").pads()) == 4
+    for ring in ("mount", "common", "top"):
+        np.testing.assert_allclose(s.connection(ring).balance(), 0, atol=1e-6)
+    top = s.model.layout.rings["top"]
+    assert top.radius == pytest.approx(1.0)
+    assert s.model.assembly.parts["lower"].regions[0].name == "weld"
+    p = s.pressure("dome", u=0.6)
+    assert p["total"] == pytest.approx(p["faces"]["oxidizer"] - p["faces"]["fuel"], abs=1e-8)
+    for key, fill in s.case.cavities.items():
+        assert s.liquids[key].mass == pytest.approx(
+            fill.density * fill.fraction * s.model.layout.volumes[key], rel=1e-8
+        )
+    # Both cavities are closed so ullage pressure cancels. Add the
+    # equipment, all dry stock, the two liquid inventories and the arc load.
+    mass = s.model.assembly.mass + 150 + sum(v.mass for v in s.liquids.values())
+    axial = s.connection("skirt.start").reaction[0, 0] * 2 * np.pi
+    assert axial == pytest.approx(mass * 9.80665 + 1500, rel=1e-7)

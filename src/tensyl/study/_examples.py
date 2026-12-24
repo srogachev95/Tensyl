@@ -2,7 +2,17 @@
 
 from importlib.resources import files
 
-EXAMPLES = ("tank", "bend", "section", "cap", "lands", "hydrostatic", "stage", "sleeve")
+EXAMPLES = (
+    "tank",
+    "bend",
+    "section",
+    "cap",
+    "lands",
+    "hydrostatic",
+    "stage",
+    "sleeve",
+    "patterned",
+)
 
 
 def example(name: str = "tank") -> str:

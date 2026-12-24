@@ -171,6 +171,8 @@ def extract(model, *parts, state=None, orders=()):
     if model.restraint is not None:
         raise ValueError("Extract from the complete stage.")
     state = state or model.solve()
+    if state.model is not model and state.model.coordinates is model.coordinates:
+        model = state.model
     if state.model is not model or state.geometry != "nonlinear":
         raise ValueError("Extract from a nonlinear equilibrium on this preparation.")
     kept = model.assembly.isolate(*parts)
