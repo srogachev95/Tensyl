@@ -111,6 +111,7 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
+from tensyl.shells.capability import Capability, DeltaPressure
 from tensyl.shells.fluids import Fill, InventoryError, Pressure, Profile
 from tensyl.shells.lands import Land
 from tensyl.shells.loads import (
@@ -167,6 +168,8 @@ __all__ = [
     "Case",
     "Pressure",
     "Profile",
+    "Capability",
+    "DeltaPressure",
     "Fill",
     "InventoryError",
     "Edge",

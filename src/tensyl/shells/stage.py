@@ -35,6 +35,7 @@ class PreparedStage:
 
     def __init__(self, assembly, supports, quadrature, orders=(0,), coordinates=None):
         self.assembly = assembly
+        self.restraint = None
         self.layout = assembly.layout
         if not 4 <= quadrature <= 16:
             raise ValueError("Choose 4 to 16 Gauss points.")
@@ -107,6 +108,48 @@ class PreparedStage:
                 f[ids, i + 1] += 0.5 * amp * np.sin(a.phase)
         return f
 
+    def _applied(self, case, loads):
+        applied = self._actions(loads)
+        if case.dry_inertia:
+            for name, mass in case.masses.items():
+                applied[self.coordinates.rings[name][0], 0] -= (
+                    mass * case.acceleration / (2 * np.pi)
+                )
+        return applied
+
+    def fixture(self, test, *, preload=None, preload_loads=()):
+        """Check test surfaces, thrust, closures, load path and reference radius."""
+        from tensyl.shells.capability import Path
+
+        return Path(self, test, preload, preload_loads).fixture
+
+    def capability(
+        self,
+        test,
+        *,
+        orders,
+        preload=None,
+        preload_loads=(),
+        steps=8,
+        tolerance=1e-5,
+        method="nonlinear",
+        continuation=0,
+    ):
+        """Find a sampled first loss or a signed bound, with optional later steps."""
+        from tensyl.shells._stage_path import search
+
+        return search(
+            self,
+            test,
+            orders=orders,
+            preload=preload,
+            preload_loads=preload_loads,
+            steps=steps,
+            tolerance=tolerance,
+            method=method,
+            continuation=continuation,
+        )
+
     def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
         m = self._mesh
         w = self.width
@@ -171,13 +214,8 @@ class PreparedStage:
         if initial is not None and initial.model is not self:
             raise ValueError("Restart on the same preparation.")
         loads = tuple(loads)
-        applied = self._actions(loads)
         planar, fill = self.boundary.prepare(case)
-        if case.dry_inertia:
-            for name, mass in case.masses.items():
-                applied[self.coordinates.rings[name][0], 0] -= (
-                    mass * case.acceleration / (2 * np.pi)
-                )
+        applied = self._applied(case, loads)
         T, partition = self.coordinates.restriction(self.orders, planar)
         if fill and case.fill_control == "fixed_mass":
             # The free level couples distant shell interiors.
@@ -334,6 +372,40 @@ class StageSolution(FieldQueries):
     @property
     def liquids(self):
         return self.evaluation.work.liquids
+
+    def volume_change(self, cavity=None):
+        """Change in a named cavity on the deformed stage."""
+        if cavity not in self.model.layout.volumes:
+            raise ValueError("Supply the cavity name.")
+        return (
+            self.model.boundary.volume(cavity, self.evaluation.mapping.raw)
+            - self.model.layout.volumes[cavity]
+        )
+
+    def first_moment_change(self):
+        raise NotImplementedError("Use the resolved stage pressure forces for the named cavities.")
+
+    def linear_buckling(self, *args, **kwargs):
+        raise ValueError("Use model.capability(test, method='linear', preload=case, orders=...).")
+
+    def linearize(self, *args, **kwargs):
+        raise NotImplementedError("Stage sensitivities are not available for this fixture.")
+
+    def joints(self, *, angles=None):
+        import polars as pl
+
+        t = (
+            np.arange(angles or max(1, 8 * max(self.model.orders)))
+            * 2
+            * np.pi
+            / (angles or max(1, 8 * max(self.model.orders)))
+        )
+        return pl.concat(
+            [
+                self.connection(name).at(theta=t).with_columns(ring=pl.lit(name))
+                for name in self.model.layout.rings
+            ]
+        )
 
     def connection(self, name):
         return Connection(self, name)

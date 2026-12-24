@@ -132,3 +132,60 @@ with `walls={"first": p}` for planar, pressure-loaded virtual disks.
 Choose `"wall_only"` individually to omit a disk. The end thrust on a
 circular cylinder is then absent at that end. A tapered wall still has
 axial pressure work. A free edge may give a nonsymmetric tangent.
+
+## Test a component and the complete stage
+
+```python
+clamped = dome.prepare(supports={"common": ts.Edge.clamped()})
+test = ts.DeltaPressure(
+    target="dome", through=-50000,
+    ends={"common": "wall_only"}, reaction="common",
+)
+print(clamped.fixture(test))
+isolated = clamped.capability(test, orders=range(21))
+installed = ts.DeltaPressure(target="dome", through=-50000, reaction="mount")
+loaded = model.capability(installed, preload=case, orders=range(21))
+for run in (isolated, loaded):
+    print(run.status, run.bracket, run.bound, run.diagnostic)
+    if run.event:
+        print(run.event.state.pressure("dome", u=0.5))
+        for mode in run.modes:
+            print(mode.order, mode.peaks, mode.participation)
+```
+
+The input is a change in differential pressure. For the installed test the
+ullage controls stay fixed. The hydrostatic contribution can still change as
+the structure moves. Specify all axial reaction supports when the wall carries
+net axial pressure thrust. The fixture reports the reference area and thrust.
+The solution uses current area and the specified restraints. A closed disk
+is available only at a real cut. Naming a reaction support does not add a
+second force. Read actual support reactions at both ends of the bracket.
+
+Use `ts.Action("top", axial=-1e6)` for applied compression. A single
+amplitude gives the signed load. For combined actions the answer is the
+factor multiplying all components. Use `preload_loads` for fixed actions.
+A membrane force, in force per length, is available separately at each
+station. For a bending test use a Fourier equilibrium containing order one.
+The solver equilibrates the enlarged coupled basis requested for stability.
+An axisymmetric equilibrium uses independent perturbations including order zero.
+
+| Status | Interpretation |
+|---|---|
+| `instability` | A constrained tangent lost positive definiteness. |
+| `static_divergence` | A nonsymmetric tangent crossed a static singularity. Earlier dynamic instability is possible. |
+| `turning_point` | The load turned along the equilibrium path with an order-zero crossing. |
+| `tested_bound` | No loss observed through the bound at the sampled steps and orders. |
+| `unstable_preload` | The initial state already failed the stability check. |
+| `invalid_inventory`, `unresolved` | Inspect the diagnostic, rejected steps and last stable point. |
+| `linear_estimate`, `no_estimate` | The incremental pencil gave a prediction within the bound or none. |
+
+The default method follows nonlinear geometry with elastic walls. Set
+`method="linear"` for a first-order prediction about the equilibrated
+preload. Set `continuation=20` to trace up to twenty later steps. The
+first event remains available if a later step fails. Each requested load
+interval includes a midpoint. Narrow losses between samples can be missed.
+Double `steps`, increase the mesh with `refine()` and extend the order range
+separately. Check for ties and peaks at the highest order. A peak tuple gives
+normalized displacement magnitude, part station and azimuth. Participation
+measures integrated squared displacement. Neither identifies a failed part.
+These ideal elastic results exclude material collapse and empirical knockdowns.

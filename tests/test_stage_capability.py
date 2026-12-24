@@ -1,0 +1,96 @@
+"""Stage hardware tests. Cap reference and mesh study in user-guide/continuation."""
+
+import numpy as np
+import pytest
+
+import tensyl as ts
+
+pytest.importorskip("jax")
+from tests.test_stage_fluids import tank
+
+
+def fixture(elements=12):
+    cap = ts.Shell(
+        surface=ts.SphericalCap(1.0, half_angle_rad=0.16),
+        section=ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(70e9, 0.3))),
+        elements=elements,
+    )
+    m = ts.Assembly({"cap": cap}, rings={}).prepare(supports={"cap.end": ts.Edge.clamped()})
+    return m, ts.DeltaPressure(
+        target="cap", through=-400000.0, ends={"cap.end": "wall_only"}, reaction="cap.end"
+    )
+
+
+def test_first_loss_and_later_turns():
+    m, test = fixture()
+    s = m.capability(test, orders=range(5), continuation=22)
+    assert s.status == "instability", s.diagnostic
+    assert s.critical == pytest.approx(-258619, rel=1e-4)
+    assert s.bracket[0] > s.bracket[1] and abs(np.diff(s.bracket)[0]) < 0.4
+    assert s.modes[0].order == 2
+    v = s.modes[0]
+    assert v.work[0] > 0 > v.work[1]
+    assert v.peaks["cap"][0] == 1
+    assert v.participation[0].participation == pytest.approx(1.0)
+    np.testing.assert_allclose([v.load for v in s.turns][:2], [-343576, -304226], rtol=4e-4)
+    assert s.event.state.pressure("cap", u=0.4)["total"] == pytest.approx(s.critical)
+
+
+def test_fold_estimate_preload_and_bound():
+    m, test = fixture()
+    s = m.capability(test, orders=[0])
+    assert s.status == "turning_point", s.diagnostic
+    assert s.critical == pytest.approx(-343576, rel=4e-4)
+    assert "order_at_search_boundary" in s.findings
+    estimate = m.capability(test, orders=range(5), method="linear")
+    assert estimate.status == "linear_estimate" and estimate.critical is None
+    assert estimate.prediction == pytest.approx(-313642, rel=1e-3)
+    load = ts.Case(name="preload", walls={"cap": -100000}, ends=test.ends)
+    s = m.capability(test, orders=range(5), preload=load)
+    assert s.critical == pytest.approx(-158627, abs=1)
+    assert s.event.state.pressure("cap", u=0.5)["total"] == pytest.approx(-258627, abs=1)
+    from dataclasses import replace
+
+    hot = m.capability(test, preload=replace(load, walls={"cap": -265000}), orders=range(5))
+    assert hot.status == "unstable_preload" and hot.critical is None
+    bound = m.capability(replace(test, through=-50000), orders=range(5), steps=2)
+    assert bound.bound == -50000 and bound.critical is None
+    assert len(bound.table()) == 5
+
+
+def test_open_rim_static_divergence():
+    m = tank().prepare(supports={"base": ts.Edge.clamped()})
+    with pytest.raises(ValueError, match="reaction"):
+        m.fixture(ts.DeltaPressure(target="dome", through=-1e4))
+    with pytest.raises(ValueError, match="reaction"):
+        m.fixture(ts.DeltaPressure(target="dome", through=-1e4, reaction="common"))
+    test = ts.DeltaPressure(target="dome", through=-9e6, reaction="base")
+    assert m.fixture(test)["thrust"] == pytest.approx(9e6 * np.pi)
+    s = m.capability(test, orders=range(6), steps=3)
+    assert s.status == "static_divergence", s.diagnostic
+    assert "static_only" in s.findings
+    assert s.modes[0].left_residual < 1e-6
+    assert sum(p.participation for p in s.modes[0].participation) == pytest.approx(1.0)
+    assert s.event.state.connection("base").reaction[0, 0] * 2 * np.pi == pytest.approx(
+        s.critical * np.pi * (1 + s.event.state.at("dome", u=1.0).radial) ** 2, rel=1e-7
+    )
+    lin = m.capability(test, orders=[0, 1], method="linear")
+    assert lin.status == "unresolved" and lin.prediction is None
+
+
+def test_mechanical_and_bending():
+    m = (
+        tank()
+        .isolate("first")
+        .prepare(supports={"base": ts.Edge.clamped(), "common": ts.Edge(radial=True)})
+    )
+    s = m.capability(ts.Action("common", axial=-35e6), orders=range(12), steps=4)
+    assert s.status == "instability", s.diagnostic
+    assert s.event.state.connection("base").reaction[0, 0] * 2 * np.pi == pytest.approx(
+        -s.critical, rel=1e-8
+    )
+    b = m.fourier([0, 1]).capability(
+        ts.Action("common", axial=2000, order=1), orders=[0, 1, 2], steps=1
+    )
+    assert b.bound == 2000
+    assert b.last_stable.state.model.orders == (0, 1, 2)

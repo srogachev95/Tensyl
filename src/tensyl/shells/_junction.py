@@ -41,7 +41,16 @@ def _endpoint(z, info):
     # g is the component along the current hoop. e is the stretch in
     # the perpendicular meridian. Rigid-body rotations preserve both.
     j, k, angular = (1 + e) * tangent + g * hoop
-    return jnp.array([pos[0], tx * j + tr * k - 1, pos[1], tx * k - tr * j, pos[2], angular])
+    return jnp.array(
+        [
+            pos[0],
+            tx * (j - tx) + tr * (k - tr),
+            pos[1],
+            tx * (k - tr) - tr * (j - tx),
+            pos[2],
+            angular,
+        ]
+    )
 
 
 def _mapping(z, info):

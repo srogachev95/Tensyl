@@ -107,6 +107,12 @@ def _transition(mesh, part, u, width):
         distance = ds * float(w @ mesh.assembly.at(part, u=(end + u) / 2 + g * ds).speed)
         if distance > width:
             continue
+        graph = mesh.assembly.layout
+        if graph is not None:
+            name = graph.ends.get(part + (".end" if end else ".start"))
+            if name is not None:
+                yield "peak_near_cut" if name in graph.cuts else "peak_near_joint"
+            continue
         if index == 0 or index == len(mesh.abd):
             if mesh.nodes[index, 1] != 0:
                 yield "peak_near_cut"

@@ -1,0 +1,366 @@
+"""Load stepping, bordered continuation and event verification on shell graphs."""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy import linalg
+from scipy.sparse import bmat, csc_matrix
+
+from tensyl.shells._fourier import orders_tuple
+from tensyl.shells._spans import full_solve, symmetric
+from tensyl.shells._spectrum import Spectrum
+from tensyl.shells.capability import Capability, Path, Point
+from tensyl.shells.fluids import InventoryError
+from tensyl.shells.loads import ConvergenceError
+from tensyl.shells.stage import StageSolution
+
+
+class Branch:
+    """Use a plane normal to the last secant and a pivoted sparse border.
+
+    As in continuation._border, the extra equation stays active at a fold.
+    Graph tangents have no single chain band. The factor column is exact
+    because each allowed increment is affine in the load at fixed motion.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        model = path.model
+        case, _ = path.at(0.0)
+        planar, self.fill = model.boundary.prepare(case)
+        self.T, _ = model.coordinates.restriction(model.orders, planar)
+        self.norm = np.asarray(self.T.power(2).sum(axis=0)).ravel()
+        self.size = None
+
+    def vector(self, p):
+        return np.r_[np.asarray(self.T.T @ p.state.q.ravel()) / self.norm, p.factor]
+
+    def step(self, a, b, ratio):
+        model = self.path.model
+        x, y = self.vector(a), self.vector(b)
+        delta = y - x
+        T = self.T
+        if self.size is None:
+            self.size = max(np.linalg.norm(delta[:-1]) / max(abs(delta[-1]), 1e-10), 1e-12)
+        weight = np.r_[np.full(len(delta) - 1, 1 / self.size**2), 1.0]
+        length = np.sqrt(delta @ (weight * delta))
+        if not length > 0:
+            raise ConvergenceError("Zero arc length.")
+        normal = weight * delta / length
+        target = y + ratio * delta
+        z = target.copy()
+        for i in range(18):
+            q = (T @ z[:-1]).reshape(-1, model.width)
+            case, loads = self.path.at(z[-1])
+            e = model._evaluate(q, case, model._applied(case, loads), fill=self.fill)
+            r = T.T @ e.residual
+            err = np.linalg.norm(r) / max(
+                np.linalg.norm(e.work.force), np.linalg.norm(e.applied), 1e-8
+            )
+            plane = normal @ (z - target)
+            if err < 1e-9 and abs(plane) < 1e-10:
+                return float(z[-1]), StageSolution(
+                    model, case, loads, "nonlinear", q, e, i, float(err), None
+                )
+            c, other = self.path.at(z[-1] + 1.0)
+            f = model._evaluate(q, c, model._applied(c, other), fill=self.fill)
+            column = T.T @ (f.residual - e.residual)
+            B = bmat(
+                [
+                    [T.T @ e.tangent @ T, csc_matrix(column[:, None])],
+                    [csc_matrix(normal[None, :-1]), csc_matrix(normal[None, -1:])],
+                ],
+                format="csc",
+            )
+            z -= full_solve(B, np.r_[r, plane])
+        raise ConvergenceError("Arc corrector failed.")
+
+
+def _linear(path, base, orders, result):
+    """Tangent derivative along the equilibrated path, with fixed preloads.
+
+    Central differences at two spacings check convergence of the predicted
+    multiplier. A pressure stiffness is retained at the reference equilibrium.
+    """
+    zero = Spectrum(base)
+    candidates = []
+    previous = {}
+    for h in (1e-3, 5e-4):
+        plus = Spectrum(path.solve(h, base))
+        minus = Spectrum(path.solve(-h, base))
+        for n in orders:
+            block = zero.block(n)
+            A = block.K
+            B = (minus.block(n).K - plus.block(n).K) / (2 * h)
+            if not symmetric(A) or not symmetric(B, 1e-7):
+                raise ArithmeticError("Linear prediction needs a symmetric stiffness pencil.")
+            k = A.shape[0] - 1
+            vals, vecs = linalg.eigh(B.toarray(), A.toarray(), subset_by_index=(k, k))
+            value = float(vals[0])
+            if value <= 0:
+                continue
+            factor = 1.0 / value
+            if h == 1e-3:
+                previous[n] = factor
+            elif factor <= 1:
+                if n not in previous or abs(factor - previous[n]) > 1e-3 * factor:
+                    raise ArithmeticError("Unresolved incremental stiffness.")
+                mode = block.mode(pencil=A - factor * B, vector=vecs[:, 0])
+                if mode.residual > 1e-6:
+                    raise ArithmeticError("Unresolved eigenvalue estimate.")
+                candidates.append((factor, mode))
+    if candidates:
+        best = min(f for f, _ in candidates)
+        result.prediction = best * path.scale
+        result.modes = tuple(m for f, m in candidates if f <= (1 + 1e-5) * best)
+        result.status = "linear_estimate"
+    else:
+        result.status = "no_estimate"
+        result.diagnostic = "No positive predicted multiplier through the requested test bound."
+
+
+def _static_check(state, block, mode):
+    """Check singular motion directly with the real, two-phase residual."""
+    model = state.model
+    v = block.T @ mode.right
+    if mode.order:
+        model = model.fourier((0, mode.order))
+        q = np.zeros((model.coordinates.size, 3))
+        q[:, 0] = state.q[:, 0]
+        d = np.column_stack([np.zeros(len(v)), v.real, -v.imag])
+    else:
+        q = state.q
+        d = v.real.reshape(q.shape)
+    case = state.case
+    loads = model._applied(case, state.loads)
+    T, _ = model.coordinates.restriction(model.orders, model.boundary.check(case))
+
+    def evaluate(q):
+        return model._evaluate(q, case, loads)
+
+    K = T.T @ evaluate(q).tangent @ T
+    x = (T.T @ d.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
+    diag = np.sqrt(np.maximum(abs(K.diagonal()), 1e-24))
+    h = 2e-7 / max(abs(x))
+    diff = T.T @ (evaluate(q + h * d).residual - evaluate(q - h * d).residual) / (2 * h)
+    if np.linalg.norm(diff / diag) > 1e-5 * np.linalg.norm(diag * x):
+        raise ArithmeticError("Unresolved static divergence in full residual perturbation.")
+
+
+def _verify(result, a, b, *, fold=False):
+    old = Spectrum(a.state)
+    new = Spectrum(b.state)
+    modes = []
+    static = False
+    for n in b.losses:
+        A = old.block(n)
+        B = new.block(n)
+        mode = B.mode(A)
+        if not symmetric(B.K):
+            static = True
+            _static_check(b.state, B, mode)
+        if max(mode.residual, mode.left_residual) > 1e-6 or mode.work[0] * mode.work[1] > 0:
+            raise ArithmeticError("Unresolved null vector or work crossing.")
+        modes.append(mode)
+    if not modes:
+        raise ArithmeticError("No resolved instability at the turning point.")
+    for point in (a, b):
+        state = point.state
+        scale = max(
+            np.linalg.norm(state.evaluation.applied),
+            np.linalg.norm(state.evaluation.work.force),
+            1e-10,
+        )
+        if any(
+            np.linalg.norm(state.connection(k).balance()) > 1e-7 * scale
+            for k in state.model.layout.rings
+        ):
+            raise ArithmeticError("Unbalanced ring reaction at candidate event.")
+    result.last_stable = a
+    result.event = b
+    result.modes = tuple(modes)
+    result.status = "static_divergence" if static else ("turning_point" if fold else "instability")
+
+
+def search(
+    model,
+    test,
+    *,
+    orders,
+    preload=None,
+    preload_loads=(),
+    steps=8,
+    tolerance=1e-5,
+    method="nonlinear",
+    continuation=0,
+):
+    """Search to factor one. Subdivide every requested interval once for screening."""
+    if (
+        method not in ("linear", "nonlinear")
+        or type(steps) is not int
+        or steps < 1
+        or not 0 < tolerance < 1
+    ):
+        raise ValueError("Choose linear or nonlinear, positive steps and 0 < tolerance < 1.")
+    if type(continuation) is not int or continuation < 0 or (method == "linear" and continuation):
+        raise ValueError("Use a nonnegative continuation step count on a nonlinear test.")
+    requested = tuple(sorted(set(orders_tuple(orders)) | {0}))
+    if model.width > 1:
+        if not set(model.orders) <= set(requested):
+            raise ValueError("Include every equilibrium harmonic in the stability check.")
+        if model.orders != requested:
+            # Re-equilibrate the enlarged space. Retaining a narrower equilibrium
+            # without its residual in the added harmonics would miss forcing.
+            model = model.fourier(requested)
+        scan = (0,)
+    else:
+        scan = requested
+    path = Path(model, test, preload, preload_loads)
+    result = Capability(test, method, requested, fixture=path.fixture)
+    branch = Branch(path)
+    failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
+
+    def inspect(factor, state, *, selected=scan):
+        spectrum = Spectrum(state)
+        losses = []
+        for n in selected:
+            block = spectrum.block(n)
+            if not symmetric(block.K) and "static_only" not in result.findings:
+                result.findings.append("static_only")
+            if not block.positive():
+                losses.append(n)
+        result.history.append(
+            dict(
+                factor=factor,
+                load=factor * path.scale,
+                iterations=state.iterations,
+                residual=state.residual,
+                orders=list(selected),
+                losses=losses,
+            )
+        )
+        return Point(factor, factor * path.scale, state, tuple(losses))
+
+    def bracket(a, b, arc=False):
+        for _ in range(46):
+            width = abs(a.factor - b.factor)
+            if width <= min(tolerance, 1e-6) * max(abs(b.factor), 1e-12) and (
+                not arc
+                or np.linalg.norm(b.state.q - a.state.q)
+                <= 1e-6 * max(np.linalg.norm(b.state.q), 1e-10)
+            ):
+                break
+            if arc:
+                f, state = branch.step(a, b, -0.5)
+            else:
+                f = (a.factor + b.factor) / 2
+                state = path.solve(f, a.state)
+            mid = inspect(f, state, selected=b.losses)
+            if mid.losses:
+                b = mid
+            else:
+                a = mid
+        else:
+            raise ArithmeticError("Could not refine the first event.")
+        # Recheck all orders including those that were positive at the upper sample.
+        low = inspect(a.factor, a.state)
+        high = inspect(b.factor, b.state)
+        if low.losses:
+            raise ArithmeticError("Earlier loss detected in refinement. Reduce step size.")
+        _verify(result, low, high, fold=arc and 0 in high.losses)
+
+    def run():
+        start = inspect(0.0, path.solve(0.0))
+        if start.losses:
+            result.status = "unstable_preload"
+            result.diagnostic = f"Preload is unstable or singular in {start.losses}."
+            return
+        result.last_stable = start
+        if method == "linear":
+            _linear(path, start.state, scan, result)
+            return
+        a = None
+        b = start
+        step = 1 / (steps * 2)
+        remaining = continuation
+        arc = False
+        for _ in range(steps * 8 + continuation + 80):
+            if result.event is None and b.factor >= 1.0 - 1e-13:
+                result.status = "tested_bound"
+                return
+            if result.event is not None:
+                if remaining <= 0:
+                    return
+                remaining -= 1
+                arc = True
+            ratio = 1.0
+            for attempt in range(18):
+                try:
+                    if arc and a is not None:
+                        f, s = branch.step(a, b, ratio)
+                        if result.event is None and f > 1:
+                            f = 1.0
+                            s = path.solve(f, b.state)
+                    else:
+                        f = min(1.0, b.factor + step)
+                        s = path.solve(f, b.state)
+                    break
+                except failures as exc:
+                    result.rejected.append((b.factor, str(exc)))
+                    if arc:
+                        ratio *= 0.5
+                    else:
+                        step *= 0.5
+                        if a is not None and attempt >= 1:
+                            arc = True
+                            ratio = 0.5
+            else:
+                raise ConvergenceError("Load and arc refinements exhausted.")
+            c = inspect(f, s)
+            if a is not None and (c.factor - b.factor) * (b.factor - a.factor) < 0:
+                turn = b
+                # A secant bracket is well conditioned in path distance even
+                # when the load derivative vanishes.
+                left, right = a, c
+                for _ in range(20):
+                    f1, s1 = branch.step(left, turn, -0.5)
+                    f2, s2 = branch.step(turn, right, -0.5)
+                    u = Point(f1, f1 * path.scale, s1, ())
+                    v = Point(f2, f2 * path.scale, s2, ())
+                    sign = np.sign(b.factor - a.factor)
+                    if sign * (u.factor - turn.factor) > 0:
+                        right, turn = turn, u
+                    elif sign * (v.factor - turn.factor) > 0:
+                        left, turn = turn, v
+                    else:
+                        left, right = u, v
+                    if abs(left.factor - right.factor) < 1e-9 and np.linalg.norm(
+                        right.state.q - left.state.q
+                    ) < 1e-4 * np.linalg.norm(turn.state.q):
+                        break
+                result.turns.append(inspect(turn.factor, turn.state))
+                if result.event is None and not c.losses:
+                    raise ArithmeticError("Turning point has no verified stability crossing.")
+            if result.event is None:
+                if c.losses:
+                    bracket(b, c, arc)
+                else:
+                    result.last_stable = c
+            elif set(c.losses) != set(b.losses):
+                result.later.append(c)
+            a, b = b, c
+        raise ConvergenceError("Search step budget exhausted.")
+
+    try:
+        run()
+    except (*failures, InventoryError) as exc:
+        result.diagnostic = str(exc)
+        if result.event is None:
+            result.status = "invalid_inventory" if isinstance(exc, InventoryError) else "unresolved"
+        else:
+            result.findings.append("continuation_incomplete")
+    if any(m.order == max(requested) for m in result.modes):
+        result.findings.append("order_at_search_boundary")
+    if len(result.modes) > 1:
+        result.findings.append("tied_orders")
+    return result

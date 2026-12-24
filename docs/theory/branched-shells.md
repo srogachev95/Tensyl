@@ -21,3 +21,31 @@ same orientation, by summing virtual work. It reverses the input order and
 compares the full solution with interior back substitution. A diagonal
 two-coordinate example crosses zero in the interior with constant ring
 stiffness. Neither test by itself validates the shell interpolation.
+
+## Pressure and stability on a graph
+
+For the current surface X the per-radian pressure work uses the oriented
+area vector ∂θ X × ∂s X. The derivative includes changes of both tangents
+and the pressure gradient. For an inventory V with level h, implicit
+differentiation gives dh = −(∂V/∂q)dq / (∂V/∂h). The head vanishes at
+the wet boundary. Its moving limit contributes no additional line force.
+The spatially uniform level adds one outer product per filled cavity.
+The area and pressure remain attached to the chosen shell datum.
+
+At a free edge the derivative can be nonsymmetric. See the
+[pressure load stiffness derivation](https://docs.software.vt.edu/abaqusv2026/English/SIMACAETHERefMap/simathe-c-shearflexshells.htm).
+For these cases Tensyl follows the real determinant orientation using
+pivoted LU, tests both scaled null vectors and perturbs the actual residual
+in the two real phases of a candidate mode. A complex determinant phase
+leaves the calculation unresolved. An even number of crossings can escape
+this test. It gives no flutter or dynamic stability prediction.
+
+The symmetric test uses the full constrained elastic tangent. The mode
+must change the sign of its quadratic work across the bracket. The
+[linear prediction](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-eigenbuckling.htm)
+uses the derivative of this tangent along the selected equilibrated path.
+Two central differences with factor changes of 0.001 and 0.0005 check
+sensitivity to spacing. The nonlinear continuation adds a secant plane to the
+residual and solves the bordered sparse system through a turning point.
+See [static continuation](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-postbuckling.htm)
+and the [cap benchmark](../user-guide/continuation.md).
