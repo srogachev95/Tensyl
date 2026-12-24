@@ -87,6 +87,18 @@ class PreparedAssembly:
         """Number of unconstrained order-zero unknowns, including torsion."""
         return self._mesh.size - len(self._band.fixed)
 
+    def refine(self, factor: int = 2) -> PreparedAssembly:
+        """Multiply every meridional element count at fixed drawing, quadrature and cuts."""
+        if type(factor) is not int or factor < 2:
+            raise ValueError("Use an integer factor of at least 2.")
+        parts = {
+            key: replace(shell, elements=factor * shell.elements)
+            for key, shell in self.assembly.parts.items()
+        }
+        return Assembly(parts).prepare(
+            start=self.start, end=self.end, quadrature=self._mesh.quadrature
+        )
+
     def designs(self, parts: Mapping[str, Population]) -> DesignSweep:
         """Broadcast design axes across named parts while retaining this meridian."""
         from tensyl.shells.designs import DesignSweep

@@ -290,3 +290,26 @@ def test_population_fourier_screen_preserves_order_coverage_and_nonpositive_tang
             assert row["orders_positive"] == check.positive_definite
     with pytest.raises(ValueError, match="unique"):
         population.solve(cases, orders=[0, 2, 2])
+
+
+def test_refinement_keeps_false_negative_and_compares_like_for_like():
+    # The coarse mesh looks equilibrated, yet entirely misses the instability.
+    build = runpy.run_path(str(EXAMPLES.parents[2] / "benchmarks" / "assembly.py"))["population"]
+    trade = build(12, 6)
+    case = ts.Case(name="vacuum", pressure=-40000.0)
+    probe = ts.Probe("aft", "radial", u=0.25)
+    data = trade.refinement(case, candidates=[5, 0], orders=range(10), size=2, probes={"x": probe})
+    assert data["candidate"].to_list() == [5, 0, 5, 0, 5, 0]
+    assert data["elements"].to_list() == [48, 48, 96, 96, 192, 192]
+    assert data["converged"].all()
+    assert data["sign_changed"].to_list() == [None, None, False, True, False, False]
+    assert data["orders_changed"].to_list() == [None, None, False, True, False, True]
+    assert data["nonpositive_orders"].to_list() == [[], [], [], [0, 1, 2], [], [0, 1, 2, 3]]
+    assert data["x.change"][3] == pytest.approx(data["x"][3] - data["x"][1], abs=1e-16)
+    assert data["x.change"][0] is None
+    with pytest.raises(ValueError, match="unique candidate"):
+        trade.solve(case, candidates=[1, 1])
+    with pytest.raises(ValueError, match="either candidate"):
+        trade.solve(case, candidates=[1], stop=2)
+    with pytest.raises(ValueError, match="increasing"):
+        trade.refinement(case, candidates=[1], factors=(1, 3, 2))

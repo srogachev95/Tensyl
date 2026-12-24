@@ -222,3 +222,26 @@ elements on the barrel and a quarter on each head.
 The shortest solve has the smallest force residual and misses the
 loss. Establish adequate resolution on limiting designs before trusting
 a coarse screen over the rest of the population.
+
+### Replay only selected candidates
+
+Pass `candidates=[5, 0]` to `solve` or `chunks` to retain those two IDs
+in the requested order. Use `refinement` to compare them across meshes.
+
+```python
+levels = trade.refinement(cases, candidates=[5, 0], probes=targets,
+                          orders=range(81), factors=(1, 2, 4))
+print(levels.select("candidate", "case", "elements", "ring_tip",
+                    "ring_tip.change", "sign_changed", "orders_changed"))
+```
+
+Each level multiplies the original meridional element counts and keeps
+the reference surfaces, supports, integration order and requested stations
+fixed. `ring_tip.change` compares that probe with the preceding level for
+the same candidate and case. `sign_changed` compares the positive-definite
+verdict over the requested orders, or order zero alone when no scan was
+requested. `orders_changed` compares the complete list of nonpositive
+orders. A comparison without two resolved results is null.
+
+On a single model, `model.refine(2)` prepares the doubled mesh. Repeat
+a full buckling path and check nearby competing orders on a finalist.

@@ -129,6 +129,7 @@ class DesignSweep:
         *,
         probes: Mapping[str, Probe] | None = None,
         orders: Iterable[int] | None = None,
+        candidates: Iterable[int] | None = None,
         size: int = 32,
         start: int = 0,
         stop: int | None = None,
@@ -159,6 +160,17 @@ class DesignSweep:
         if type(size) is not int or size < 1:
             raise ValueError("Batch size must be a positive integer.")
         tolerance = controls(steps, max_iterations, tolerance)
+        chosen = None
+        if candidates is not None:
+            if start != 0 or stop is not None:
+                raise ValueError("Choose either candidate IDs or start and stop.")
+            values = tuple(candidates)
+            for i in values:
+                _check_index(i, len(self))
+            if not values or len(set(values)) != len(values):
+                raise ValueError("Choose a nonempty sequence of unique candidate IDs.")
+            chosen = np.asarray(values, dtype=int)
+            stop = len(values)
         stop = len(self) if stop is None else stop
         self._interval(start, stop)
         probes = {} if probes is None else probes
@@ -179,7 +191,8 @@ class DesignSweep:
             # Pad just the final chunk. One compiled shape per size and mesh.
             count = min(size, limit - first)
             index = np.minimum(first + np.arange(size), limit - 1)
-            batch = self._batch(index // len(items))
+            ids = index // len(items)
+            batch = self._batch(ids if chosen is None else chosen[ids])
             group = tuple(items[i] for i in index % len(items))
             coefficients, axial, extension, error = inputs(self.model, batch, group)
             error[count:] = "padding"
@@ -236,6 +249,7 @@ class DesignSweep:
         *,
         probes: Mapping[str, Probe] | None = None,
         orders: Iterable[int] | None = None,
+        candidates: Iterable[int] | None = None,
         size: int = 32,
         start: int = 0,
         stop: int | None = None,
@@ -251,6 +265,7 @@ class DesignSweep:
                 cases,
                 probes=probes,
                 orders=orders,
+                candidates=candidates,
                 size=size,
                 start=start,
                 stop=stop,
@@ -259,3 +274,81 @@ class DesignSweep:
                 tolerance=tolerance,
             )
         )
+
+    def refinement(
+        self,
+        cases: Case | Iterable[Case],
+        *,
+        candidates: Iterable[int],
+        factors: Iterable[int] = (1, 2, 4),
+        probes: Mapping[str, Probe] | None = None,
+        orders: Iterable[int] | None = None,
+        size: int = 8,
+        steps: int = 1,
+        max_iterations: int = 24,
+        tolerance: float = 1e-8,
+    ) -> pl.DataFrame:
+        """Replay selected IDs at increasing meridional resolution, keeping all levels.
+
+        Compare consecutive levels at the same physical probes and orders.
+        Changes are signed in the response units. A missing solve has no
+        comparison. Agreement at two levels does not certify convergence.
+        """
+        import polars as pl
+
+        factors = tuple(factors)
+        if (
+            len(factors) < 2
+            or factors[0] != 1
+            or any(type(f) is not int for f in factors)
+            or any(b <= a for a, b in zip(factors, factors[1:], strict=False))
+        ):
+            raise ValueError("Choose increasing integer factors starting with 1.")
+        ids = tuple(candidates)
+        cases = (cases,) if isinstance(cases, Case) else tuple(cases)
+        probes = {} if probes is None else probes
+        orders = None if orders is None else tuple(orders)
+        reserved = {
+            "mesh_factor",
+            "elements",
+            "orders_changed",
+            "sign_changed",
+            *(name + ".change" for name in probes),
+        }
+        if set(probes) & reserved:
+            raise ValueError("Reserved probe name in refinement study.")
+        tables = []
+        for f in factors:
+            population = self if f == 1 else self.model.refine(f).designs(self.parts)
+            level = population.solve(
+                cases,
+                probes=probes,
+                orders=orders,
+                size=size,
+                candidates=ids,
+                steps=steps,
+                max_iterations=max_iterations,
+                tolerance=tolerance,
+            )
+            tables.append(
+                level.with_columns(
+                    pl.lit(f).alias("mesh_factor"),
+                    pl.lit(len(population.model._mesh.indices)).alias("elements"),
+                )
+            )
+
+        def changed(name):
+            value = pl.col(name)
+            return (value != value.shift(1)).over(["candidate", "case"])
+
+        verdict = "positive_definite" if orders is None else "orders_positive"
+        changes = [changed(verdict).alias("sign_changed")]
+        if orders is not None:
+            changes.append(changed("nonpositive_orders").alias("orders_changed"))
+        changes.extend(
+            (pl.col(name) - pl.col(name).shift(1))
+            .over(["candidate", "case"])
+            .alias(name + ".change")
+            for name in probes
+        )
+        return pl.concat(tables).with_columns(changes)
