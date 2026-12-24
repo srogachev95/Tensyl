@@ -7,6 +7,7 @@ from math import gcd
 
 import numpy as np
 
+from tensyl.shells._sizing import balanced, label, pair_reason
 from tensyl.shells.accuracy import Convergence, evidence, limits, passed, symmetry
 from tensyl.shells.capability import progress
 
@@ -39,6 +40,9 @@ def _record_path(row, result, checks):
             for s in result.samples
         ]
         row["mode_order"] = mode.dominant_order
+    else:
+        row["governing_orders"] = [m.order for m in result.modes]
+        row["mode_unique"] = len(result.modes) == 1
 
 
 def _cutoffs(control, required=0, *, coupled=False):
@@ -51,23 +55,97 @@ def _cutoffs(control, required=0, *, coupled=False):
 
 
 def _row(orders, value, prior, status, edge):
-    same = prior and prior["outcome"] == status and prior["orders"] != list(orders)
+    growth = bool(prior and set(prior["orders"]) < set(orders))
     drift = None
-    if same and (value is None) == (prior["estimate"] is None):
-        drift = (
-            0.0
-            if value is None
-            else abs(value - prior["estimate"])
-            / max(abs(value), abs(prior["estimate"]), np.finfo(float).tiny)
+    if (
+        growth
+        and prior["outcome"] == status
+        and value is not None
+        and prior["estimate"] is not None
+    ):
+        drift = abs(value - prior["estimate"]) / max(
+            abs(value), abs(prior["estimate"]), np.finfo(float).tiny
         )
     return dict(orders=list(orders), outcome=status, estimate=value, drift=drift, edge=bool(edge))
 
 
+def _search_reason(row, prior, control, screened):
+    """Do not let a wider mode search certify the unchanged prestress field."""
+    if not screened or prior is None:
+        return "search_limit"
+    # An edge mode on the first window can move into the interior on
+    # the second. Require a matching governing order for that exception.
+    if prior["edge"] and not (
+        row.get("bracket")
+        and (prior.get("mode_order") is not None or prior.get("governing_orders"))
+    ):
+        return "search_limit"
+    eq = row.get("equilibrium_orders", [0])
+    coupled = eq != [0]
+    if coupled and not set(prior.get("equilibrium_orders", ())) < set(eq):
+        return "fixed_prestress"
+    if row.get("bound") is not None:
+        # A coupled stage records losses, not a measure of proximity to a loss.
+        # The signed endpoint remains a useful observation on the tested windows.
+        if coupled and "families" not in row:
+            return "tested_limit"
+        if coupled:
+            # The normalized tangent ratios already come from the chain search.
+            # A positive sign alone is weak evidence near a change of stability.
+            minima = [
+                min(
+                    (r["ratio"] for point in h.get("families", []) for r in point["ratios"]),
+                    default=np.nan,
+                )
+                for h in (prior, row)
+            ]
+            if any(not np.isfinite(v) or v <= 0 for v in minima):
+                return "tested_limit"
+            if min(minima) <= abs(minima[1] - minima[0]):
+                return "tested_limit"
+        if row.get("rejected") or prior.get("rejected"):
+            return "incomplete_path"
+    if (
+        coupled
+        and row.get("repeat", 1) > 1
+        and max(prior["equilibrium_orders"]) < 2 * row["repeat"]
+    ):
+        return "search_limit"
+    if row.get("bracket") and not all(h.get("mode_unique", True) for h in (prior, row)):
+        return "search_limit"
+    for key in ("mode_order", "governing_orders"):
+        if row.get("bracket") is not None and row.get(key) != prior.get(key):
+            return "search_limit"
+    before = prior.get("equilibria", [])
+    after = row.get("equilibria", [])
+    if coupled and (not before or not after):
+        return "unchecked"
+    if after and before:
+        # Compare the largest predicted correction on each complete path.
+        # The two searches can have different numbers of accepted steps.
+        for key in ("motion", "force"):
+            high = max(after, key=lambda c: c[key])
+            low = max(before, key=lambda c: c[key])
+            if high[key] > getattr(control, key):
+                reason = pair_reason(high, low, control)
+                if reason != "settled":
+                    return reason
+    return "settled"
+
+
 def _report(history, control):
     row = history[-1]
-    resolved = (
-        row["drift"] is not None
-        and row["drift"] <= control.stability
+    prior = history[-2] if len(history) > 1 else None
+    # Repeating a target is evidence of reaching it, never of zero load drift.
+    repeated_target = bool(
+        prior
+        and row["outcome"] in ("tested_bound", "no_loss_sampled")
+        and prior["outcome"] == row["outcome"]
+        and set(prior["orders"]) < set(row["orders"])
+        and prior.get("bound") == row.get("bound")
+    )
+    screened = (
+        (repeated_target or row["drift"] is not None and row["drift"] <= control.stability)
         and not row["edge"]
         and row.get("mode_residual", 0.0) <= np.sqrt(control.work)
         and row.get("growth", True)
@@ -80,40 +158,46 @@ def _report(history, control):
             "incomplete_path",
             "step_too_small",
         )
-        and all(passed(check, control) for check in row.get("equilibria", []))
+        and all(balanced(check, control) for check in row.get("equilibria", []))
     )
-    if "bracket" in row:
-        previous = {}
-        for sample in history:
-            values = {}
-            if sample.get("bound") is not None:
-                values["bound"] = sample["bound"]
-            if sample["estimate"] is not None:
-                name = (
-                    "prediction"
-                    if sample["outcome"] == "linear_estimate"
-                    else ("factor" if sample["outcome"] == "bracketed" else "critical")
-                )
-                values[name] = sample["estimate"]
-            sample["outputs"] = []
-            for key, value in values.items():
-                old = previous.get(key)
-                status = (
-                    "unchecked"
+    resolved = screened and all(passed(c, control) for c in row.get("equilibria", []))
+    reason = _search_reason(row, prior, control, screened)
+    previous = {}
+    for sample in history:
+        values = {}
+        if sample.get("bound") is not None:
+            values["bound"] = sample["bound"]
+        if sample["estimate"] is not None:
+            name = sample.get("quantity") or {
+                "linear_estimate": "prediction",
+                "bracketed": "factor",
+            }.get(sample["outcome"], "critical" if "bracket" in sample else "path_factor")
+            values[name] = sample["estimate"]
+        sample["outputs"] = []
+        for key, value in values.items():
+            old = previous.get(key)
+            why = reason if sample is row and old is not None else "unchecked"
+            sample["outputs"].append(
+                dict(
+                    name=key,
+                    estimate=value,
+                    previous=old,
+                    change=None if old is None or key == "bound" else abs(value - old),
+                    relative_change=sample["drift"] if key != "bound" else None,
+                    status="unchecked"
                     if old is None
-                    else ("resolved" if sample is row and resolved else "unresolved")
+                    else "resolved"
+                    if why == "settled"
+                    else "unresolved",
+                    tolerance=None
+                    if key == "bound"
+                    else control.stability * max(abs(value), abs(old or 0.0)),
+                    **label(value, why),
                 )
-                sample["outputs"].append(
-                    dict(
-                        name=key,
-                        estimate=value,
-                        previous=old,
-                        change=None if old is None else abs(value - old),
-                        status=status,
-                        tolerance=control.stability * max(abs(value), abs(old or 0.0)),
-                    )
-                )
-            previous = values
+            )
+        value = next(iter(values.values()), None)
+        sample.update(**label(value, reason if sample is row else "unchecked"))
+        previous = values
     return Convergence(
         "resolved_on_mesh" if resolved else "order_limit",
         tuple(row["orders"]),
@@ -175,6 +259,7 @@ def mode_check(state, control, solve):
         )
         row = _row(orders, value, history[-1] if history else None, "spectrum", edge)
         row["equilibrium_orders"] = list(retained)
+        row["quantity"] = "reciprocal" if hasattr(result, "reciprocal") else "stability_ratio"
         history.append(row)
     checks = (
         [report.history[-1]]
@@ -198,6 +283,9 @@ def mode_check(state, control, solve):
         or not all(passed(check, control) for check in checks)
     ):
         proof = replace(proof, status="unresolved_equilibrium")
+        history[-1].update(**label(history[-1]["estimate"], "equilibrium"))
+        for output in history[-1]["outputs"]:
+            output.update(status="equilibrium", **label(output["estimate"], "equilibrium"))
     return replace(result, convergence=proof)
 
 
@@ -295,7 +383,15 @@ def capability(model, test, control, options):
             bound=result.bound,
             sample_count=len(result.history),
             rejected=[dict(factor=f, diagnostic=msg) for f, msg in result.rejected],
-            mode_orders=[m.order for m in result.modes],
+            governing_orders=[
+                m.order
+                if m.order is not None
+                else m.orders[
+                    int(np.argmax(np.linalg.norm(m.amplitude[:, : len(m.orders)], axis=0)))
+                ]
+                for m in result.modes
+            ],
+            repeat=symmetry(model, actions)[0] or 1,
             mode_residual=max((m.residual for m in result.modes), default=0.0),
             mode_unique=len(result.modes) == 1 and not result.modes[0].clustered,
         )
@@ -428,6 +524,7 @@ def trace_check(base, increment, control, options):
             path.status,
             path.status == "step_too_small",
         )
+        row["equilibrium_orders"] = list(model.orders)
         row["equilibria"] = [
             dict(factor=p.factor, **check)
             for p in (*path.points, *path.turns)
@@ -504,6 +601,8 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             equilibrium_orders=list(retained),
             sample_count=len(result.samples),
             bracket=(result.before.factor, result.after.factor) if result.after else None,
+            mode_order=result.order,
+            mode_unique=result.order is not None,
         )
         if history and getattr(model, "space", None) and model.space.knots:
             if result.after:
@@ -517,7 +616,11 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
         history.append(row)
     proof = _report(history, control)
     if path.convergence and not path.convergence.resolved:
-        for reading in history[-1]["outputs"]:
-            reading["status"] = "equilibrium"
+        # A strict warning beyond the first crossing still belongs to the
+        # path. Keep the separate first-loss check on its audited samples.
+        if path.convergence.history[-1].get("quality") != "settled":
+            history[-1].update(**label(history[-1]["estimate"], "equilibrium"))
+            for reading in history[-1]["outputs"]:
+                reading.update(status="equilibrium", **label(reading["estimate"], "equilibrium"))
         proof = replace(proof, status="unresolved_equilibrium")
     return replace(result, convergence=proof)

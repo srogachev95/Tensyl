@@ -69,10 +69,12 @@ class CoupledBuckling:
 
         if self.required_factor is None:
             return None
-        if not self.convergence or not self.convergence.resolved:
+        if not self.convergence:
             return "unresolved"
-        bracket = (self.lower, self.upper) if self.factor is not None else None
-        return verdict(self.required_factor, self.bound, bracket, self.convergence.history)
+        row = self.convergence.history[-1]
+        return verdict(
+            self.required_factor, row.get("bound"), row.get("bracket"), self.convergence.history
+        )
 
     @property
     def max_residual(self) -> float:

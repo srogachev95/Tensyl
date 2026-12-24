@@ -18,6 +18,8 @@ def test_minimum_pressure_at_preload_and_first_event():
     full = m.capability(test, preload=preload, accuracy=opts)
     assert early.requirement == "pass"
     assert early.bound == -50000
+    assert early.convergence.history[-1]["drift"] is None
+    assert early.convergence.quantity("bound")["change"] is None
     assert early.convergence.quantity("bound")["status"] == "resolved"
     assert early.convergence.quantity("critical")["status"] == "unchecked"
     assert full.convergence.quantity("critical")["estimate"] == full.critical
@@ -63,7 +65,13 @@ def test_enriched_stage_path_with_unpressurized_shell():
         required=-1e5,
         accuracy=ts.Accuracy(max_order=6, motion=0.2, work=0.01),
     )
-    assert run.requirement == "pass", run.diagnostic
+    # A coupled stage records positivity only. Reaching the target twice
+    # does not establish separation from a missed loss of stability.
+    assert run.requirement == "unresolved"
+    assert run.bound == -1e5
+    assert run.convergence.quantity("bound")["quality"] == "estimate"
+    assert run.convergence.quantity("bound")["reason"] == "tested_limit"
+    assert run.convergence.history[-1]["drift"] is None
     for row in run.convergence.history:
         assert len(row["equilibria"]) == row["sample_count"]
         assert row["bound"] == -1e5
@@ -175,6 +183,8 @@ def test_suction_first_loss_on_a_bonded_two_strip_shell():
     assert traced.convergence is not None
     assert all(r["outcome"] == "bracketed" for r in traced.convergence.history)
     assert traced.convergence.quantity("factor")["status"] == "resolved"
+    assert [r["mode_order"] for r in traced.convergence.history] == [3, 3]
+    assert len(traced.convergence.history[-1]["mode_orders"]) > 1
     assert traced.convergence.history[-1]["mode_residual"] < np.sqrt(control.work)
     assert scan.status == full.status == traced.status == "bracketed"
     assert (scan.lower, scan.upper) == (full.lower, full.upper)
@@ -219,3 +229,38 @@ def test_patterned_cap_refines_a_failed_load_step_before_a_turn():
     assert "coupled_basis_edge" in run.findings
     assert run.critical is None and run.status == "unresolved"
     assert run.convergence.quantity("critical")["estimate"] == run.event.load
+
+
+def test_signed_endpoint_change_can_keep_a_non_straddling_decision_pending():
+    from tensyl.shells.capability import verdict
+
+    for sign in (1, -1):
+
+        def check(coarse, fine, direction=sign):
+            history = [
+                dict(quality="settled", bracket=[direction * x for x in pair])
+                for pair in (coarse, fine)
+            ]
+            return verdict(direction * 10, None, history[-1]["bracket"], history)
+
+        assert check((9.88, 9.89), (9.90, 9.91)) == "unresolved"
+        assert check((9.0, 9.01), (9.01, 9.02)) == "fail"
+        assert check((11.0, 11.01), (11.01, 11.02)) == "pass"
+        assert check((9.8, 10.2), (10.1, 10.2)) == "unresolved"
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_signed_limit_uses_both_bracket_endpoints(sign):
+    from tensyl.shells.capability import verdict
+
+    def decision(prior, current):
+        rows = [
+            dict(bracket=[sign * x for x in pair], quality="settled") for pair in (prior, current)
+        ]
+        return verdict(sign * 100, None, rows[-1]["bracket"], rows)
+
+    assert decision((90, 92), (91, 92)) == "fail"
+    assert decision((110, 111), (109, 111)) == "pass"
+    assert decision((96, 99), (98, 99)) == "unresolved"
+    assert decision((101, 104), (101, 102)) == "unresolved"
+    assert decision((99, 101), (99, 101)) == "unresolved"

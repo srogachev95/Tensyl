@@ -408,6 +408,15 @@ check = clamped.capability(test, required=-20000, accuracy=ts.Accuracy(max_order
 print(check.requirement, check.bound, check.critical)
 ```
 
+Read `check.convergence.quantity("bound")` for the signed limit, quality
+and next action. If both searches reach a target, the change in critical
+load remains unknown. For a patterned stage, the current search records
+the sign of stability at each sample without measuring the distance to
+instability. That evidence earns an estimated bound and leaves the
+requirement unresolved. Inspect the two windows and the signed loads in
+`check.convergence.history`. Widen the search on a finalist and use a
+separate capacity test if a measured crossing is needed.
+
 A verified stop gives `"pass"`, the tested bound and an empty critical
 load. An earlier verified instability gives `"fail"`. A bracket touching
 the target, missing angular evidence or a linear prediction leaves the

@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from tensyl.shells._sizing import ALLOWANCE
 from tensyl.shells.loads import Case, Edge
 from tensyl.shells.topology import Action
 
@@ -70,9 +71,10 @@ class Capability:
         """Verdict on the supplied increment. A prediction is never a verified test."""
         if self.required is None:
             return None
-        if self.method != "nonlinear" or not self.convergence or not self.convergence.resolved:
+        if self.method != "nonlinear" or not self.convergence:
             return "unresolved"
-        return verdict(self.required, self.bound, self.bracket, self.convergence.history)
+        row = self.convergence.history[-1]
+        return verdict(self.required, row.get("bound"), self.bracket, self.convergence.history)
 
     @property
     def critical(self):
@@ -96,16 +98,51 @@ class Capability:
         return pl.DataFrame(self.history)
 
 
+def interval(bracket):
+    """Magnitudes in order of increasing progress, including negative dP."""
+    return tuple(sorted(map(abs, bracket)))
+
+
+def bracket_change(history):
+    """Largest motion of either endpoint across the two final searches."""
+    if len(history) < 2 or any(not r.get("bracket") for r in history[-2:]):
+        return None
+    a, b = (interval(r["bracket"]) for r in history[-2:])
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
 def verdict(target, bound, bracket, history):
-    """Compare signed progress from a fixed preload, including both refinement levels."""
-    if bound is not None and abs(bound) >= abs(target) * (1 - 1e-13):
-        return "pass"
-    if bracket:
-        intervals = [*filter(None, (r.get("bracket") for r in history)), bracket]
-        if all(max(map(abs, b)) < abs(target) for b in intervals):
-            return "fail"
-        if all(min(map(abs, b)) > abs(target) for b in intervals):
+    """Compare signed test progress without crossing the requested cap.
+
+    A sampled bound needs its own evidence. A measured event uses the near
+    edge of the final bracket and the observed motion of both endpoints.
+    """
+    if len(history) < 2 or not np.isfinite(target) or target == 0:
+        return "unresolved"
+    if history[-1].get("quality") != "settled":
+        return "unresolved"
+    if bound is not None:
+        if (
+            all(
+                r.get("bound") is not None and r["bound"] / target >= 1 - 1e-13
+                for r in history[-2:]
+            )
+            and bound / target >= 1 - 1e-13
+        ):
             return "pass"
+        return "unresolved"
+    delta = bracket_change(history)
+    if not bracket or delta is None:
+        return "unresolved"
+    if any(x * target < 0 for r in history[-2:] for x in r["bracket"]):
+        return "unresolved"
+    coarse = interval(history[-2]["bracket"])
+    lo, hi = interval(bracket)
+    margin = ALLOWANCE * delta
+    if coarse[1] < abs(target) and hi + margin < abs(target):
+        return "fail"
+    if coarse[0] > abs(target) and lo - margin > abs(target):
+        return "pass"
     return "unresolved"
 
 
@@ -135,6 +172,22 @@ def test_limit(test):
     raise TypeError("Choose DeltaPressure or Action.")
 
 
+def search_reading(report):
+    """Export the best available estimate without promoting a bound to a load."""
+    if not report:
+        return {}
+    row = report.history[-1]
+    return dict(
+        test_quality=row["quality"],
+        test_reason=row["reason"],
+        test_action=row["action"],
+        test_modes=row.get("governing_orders", [row["mode_order"]] if "mode_order" in row else []),
+        tested_bound=row.get("bound"),
+        test_estimate=row.get("estimate"),
+        equilibrium_orders=row.get("equilibrium_orders"),
+    )
+
+
 def path_evidence(report):
     """Compact proof for sweep rows. Preserve both brackets and all rejected steps."""
     if not report:
@@ -145,6 +198,9 @@ def path_evidence(report):
             outcome=h["outcome"],
             estimate=h["estimate"],
             drift=h["drift"],
+            quality=h.get("quality", "unavailable"),
+            reason=h.get("reason", "unchecked"),
+            equilibrium_orders=h.get("equilibrium_orders", [0]),
             bracket=h["bracket"],
             bound=h["bound"],
             rejected=h["rejected"],

@@ -430,7 +430,8 @@ checks the retained free forces and moments again on a wider quadrature.
 `force` includes the added tests, grouped by physical sine and cosine
 pairs at the same station. The edge columns form a separate group.
 In an enriched basis a large individual omitted force prompts inspection.
-The common checks use balance, relative motion and correction work.
+Whole-field resolution requires balance, relative motion and correction work.
+Independent readings still require balance and correction work.
 Ordinary Fourier also requires the wider force check. Work is the elastic
 energy of the correction relative to the displacement energy. These
 are screening indicators on this mesh. A stability search needs its own
@@ -448,3 +449,23 @@ A fixed set of perturbation orders can still be used to inspect the
 shape after an automatic equilibrium hits its limit. In this case a
 linear buckling result keeps the computed reciprocal and mode. Its
 `factor` stays empty and its status records the unresolved equilibrium.
+
+### Read a capability test
+
+Compare the actual `equilibrium_orders` and perturbation `orders` in
+the history. A coupled stage with default limits normally checks through
+orders 8 and 12. On a sixfold stage that includes only one and two
+positive multiples of six. Verify the leading designs over a wider
+window. When only perturbations widen, the prestress comparison stays
+unverified. Use `quality`, `reason` and `action` for the requested
+quantity. The strict whole-field flag remains available.
+
+If a test stops at a signed limit, report the tested load and retain
+the search range. There is no measured critical load or drift. A
+patterned stage that only records the sign of stability at each step
+returns an estimated bound and keeps the requirement unresolved. It
+does not automatically load beyond the analyst's limit. An actual
+crossing must clear the target on both searches. Compare the distance
+to the closer edge of the last bracket with five times the larger
+shift in its two endpoints. This preliminary screening rule cannot
+detect an instability missed between samples.
