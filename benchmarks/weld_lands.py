@@ -145,7 +145,20 @@ def matches(row, ref):
     if row["prediction"] is None or row["status"] != ref["status"]:
         return False
     return (
-        row["reference"] == ref["reference"]
+        all(
+            row.get(key) == ref.get(key)
+            for key in (
+                "reference",
+                "angular_check",
+                "table",
+                "elements",
+                "equilibrium_orders",
+                "trial_orders",
+                "quadrature",
+                "strip_points",
+                "angles",
+            )
+        )
         and row["residual"] < 1.0e-5
         and math.isclose(row["prediction"], ref["prediction"], rel_tol=2.0e-5)
         and all(

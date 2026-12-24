@@ -236,7 +236,7 @@ also exceed the default wider force tolerance.
 
 The repository stores 54 numerical baselines in
 `benchmarks/weld_lands.jsonl`. Each line identifies the solver revision,
-drawing, mesh, result and elapsed seconds. The NASA PDF used for the
+drawing, mesh, retained and trial orders, result, angular status and elapsed seconds. The NASA PDF used for the
 transcription has SHA-256
 `ee1bf984619e5182f13c7f484e21d013e937ab0fb0ef361c117387a21e2c51ea`.
 Use the following commands to check solver drift. A successful regression

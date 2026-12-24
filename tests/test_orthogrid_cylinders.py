@@ -145,10 +145,17 @@ def test_stored_benchmarks_retain_unresolved_edges_and_support_drift_checks(monk
             assert suite["matches"](row, row)
             assert not suite["matches"](dict(row, prediction=row["prediction"] * 1.01), row)
             if row["width"]:
+                assert row["angular_check"] == "unresolved"
+                assert not suite["matches"](dict(row, angular_check="force_only"), row)
                 assert row["wider"] > 1.0e-3
                 assert not suite["matches"](dict(row, wider=0.0), row)
     # Execute an independent fresh drawing and compare its signed error.
-    first = next(suite["comparisons"](24, 96, False))
+    fresh = suite["comparisons"](24, 96, False)
+    first = next(fresh)
+    landed = next(fresh)
+    for row in (first, landed):
+        ref = suite["baseline"](24, 96)[suite["identity"](row)]
+        assert suite["matches"](row, ref)
     assert first["difference"] == pytest.approx(first["prediction"] / 3034 - 1)
 
 
