@@ -52,7 +52,7 @@ the file. Labels never rescale a number.
   the signed `pressure_gradient` acts per length along x. See the
   [full tank study](equilibrium.md#load-a-full-tank-with-a-pressure-gradient).
 - Name `cases` and `probes`. For an applied moment, lateral force, torque
-  or ring load, include `harmonics`. These are the retained equilibrium
+  or ring load, optionally prescribe `harmonics`. These are the retained equilibrium
   orders. A stability search can use a wider range. `{through: 80}` means
   every order from zero through 80. For the coupled problem use [both
   phases](coupled.md) and check the wider-space equilibrium error.
@@ -74,6 +74,31 @@ references against actual walls, support locations and probe capabilities.
 Only analysis can establish convergence. Use trusted study sizes. Reading a
 file never invokes user code or follows a model reference, but the requested
 mesh, Fourier orders and design population all consume local resources.
+
+## Control angular accuracy
+
+Omit `harmonics` on a chain or `stage.orders` on a stage for automatic
+equilibrium. Try `tensyl example patterned` for a two-tank stage with six
+seams, four pads and a single loaded arc. Remove its fixed `stage.orders`
+and edit the service job to set a resource limit.
+
+```yaml
+jobs:
+  service:
+    kind: service
+    case: ascent
+    accuracy: {max_order: 24, max_pairs: 8, guard: 2}
+```
+
+`solve`, `service`, `sweep`, `trace`, `buckling` and `capability` jobs
+accept the same optional `accuracy` mapping. Its other keys are `force`,
+`motion`, `work` and `stability`. Leave the perturbation orders out of
+a buckling or capability search to use the automatic comparison. A chain
+can also keep fixed equilibrium harmonics for that comparison. Always
+inspect the retained orders, the wider check and the job status.
+An `order_limit` gives a partial result. Replay a fixed drawing before
+interpreting local peaks at a seam. A service job can request probe
+derivatives by naming dimensions in `wrt`.
 
 ## Track the governing location
 

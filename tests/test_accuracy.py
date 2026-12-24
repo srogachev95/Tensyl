@@ -89,3 +89,25 @@ def test_sweep_uses_zoned_mass_and_retains_unresolved_estimate():
         state = replay.solve(case, accuracy=options)
         assert probe(state) == pytest.approx(row["force_at_seam"], rel=1e-9)
         assert row["equilibrium_orders"] == list(state.model.orders)
+
+
+def test_yaml_defaults_and_limit_survive_study_roundtrip():
+    import json
+
+    from tensyl import study
+
+    chain, stage = models(contrast=2.0)
+    for model in (chain, stage):
+        named = model is stage
+        case = ts.Case(name="service", axial_force=0 if named else 1e3)
+        loads = {"service": [ts.Action("b.end", axial=1e3)]} if named else {}
+        job = dict(kind="service" if named else "solve", case=case.name, accuracy={"max_pairs": 2})
+        source = study.capture(
+            model, id="auto", units="SI", cases=[case], loads=loads, jobs={"auto": job}
+        )
+        result = json.loads(study.run(study.parse(source.yaml())).json())
+        row = result["jobs"]["auto"]
+        assert result["status"] == row["status"] == "partial"
+        assert row["convergence"]["status"] == "order_limit"
+        assert row["equilibrium_orders"] == [0, 3, 6]
+        assert row["convergence"]["history"][0]["checked"] == [0, 3, 6, 9, 12]

@@ -614,7 +614,8 @@ class HarmonicModel:
         self,
         increment: Case,
         *,
-        orders: Iterable[int],
+        orders: Iterable[int] | None = None,
+        accuracy=None,
         loads: Iterable[RingAction] = (),
         preload: Case | None = None,
         preload_loads: Iterable[RingAction] = (),
@@ -640,13 +641,10 @@ class HarmonicModel:
         """
         from tensyl.shells._coupled_path import scan
 
-        return scan(
-            self,
-            increment,
-            orders=orders,
-            loads=loads,
+        options = dict(
+            loads=tuple(loads),
             preload=preload,
-            preload_loads=preload_loads,
+            preload_loads=tuple(preload_loads),
             angles=angles,
             max_factor=max_factor,
             intervals=intervals,
@@ -656,3 +654,10 @@ class HarmonicModel:
             solver=solver,
             cyclic=cyclic,
         )
+        if orders is None:
+            from tensyl.shells._refinement import fixed_path
+
+            return fixed_path(self, increment, accuracy, options)
+        if accuracy is not None:
+            raise ValueError("Choose automatic accuracy or explicit orders.")
+        return scan(self, increment, orders=orders, **options)

@@ -284,7 +284,32 @@ class Harmonics(_Spec):
     angles: PositiveInt | None = None
 
 
-class Solve(_Spec):
+class Accuracy(_Spec):
+    """Optional limits for automatic Fourier selection, shared across job types."""
+
+    max_order: PositiveInt = 48
+    max_pairs: PositiveInt = 12
+    guard: PositiveInt = 2
+    force: Ratio = 0.001
+    motion: Ratio = 0.001
+    work: Ratio = 0.0001
+    stability: Ratio = 0.005
+
+    def controls(self):
+        from tensyl.shells.accuracy import Accuracy
+
+        return Accuracy(**self.model_dump())
+
+
+class AutomaticJob(_Spec):
+    accuracy: Accuracy | None = None
+
+    @property
+    def controls(self):
+        return self.accuracy.controls() if self.accuracy is not None else None
+
+
+class Solve(AutomaticJob):
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["solve"]
     cyclic: bool = False
@@ -305,7 +330,7 @@ class Solve(_Spec):
     wrt: list[Name] | None = None
 
 
-class Buckling(_Spec):
+class Buckling(AutomaticJob):
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["buckling"]
     relative_gap: PositiveFloat | None = None
@@ -323,7 +348,7 @@ class Buckling(_Spec):
     equilibrium_tolerance: Ratio = 1.0e-5
 
 
-class Trace(_Spec):
+class Trace(AutomaticJob):
     """Follow a path through turns. Supply orders to test its first sampled loss."""
 
     kind: Literal["trace"]
@@ -344,7 +369,7 @@ class Trace(_Spec):
     mode_shapes: bool = False
 
 
-class Sweep(_Spec):
+class Sweep(AutomaticJob):
     """Pairs broadcast by default. A product varies the last axis fastest."""
 
     kind: Literal["sweep"]
@@ -447,7 +472,8 @@ class Differential(_Spec):
     ends: Ends = Field(default_factory=dict)
 
 
-class Service(_Spec):
+class Service(AutomaticJob):
+    wrt: list[Name] | None = None
     kind: Literal["service"]
     case: Name
     steps: PositiveInt = 1
@@ -455,7 +481,7 @@ class Service(_Spec):
     strength: bool = True
 
 
-class Capability(_Spec):
+class Capability(AutomaticJob):
     kind: Literal["capability"]
     test: Differential | RingAction
     parts: list[Name] | None = None

@@ -53,6 +53,10 @@ def test_repeated_trace_and_direct_search_are_coupled():
     result = chain.buckling(case, accuracy=control, intervals=2)
     assert result.lower_state.model.orders == (0, 3, 6, 9, 12)
     assert result.status == "no_loss_sampled"
+    fixed = result.lower_state.model.buckling(case, accuracy=control, intervals=2)
+    assert fixed.convergence.resolved
+    assert fixed.status == result.status
+    assert fixed.orders == result.orders
 
 
 def test_patterned_installed_restraint_can_widen_at_same_reference_load():

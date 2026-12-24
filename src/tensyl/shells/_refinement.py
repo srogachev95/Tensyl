@@ -212,3 +212,26 @@ def trace_check(base, increment, control, options):
         ]
         history.append(row)
     return replace(path, convergence=_report(history, control))
+
+
+def fixed_path(model, increment, accuracy, options):
+    """Enlarge all perturbation families on a prescribed equilibrium basis."""
+    from tensyl.shells._coupled_path import scan
+
+    control = limits(accuracy)
+    history = []
+    for n in _cutoffs(control):
+        trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
+        result = scan(model, increment, orders=trial, **options)
+        check = result.upper_check or result.lower_check
+        row = _row(
+            trial,
+            result.factor,
+            history[-1] if history else None,
+            result.status,
+            check.dominant_order >= n,
+        )
+        row["equilibria"] = _state_check(result.upper_state or result.lower_state, control)
+        row["equilibrium_orders"] = list(model.orders)
+        history.append(row)
+    return replace(result, convergence=_report(history, control))

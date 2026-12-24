@@ -138,6 +138,8 @@ def _mode(mode, shape):
 def _solution(bound, job, objects, checks, key, data):
     controls = dict(geometry=job.geometry, steps=job.steps, tolerance=job.tolerance)
     controls["loads"] = bound.loads[job.case]
+    if not bound.coupled:
+        controls["accuracy"] = job.controls
     if bound.coupled:
         controls["solver"] = job.solver
     solution = bound.model.solve(bound.cases[job.case], **controls)
@@ -281,6 +283,7 @@ def _buckling(bound, job, objects, checks, key, data):
         controls.update(
             loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
         )
+    controls["accuracy"] = job.controls
     result = bound.model.buckling(bound.cases[job.increment], **controls)
     if result.convergence and not result.convergence.resolved:
         data["status"] = "partial"
@@ -340,6 +343,8 @@ def _trace(bound, job, objects, checks, key, data):
     controls.update(
         loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
     )
+    if not bound.coupled:
+        controls["accuracy"] = job.controls
     path = bound.model.trace(
         bound.cases[job.increment], preload=bound.cases.get(job.preload), **controls
     )
@@ -398,6 +403,7 @@ def _sweep(bound, job, objects, checks, key, data):
         orders=orders(job.stability),
         candidates=job.candidates,
         loads={k: bound.loads[k] for k in job.cases if bound.loads[k]},
+        accuracy=job.controls,
         size=job.size,
         steps=job.steps,
         tolerance=job.tolerance,

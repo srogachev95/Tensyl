@@ -126,6 +126,8 @@ def bind(study, sections, model):
     for key, j in study.jobs.items():
         try:
             if j.kind == "service":
+                if j.accuracy is not None and model.width > 1:
+                    raise ValueError("Choose stage.orders or service accuracy.")
                 if j.case not in cases or not j.angles:
                     raise ValueError("Choose an existing stage case and inspection angles.")
                 model.boundary.prepare(cases[j.case])
@@ -136,6 +138,8 @@ def bind(study, sections, model):
                         loads[j.case]
                     )
             else:
+                if j.orders is not None and j.accuracy is not None:
+                    raise ValueError("Choose capability orders or accuracy.")
                 _hardware(bound, j, solve=False)
                 if j.orders is not None and not set(model.orders) <= set(orders(j.orders)) | {0}:
                     raise ValueError("Include all equilibrium orders.")
@@ -213,7 +217,10 @@ def _point(p):
 def execute(bound, job, objects, checks, key, data):
     if job.kind == "service":
         state = bound.model.solve(
-            bound.cases[job.case], loads=bound.loads[job.case], steps=job.steps
+            bound.cases[job.case],
+            loads=bound.loads[job.case],
+            steps=job.steps,
+            accuracy=job.controls,
         )
         objects[key] = state
         data.update(equilibrium_orders=state.model.orders, convergence=state.convergence)
@@ -252,6 +259,8 @@ def execute(bound, job, objects, checks, key, data):
             resolution=state.resolution(),
             findings=state.findings,
         )
+        if job.wrt is not None:
+            data["derivatives"] = state.linearize(bound.probes, wrt=job.wrt).table().to_dicts()
         if job.strength:
             data["strength"] = state.strength().to_dicts()
         return
@@ -259,6 +268,7 @@ def execute(bound, job, objects, checks, key, data):
     run = model.capability(
         test,
         orders=orders(job.orders),
+        accuracy=job.controls,
         method=job.method,
         steps=job.steps,
         tolerance=job.tolerance,

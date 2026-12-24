@@ -264,17 +264,26 @@ class PreparedStudy:
         sweep = _get(self.sweeps, job, "sweep")
         settings = self.study.jobs[job]
         assert isinstance(settings, spec.Sweep)
-        controls = settings.model_dump(include={"steps", "tolerance", "stability"})
+        controls = settings.model_dump(include={"steps", "tolerance", "stability", "accuracy"})
         return capture(
             sweep.design(index),
             id=f"{self.study.id} / {job} / {index}",
             units=self.study.units,
             cases=[self.cases[name] for name in settings.cases],
+            loads={name: self.loads[name] for name in settings.cases},
             probes=self.probes,
             jobs={name: dict(kind="solve", case=name, **controls) for name in settings.cases},
         )
 
     def _job(self, name, item):
+        if item.accuracy is not None and self.coupled and not isinstance(item, spec.Buckling):
+            raise ValueError("Choose prescribed harmonics or automatic accuracy.")
+        if (
+            isinstance(item, spec.Buckling)
+            and item.accuracy is not None
+            and item.orders is not None
+        ):
+            raise ValueError("Choose buckling orders or automatic accuracy.")
         if (
             isinstance(item, (spec.Solve, spec.Buckling))
             and item.solver == "krylov"

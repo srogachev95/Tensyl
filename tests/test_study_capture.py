@@ -48,12 +48,15 @@ def test_candidate_retains_independent_head_gauges_and_all_selected_cases():
     data = study.parse(study.example("tank")).model_dump()
     data["walls"]["sheet"]["context"] = {"response_length": 0.55}
     job = data["jobs"]["gauges"]
-    job.update(layout="product", cases=["fill", "external"], candidates=[5, 1])
+    job.update(
+        layout="product", cases=["fill", "external"], candidates=[5, 1], accuracy={"max_pairs": 5}
+    )
     job["dimensions"]["aft.thickness"] = [0.0035, 0.004]
     bound = study.prepare(study.parse(data))
     shortlist = study.run(bound, jobs="gauges").report["jobs"]["gauges"]["rows"]
     frozen = bound.candidate("gauges", 5)
     assert frozen.id.endswith("gauges / 5")
+    assert frozen.jobs["fill"].controls.max_pairs == 5
     assert len(frozen.walls) == 3 and len(frozen.materials) == 1
     result = study.run(study.parse(frozen.yaml()))
     assert result.report["status"] == "computed"
