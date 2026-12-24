@@ -64,3 +64,31 @@ def test_production_matrix_preserves_qualification_gaps():
     for r in rows:
         if r["NASA"] and r["width"] and r["side"] == "outward":
             assert r["estimate"] < 0.98 * r["NASA"]
+
+
+def test_production_pilot_retains_projection_failures_and_independent_ranking():
+    import json
+
+    root = Path(__file__).parents[1] / "benchmarks"
+    archived = [json.loads(r) for r in (root / "enriched_lands.jsonl").read_text().splitlines()]
+    patterned = [r for r in archived if "motion" in r]
+    assert len(patterned) == 48
+    assert sum(r["motion"] > 0.001 for r in patterned) == 39
+    assert sum(r["force"] > 0.001 >= r["motion"] for r in patterned) == 2
+    pilot = [json.loads(r) for r in (root / "sizing_pilot.jsonl").read_text().splitlines()]
+    series = {(tuple(r["drawing"]), r["cutoff"]): r for r in pilot}
+    assert len(series) == 21
+    assert sum(r["status"] == "unresolved" for r in pilot) == 2
+    for (drawing, n), row in series.items():
+        if n != 48:
+            continue
+        assert row["predicted"]["component"] == "radial_slope"
+        fine = series[drawing, 96]
+        # Regression envelopes on this fixed mesh, not production tolerances.
+        assert fine["estimate"] == pytest.approx(row["estimate"], rel=4e-4)
+        assert fine["rib"] == pytest.approx(row["rib"], abs=0.06)
+        if drawing[:3] == (1, "inward", 4):
+            t = drawing[3]
+            ref = samples()["Patches", "8+20", t]
+            assert fine["estimate"] == pytest.approx(ref, abs=0.5)
+            assert (fine["estimate"] > 2680) == (ref > 2680)

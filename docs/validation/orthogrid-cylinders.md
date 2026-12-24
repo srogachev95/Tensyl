@@ -339,3 +339,38 @@ residuals were 0.00433 in both searches. These runs used
 of the force criterion. They do not demonstrate convergence at the
 default motion and work thresholds. The continuation test retains both
 the omitted force and the equilibrium check used for the decision.
+
+## What drives a motion flag?
+
+Run `uv run --locked --extra solver python benchmarks/sizing_pilot.py`.
+The saved `benchmarks/sizing_pilot.jsonl` contains 21 fixed-basis attempts
+from the production equations at `b2b626f`. The mesh has 24 elements.
+The applied load is the same 1,000 kip compression for every linear
+prestress calculation. Some loads exceed the predicted instability.
+Treat those stress readings only as linear comparisons.
+
+At order 48, all seven largest predicted corrections were in radial
+slope one element inside a clamped end. The reported metric multiplies
+that slope by 162 in. For the 0.325 in inward Design 1, the order 24
+prediction was 0.781% and the observed change at 48 was 0.801%.
+The displacement field really did change. At midspan and 30 degrees
+the inward stringer fiber stress changed by just 0.0084 psi.
+
+| Drawing | Width, thickness (in) | Order 48 (kip) | Order 96 (kip) |
+| --- | --- | ---: | ---: |
+| 1 inward | 4, 0.300 | 2672.578 | 2672.387 |
+| 1 inward | 4, 0.325 | 2693.051 | 2692.874 |
+| 3 inward, eccentricity 1 | 4, 0.325 | 735.330 | 735.251 |
+| 2 inward | 1, 0.150 | 4431.292 | 4431.292 |
+| 2 inward | 4, 0.325 | 4324.336 | 4324.238 |
+| 1 outward | 4, 0.325 | 3907.182 | 3905.719 |
+| 3 inward, held out | 1, 0.400 | 674.077 | 674.073 |
+
+The two narrow lands failed the order 24 angular projection check for
+buckling. Both failures remain in the file. Between orders 48 and 96 the
+largest absolute change in load was 0.0375% of the order 48 value.
+The mid-bay stringer changes were below 0.056 psi. These seven comparisons
+cannot establish the peak stress, nonlinear capacity or the cause of
+every archived flag. The earlier archive at `dbefef0` used a different
+force normalization. Compare motion directly and keep its force counts
+separate. Use `benchmarks/six-lands.yaml` for the nonlinear service example.
