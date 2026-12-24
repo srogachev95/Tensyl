@@ -71,15 +71,17 @@ function readView(view) {
     node("option", p.name, $("part")).value = part;
     const channels = mode ? [] : [p.values.axial, p.values.radial, p.values.circumferential].map(unpack);
     const q = mode ? unpack(p.coefficients) : null;
+    const countAngles = p.angles ?? n;
+    const azimuths = p.theta ? unpack(p.theta) : null;
     for (let i = 0; i < p.u.length; i++) {
       const start = rows.length * n;
-      for (let j = 0; j < n; j++) {
+      for (let j = 0; j < countAngles; j++) {
         let mag = 0;
         for (let c = 0; c < 3; c++) {
           let u = 0;
           if (mode) {
             for (let k = 0; k < count; k++) u += q[(i * 3 + c) * count + k] * basis[j][k];
-          } else u = channels[c][i * n + j];
+          } else u = channels[c][i * countAngles + j];
           motion[(start + j) * 3 + c] = u;
           mag += u * u;
         }
@@ -90,6 +92,11 @@ function readView(view) {
       rows.push({
         part,
         local: i,
+        n: countAngles,
+        segments: countAngles === 1 ? 96 : countAngles * view.repeats,
+        theta: azimuths?.subarray(i * countAngles, (i + 1) * countAngles),
+        regions: p.regions,
+        period: TAU / view.repeats,
         x: p.x[i],
         r: p.r[i],
         u: p.u[i],
@@ -111,9 +118,13 @@ function readView(view) {
     motion,
     maxRadius,
     maxMagnitude,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
     yaw: 0.54,
     pitch: 0.26,
     wire: $("wire").checked,
+    ring: view.parts.some((p) => p.regions),
     row: 0,
     angle: 0,
   };
@@ -145,10 +156,14 @@ function selectField(key, first = false) {
         const text = view.parts[row.part].values[key];
         values = text ? unpack(text) : null;
       }
-      row.values = values?.subarray(row.local * n, (row.local + 1) * n);
+      row.values = values?.subarray(row.local * row.n, (row.local + 1) * row.n);
+      if (row.values && row.regions) {
+        const support = view.parts[row.part].region_fields;
+        for (let j = 0; j < row.n; j++) if (!support[row.regions[j]].includes(key)) row.values[j] = NaN;
+      }
     }
     if (!row.values) continue;
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < row.n; j++) {
       const val = row.values[j];
       if (val < min) {
         min = val;
@@ -167,7 +182,7 @@ function selectField(key, first = false) {
   $("mid").textContent = number(((s.palette.low + s.palette.high) * factor) / 2, 4);
   $("high").textContent = number(s.palette.high * factor, 4) + " " + unit;
   $("identity").textContent = field.label;
-  if (first || !rows[s.row].values) {
+  if (first || !Number.isFinite(rows[s.row].values?.[s.angle % rows[s.row].n])) {
     const hit = Math.abs(max) >= Math.abs(min) ? s.max : s.min;
     s.row = hit[0];
     s.angle = hit[1];
@@ -207,7 +222,7 @@ function choose(index) {
   const { mode } = s;
   $("station").max = s.rows.length - 1;
   $("angular").hidden = s.n === 1;
-  $("angle").max = s.segments - 1;
+  $("axis").hidden = s.n === 1;
   $("scaleLabel").textContent = mode ? "Relative shape" : "Displacement scale";
   $("amplify").value = mode ? 48 : 0;
   amplify();
@@ -215,9 +230,14 @@ function choose(index) {
   const c = view.case;
   if (mode) {
     label = (view.coupled ? "Dominant order " : "Order ") + view.order + " · " + words(view.search);
-    $("sub").textContent = "Relative mode shape · arbitrary phase and amplitude";
+    $("sub").textContent =
+      (view.method === "frozen"
+        ? "Frozen prestress"
+        : view.method === "path"
+          ? "Path stability"
+          : "Updated tangent") + " · relative shape and arbitrary phase";
   } else {
-    label = c.name + " · " + view.geometry + " equilibrium";
+    label = (view.at ?? c.name) + " · " + view.geometry + " equilibrium";
     const info = [];
     if (view.search) info.push(words(view.search) + " · last lower sample");
     if (c.pressure) info.push(number(c.pressure * (si ? 1e-3 : 1)) + (si ? " kPa" : " psi"));
@@ -228,13 +248,67 @@ function choose(index) {
   }
   $("caption").textContent = label;
   review();
-  selectField(mode ? "radial" : (initial ?? "N22"), true);
+  if (s.ring) {
+    const index = view.parts.findIndex((p) => p.regions);
+    s.row = s.rows.findIndex((r) => r.part === index) + Math.floor(view.parts[index].u.length / 2);
+    const r = s.rows[s.row];
+    s.angle = nearest(r, (r.theta[0] + r.theta[r.regions.indexOf("acreage") - 1]) / 2, "land");
+    selectField("N11");
+  } else selectField(mode ? "radial" : (initial ?? "N22"), true);
 }
 
 function amplify() {
   const f = Number($("amplify").value) / 100;
   s.scale = s.maxMagnitude ? (f * s.maxRadius * 0.38) / s.maxMagnitude : 0;
   $("scale").textContent = s.mode ? number(f * 38, 3) + "% of radius" : number(s.scale, 4) + "×";
+}
+
+function moveStation(index) {
+  const from = s.rows[s.row];
+  const theta = angleAt(from, s.angle),
+    region = from.regions?.[s.angle % from.n];
+  s.row = index;
+  s.angle = nearest(s.rows[index], theta, region);
+}
+
+function lineSamples() {
+  const current = s.rows[s.row];
+  const j = s.angle % current.n;
+  const az = angleAt(current, s.angle);
+  if (!s.ring) {
+    return s.rows.map((r, i) => {
+      const k = i === s.row ? s.angle : nearest(r, az, current.regions?.[j]);
+      return {
+        i,
+        k,
+        x: r.x,
+        value: r.values?.[k % r.n],
+        end: r.end,
+        part: r.part,
+        region: r.regions?.[k % r.n],
+      };
+    });
+  }
+  const offset = s.angle - j;
+  const list = [];
+  // Put the seam inside a bay, so a plot shows both faces of every land.
+  const first = current.regions
+    ? Math.floor((current.n + current.regions.lastIndexOf("land") + 1) / 2)
+    : 0;
+  for (let q = 0; q < current.n; q++) {
+    const index = (first + q) % current.n;
+    const k = offset + index;
+    const x = angleAt(current, k) - (index >= first && first > 0 ? current.period : 0);
+    list.push({
+      i: s.row,
+      k,
+      profileAngle: x,
+      x: (x * 360) / TAU,
+      value: current.values?.[index],
+      region: current.regions?.[index],
+    });
+  }
+  return list;
 }
 
 // Chart each side of a common node at its own sampled value.
@@ -248,10 +322,11 @@ function profile() {
   canvas.height = h * dpi;
   ctx.scale(dpi, dpi);
   ctx.font = "12px -apple-system,system-ui,sans-serif";
-  const { rows, range, angle, n, factor } = s;
-  const j = angle % n;
+  const { range, factor } = s;
+  const rows = (s.profile = lineSamples());
+  const current = rows.find((p) => p.i === s.row && p.k === s.angle);
   const start = rows[0].x,
-    lengthX = rows.at(-1).x - start;
+    lengthX = s.ring ? 360 / s.view.repeats : rows.at(-1).x - start;
   const [min, max] = range;
   const span = max - min || Math.max(1, Math.abs(min));
   const left = Math.max(
@@ -263,8 +338,15 @@ function profile() {
     top = 16;
   const x = (v) => left + ((v - start) / lengthX) * (right - left);
   const y = (v) => top + (bottom - top) * (0.5 + ((min + max) / 2 - v) / span);
-  s.toX = (px) => start + clamp((px - left) / (right - left), 0, 1) * lengthX;
   s.toY = y;
+  s.toPixel = x;
+  if (s.ring) {
+    ctx.fillStyle = css("tint");
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i - 1].region === "land" && rows[i].region === "land")
+        ctx.fillRect(x(rows[i - 1].x), top, x(rows[i].x) - x(rows[i - 1].x), bottom - top);
+    }
+  }
   ctx.strokeStyle = css("line");
   ctx.fillStyle = css("quiet");
   ctx.textAlign = "right";
@@ -279,7 +361,7 @@ function profile() {
   ctx.textAlign = "center";
   for (let i = 0; i <= ticks; i++) {
     const v = start + (lengthX * i) / ticks;
-    ctx.fillText(number(v, 4), x(v), h - 7);
+    ctx.fillText(number(Math.abs(v) < 1e-12 * lengthX ? 0 : v, 4), x(v), h - 7);
   }
   for (let i = 1; i < rows.length; i++) {
     if (rows[i].part !== rows[i - 1].part) {
@@ -296,38 +378,61 @@ function profile() {
   ctx.beginPath();
   let last;
   for (const r of rows) {
-    if (!r.values) {
+    if (!Number.isFinite(r.value)) {
       last = null;
       continue;
     }
     const xx = x(r.x),
-      yy = y(r.values[j]);
-    if (!last || last.end) ctx.moveTo(xx, yy);
+      yy = y(r.value);
+    if (!last || last.end || last.region !== r.region) ctx.moveTo(xx, yy);
     else ctx.lineTo(xx, yy);
     last = r;
   }
+  if (s.ring && last && Number.isFinite(rows[0].value) && last.region === rows[0].region)
+    ctx.lineTo(x(start + lengthX), y(rows[0].value));
   ctx.stroke();
-  const r = rows[s.row];
+  const r = current;
   ctx.lineWidth = 1;
   ctx.strokeStyle = css("focus");
   ctx.beginPath();
   ctx.moveTo(x(r.x), top - 4);
   ctx.lineTo(x(r.x), bottom + 4);
   ctx.stroke();
-  if (r.values) {
+  if (Number.isFinite(r.value)) {
     ctx.beginPath();
-    ctx.arc(x(r.x), y(r.values[j]), 4, 0, TAU);
+    ctx.arc(x(r.x), y(r.value), 4, 0, TAU);
     ctx.fillStyle = css("focus");
     ctx.fill();
   }
 }
 
 function update() {
-  const { view, rows, row, angle, mode, unit, n, segments, factor } = s;
+  const { view, rows, row, angle, mode, unit, n, factor } = s;
   const r = rows[row],
     part = view.parts[r.part],
-    res = view.resolution[r.part];
-  const theta = (TAU * angle) / segments;
+    region = r.regions?.[angle % r.n],
+    res = view.resolution.find((v) => v.part === part.name && (v.region ?? undefined) === region);
+  const theta = angleAt(r, angle);
+  $("angle").max = r.segments - 1;
+  $("edges").hidden = !region;
+  if (region) {
+    const jump = r.regions.indexOf("acreage");
+    const count = r.regions.indexOf("land", jump);
+    const stride = count < 0 ? r.n : count;
+    const edge = angle - (angle % stride) + jump;
+    for (const [id, target] of [
+      ["landEdge", edge - 1],
+      ["bayEdge", edge],
+    ]) {
+      $(id).onclick = () => {
+        s.angle = target;
+        update();
+      };
+      $(id).setAttribute("aria-pressed", angle === target ? "true" : "false");
+    }
+  }
+  $("axis").textContent = s.ring ? "Meridian" : "Ring";
+  $("axis").title = s.ring ? "Plot the meridian at this azimuth" : "Plot the ring at this station";
   $("part").value = r.part;
   $("station").value = row;
   $("angle").value = angle;
@@ -335,22 +440,32 @@ function update() {
   $("next").disabled = row + 1 === rows.length;
   $("position").textContent = number(r.x, 7) + " " + length;
   $("azimuth").textContent = degrees(theta);
-  const value = r.values?.[angle % n];
+  const raw = r.values?.[angle % r.n];
+  const value = Number.isFinite(raw) ? raw : null;
   $("value").textContent = value == null ? "Unavailable" : number(value * factor, 7);
   $("unit").textContent = value == null ? "" : unit;
   $("details").replaceChildren();
+  if (region) {
+    detail("Region", region === "land" ? "Land" : "Acreage");
+    detail("N11 pickup", number(part.pickup[r.local], 6));
+  }
   detail("Parameter u", number(r.u, 7));
   detail("Radius", number(r.r, 6) + " " + length);
   if (mode) {
     detail("Node", r.local);
     detail("Factor", number(view.factor, 7));
-    detail("Bracket", number(view.lower, 7) + " – " + number(view.upper, 7));
+    if (view.lower != null)
+      detail(
+        view.method === "path" ? "Before / after" : "Bracket",
+        number(view.lower, 7) + " → " + number(view.upper, 7),
+      );
     detail("Mode share", number(res.participation * 100, 4) + "%");
     if (view.case.pressure && view.factor != null) {
-      const pressure = view.preload.pressure + view.factor * view.case.pressure;
+      const pressure = (view.preload?.pressure ?? 0) + view.factor * view.case.pressure;
       detail("Ideal pressure", number(pressure * (si ? 1e-3 : 1), 6) + (si ? " kPa" : " psi"));
     }
   } else {
+    if (view.path_factor != null) detail("Load factor", number(view.path_factor, 7));
     detail("Element / side", Math.floor(r.local / view.samples) + " / " + r.side);
     detail("Energy share", number(res.participation * 100, 4) + "%");
   }
@@ -365,16 +480,22 @@ function update() {
     detail("Wider residual", number(search.equilibrium_residual, 4));
     if (search.ratio <= 0) flags.push("A nonpositive coupled direction was found.");
   }
-  if (mode && view.coupled) detail("Wider residual", number(view.equilibrium_residual, 4));
+  if (mode && view.coupled) detail("Trial residual", number(view.equilibrium_residual, 4));
+  const extra = source.report?.jobs[view.name]?.equilibrium_check;
+  if (extra) detail("Check orders residual", number(extra.residual, 4));
   if (mode && view.factor == null)
     flags.push("Unresolved search. This trial shape carries no critical factor.");
 
   if (value == null) flags.push("Gray parts have no matching feature.");
-  if (res.findings.length) flags.push("Review " + res.findings.map(words).join(", ") + ".");
+  if (res.findings.includes("review_land_boundary"))
+    flags.push("Check stress on both sides of the land.");
+  const other = res.findings.filter((key) => key !== "review_land_boundary");
+  if (other.length) flags.push("Review " + other.map(words).join(", ") + ".");
   if (part.missing.length) flags.push(part.missing.map(words).join(", ") + ".");
   $("advice").textContent = flags.join(" ");
-  $("curve").textContent =
-    "Meridian · x (" + length + ")" + (n > 1 ? " at " + degrees(theta) : "") + " · " + unit;
+  $("curve").textContent = s.ring
+    ? (view.repeats > 1 ? "Sector" : "Ring") + " · θ (°) · " + unit
+    : "Meridian · x (" + length + ")" + (n > 1 ? " at " + degrees(theta) : "") + " · " + unit;
   profile();
   selection(s);
 }
@@ -386,6 +507,7 @@ function review() {
     ? "Tested orders " + view.trial.join(", ")
     : view.samples +
       " samples per element · " +
+      (view.parts.some((p) => p.regions) ? "up to " : "") +
       view.angles +
       " azimuth" +
       (view.angles === 1 ? "" : "s") +
@@ -396,7 +518,7 @@ function review() {
   const pair = (value) => (value ? value.map((x) => number(x, 4)).join(" / ") : "—");
   for (const r of view.resolution)
     rows.push([
-      r.part,
+      r.part + (r.region ? " · " + r.region : ""),
       number(r.participation * 100, 4) + "%",
       number(r.peak_u),
       pair(r.pitch),
@@ -491,6 +613,7 @@ function record() {
           u: p.u,
           side: p.side,
           theta: p.theta,
+          region: p.region,
           quantity: p.quantity,
           member: p.member,
           fiber: p.fiber,
@@ -505,6 +628,15 @@ function record() {
         job.rows,
         true,
       );
+    if (job.pickup) records(name + " · N11 load pickup", job.pickup, false);
+    if (job.points) records(name + " · Equilibrium path · " + words(job.termination), job.points, false);
+    if (job.turns?.length)
+      records(
+        name + " · Turning points",
+        job.turns.map(({ probes, ...point }) => ({ ...point, ...probes })),
+        true,
+      );
+    if (job.loss) records(name + " · First loss · " + words(job.loss.status), job.loss.samples, false);
     if (job.derivatives) records(name + " · Sensitivities", job.derivatives, false);
     if (job.strength) records(name + " · Sampled extremes", job.strength, false);
     if (job.samples)
@@ -533,18 +665,35 @@ function record() {
 }
 
 function exportProfile() {
-  const { rows, view, field, angle, segments, n, unit, factor } = s;
-  const csv = [["part_index", "element_or_node", "u", "side", "x", "radius", "theta", field.key, unit]];
-  for (const r of rows) {
-    const v = r.values?.[angle % n];
+  const { rows, view, field, unit, factor } = s;
+  const csv = [
+    [
+      "part_index",
+      "element_or_node",
+      "u",
+      "side",
+      "region",
+      "x",
+      "radius",
+      "theta",
+      "profile_theta",
+      field.key,
+      unit,
+    ],
+  ];
+  for (const { i, k, value, profileAngle } of s.profile) {
+    const r = rows[i];
+    const v = Number.isFinite(value) ? value : null;
     csv.push([
       r.part,
       s.mode ? r.local : Math.floor(r.local / view.samples),
       r.u,
       r.side,
+      r.regions?.[k % r.n],
       r.x,
       r.r,
-      (angle * TAU) / segments,
+      angleAt(r, k),
+      profileAngle ?? angleAt(r, k),
       v,
       v == null ? null : v * factor,
     ]);
@@ -558,14 +707,15 @@ function controls() {
     project(s, false);
   };
   const move = (step) => {
-    s.row = clamp(s.row + step, 0, s.rows.length - 1);
+    moveStation(clamp(s.row + step, 0, s.rows.length - 1));
     update();
   };
-  $("home").onclick = () => {
-    s.yaw = 0.54;
-    s.pitch = 0.26;
+  const fit = (yaw, pitch) => {
+    Object.assign(s, { yaw, pitch, zoom: 1, panX: 0, panY: 0 });
     project(s, false);
   };
+  $("home").onclick = () => fit(0.54, 0.26);
+  $("end").onclick = () => fit(Math.PI / 2, 0);
   $("wire").onchange = () => {
     s.wire = $("wire").checked;
     project(s, false);
@@ -586,7 +736,7 @@ function controls() {
   $("previous").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("station").oninput = (e) => {
-    s.row = Number(e.target.value);
+    moveStation(Number(e.target.value));
     update();
   };
   $("angle").oninput = (e) => {
@@ -596,30 +746,63 @@ function controls() {
   $("part").onchange = (e) => {
     const p = Number(e.target.value);
     const offset = s.rows.findIndex((r) => r.part === p);
-    s.row = offset + Math.floor(s.view.parts[p].u.length / 2);
+    moveStation(offset + Math.floor(s.view.parts[p].u.length / 2));
     update();
   };
   $("field").onchange = (e) => selectField(e.target.value);
   $("csv").onclick = exportProfile;
+  $("axis").onclick = () => {
+    s.ring = !s.ring;
+    update();
+  };
   $("plot").onpointerdown = (e) => {
-    const x = s.toX(e.offsetX);
     let best = Infinity;
-    for (const [i, r] of s.rows.entries()) {
-      const value = r.values?.[s.angle % s.n];
-      if (value == null) continue;
-      const dist = Math.abs(r.x - x) / s.rows.at(-1).x + Math.abs(s.toY(value) - e.offsetY) * 1e-7;
+    for (const { i, k, x, value } of s.profile) {
+      const dist =
+        Math.abs(s.toPixel(x) - e.offsetX) +
+        (Number.isFinite(value) ? Math.abs(s.toY(value) - e.offsetY) : 1000) * 1e-6;
       if (dist < best) {
         best = dist;
         s.row = i;
+        s.angle = k;
       }
     }
     update();
   };
-  let down, frame;
+  let down, frame, zoomEnd;
   const canvas = $("shell");
+  canvas.ondblclick = () => fit(0.54, 0.26);
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const scale =
+        clamp(s.zoom * Math.exp(-0.0025 * e.deltaY * (e.deltaMode === 1 ? 16 : 1)), 0.5, 12) / s.zoom;
+      s.panX += (1 - scale) * (e.offsetX - canvas.clientWidth / 2 - s.panX);
+      s.panY += (1 - scale) * (e.offsetY - s.originY - s.panY);
+      s.zoom *= scale;
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          project(s, true);
+        });
+      clearTimeout(zoomEnd);
+      zoomEnd = setTimeout(() => project(s, false), 100);
+    },
+    { passive: false },
+  );
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
-    down = { x: e.clientX, y: e.clientY, yaw: s.yaw, pitch: s.pitch, drag: false };
+    down = {
+      x: e.clientX,
+      y: e.clientY,
+      yaw: s.yaw,
+      pitch: s.pitch,
+      panX: s.panX,
+      panY: s.panY,
+      pan: e.shiftKey || e.button === 1,
+      drag: false,
+    };
   };
   canvas.onpointermove = (e) => {
     if (!down) return;
@@ -627,8 +810,13 @@ function controls() {
       y = e.clientY - down.y;
     if (!down.drag && Math.hypot(x, y) < 3) return;
     down.drag = true;
-    s.yaw = down.yaw + x / 140;
-    s.pitch = clamp(down.pitch + y / 140, -Math.PI / 2, Math.PI / 2);
+    if (down.pan) {
+      s.panX = down.panX + x;
+      s.panY = down.panY + y;
+    } else {
+      s.yaw = down.yaw + x / 140;
+      s.pitch = clamp(down.pitch + y / 140, -Math.PI / 2, Math.PI / 2);
+    }
     if (!frame)
       frame = requestAnimationFrame(() => {
         frame = null;
@@ -666,7 +854,9 @@ if (source.views.length) {
   $("workspace").hidden = false;
   for (const [index, v] of source.views.entries()) {
     const label =
-      v.name + (v.kind === "mode" ? " · " + (v.coupled ? "dominant " : "") + "n = " + v.order : "");
+      v.name +
+      (v.at ? " · " + v.at : "") +
+      (v.kind === "mode" ? " · " + (v.coupled ? "dominant " : "") + "n = " + v.order : "");
     const button = node("button", label, $("cases"));
     button.onclick = () => choose(index);
   }

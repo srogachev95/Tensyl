@@ -144,6 +144,7 @@ class Land:
         """At least four divisions in each strip, including both edges."""
         centers, width = self._intervals(radius, repeat, region)
         n = max(4, int(np.ceil(angles * np.max(width) / (self.period * len(centers)))))
+        n += n % 2  # Include the exact strip center as well as both limits.
         # Reuse a single angular basis where the width is constant.
         if np.ptp(width) == 0.0:
             radius = np.ravel(radius)[0]

@@ -16,6 +16,40 @@ function unpack(text) {
   return Float64Array.from({ length: bytes.length / 8 }, (_, i) => data.getFloat64(i * 8, true));
 }
 
+// Each part has its own nodal azimuths. The two limits of a land
+// share a location, but can carry different stress and line force.
+function angleAt(row, j) {
+  if (!row.theta) return (TAU * j) / row.segments;
+  return row.theta[j % row.n] + Math.floor(j / row.n) * row.period;
+}
+
+function nearest(row, theta, preferred) {
+  if (!row.theta)
+    return ((Math.round((theta * row.segments) / TAU) % row.segments) + row.segments) % row.segments;
+  const period = row.period;
+  let sector = Math.floor((theta - row.theta[0]) / period);
+  let local = theta - sector * period;
+  let low = 0,
+    high = row.n - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (row.theta[mid] < local) low = mid + 1;
+    else high = mid;
+  }
+  let best = Infinity,
+    hit = 0;
+  for (let k = low - 2; k <= low + 2; k++) {
+    const j = (k + row.n) % row.n;
+    const distance = Math.abs(row.theta[j] + Math.floor(k / row.n) * period - local);
+    const score = distance + (preferred && preferred !== row.regions[j] ? 1e-12 : 0);
+    if (score < best) {
+      best = score;
+      hit = sector * row.n + k;
+    }
+  }
+  return ((hit % row.segments) + row.segments) % row.segments;
+}
+
 function colourScale(low, high) {
   const signed = low < 0 && high > 0;
   const stops = signed
@@ -65,14 +99,18 @@ function project(s, interactive) {
     yMax = -Infinity;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    for (let j = 0; j < a; j++) {
-      const m = n === 1 ? 0 : j % n;
+    for (let j = 0; j < row.segments; j++) {
+      const m = j % row.n;
       const k = 3 * (i * n + m);
       const x = row.x + motion[k] * scale;
       const r = row.r + motion[k + 1] * scale;
       const u = motion[k + 2] * scale;
-      const y = r * cos[j] - u * sin[j];
-      const z = r * sin[j] + u * cos[j];
+      const uniform = !row.theta && row.segments === a;
+      const theta = uniform ? 0 : angleAt(row, j);
+      const c = uniform ? cos[j] : Math.cos(theta);
+      const sn = uniform ? sin[j] : Math.sin(theta);
+      const y = r * c - u * sn;
+      const z = r * sn + u * c;
       const d = x * sy + y * cy;
       const v = 4 * (i * a + j);
       const px = (verts[v] = x * cy - y * sy);
@@ -87,10 +125,11 @@ function project(s, interactive) {
   }
   const top = (document.getElementById("viewhead").offsetHeight + 20) * dpi;
   const room = Math.max(30 * dpi, height - top - 54 * dpi);
-  const fit = Math.min((width * 0.91) / (xMax - xMin), (room * 0.96) / (yMax - yMin));
+  s.originY = (top + room / 2) / dpi;
+  const fit = s.zoom * Math.min((width * 0.91) / (xMax - xMin), (room * 0.96) / (yMax - yMin));
   for (let k = 0; k < verts.length; k += 4) {
-    verts[k] = width / 2 + (verts[k] - (xMin + xMax) / 2) * fit;
-    verts[k + 1] = top + room / 2 + (verts[k + 1] - (yMin + yMax) / 2) * fit;
+    verts[k] = width / 2 + s.panX * dpi + (verts[k] - (xMin + xMax) / 2) * fit;
+    verts[k + 1] = top + room / 2 + s.panY * dpi + (verts[k + 1] - (yMin + yMax) / 2) * fit;
     verts[k + 2] *= fit;
   }
 
@@ -151,9 +190,11 @@ function project(s, interactive) {
 
   for (let i = 0; i < rows.length - 1; i++) {
     if (rows[i].end) continue;
-    for (let j = 0; j < a; j++) {
+    const row = rows[i];
+    for (let j = 0; j < row.segments; j++) {
+      if (row.regions && row.regions[j % row.n] !== row.regions[(j + 1) % row.n]) continue;
       const u = i * a + j,
-        v = i * a + ((j + 1) % a);
+        v = i * a + ((j + 1) % row.segments);
       triangle(u, v, u + a);
       triangle(u + a, v, v + a);
     }
@@ -171,18 +212,27 @@ function project(s, interactive) {
       const y = Math.round(verts[p + 1] * (1 - t) + verts[q + 1] * t);
       const z = verts[p + 2] * (1 - t) + verts[q + 2] * t;
       const index = y * width + x;
+      if (x < 0 || x >= width || y < 0 || y >= height) continue;
       if (z + 1.5 < depth[index] || pick[index] < 0) continue;
       for (let c = 0; c < 3; c++) image[4 * index + c] *= opacity;
     }
   }
   if (!interactive) {
     for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.regions && !row.end) {
+        for (let j = 0; j < row.segments; j++) {
+          if (row.regions[j % row.n] !== row.regions[(j + 1) % row.n])
+            drawEdge(i * a + j, (i + 1) * a + j, 0.67);
+        }
+      }
       const joint = i > 0 && rows[i].part !== rows[i - 1].part;
       if (
         joint ||
         (s.wire && (!view.samples || rows[i].local % view.samples === 0 || i === rows.length - 1))
       ) {
-        for (let j = 0; j < a; j++) drawEdge(i * a + j, i * a + ((j + 1) % a), joint ? 0.52 : 0.76);
+        for (let j = 0; j < row.segments; j++)
+          drawEdge(i * a + j, i * a + ((j + 1) % row.segments), joint ? 0.52 : 0.76);
       }
     }
   }

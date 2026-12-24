@@ -85,3 +85,48 @@ def test_two_phase_solution_is_portable_without_a_study(tmp_path):
     np.testing.assert_allclose(y[16, 0], s.membrane_force[:, 0], rtol=1e-10, atol=1e-6)
     with pytest.raises(TypeError, match="solutions"):
         ts.write_html(tmp_path / "bad.html", spec.base, units="SI")
+
+
+def test_regional_readings_match_the_two_limits_and_a_linear_prediction(tmp_path):
+    pytest.importorskip("jax")
+    run = study.run(study.parse(study.example("lands")))
+    views = payload(run.write_html(tmp_path / "zoned.html"))["views"]
+    nonlinear, linear, mode = views
+    assert mode["method"] == "frozen" and mode["order"] == 12
+    assert mode["factor"] == run.checks["proportional"].factor
+    for result, view in zip(run.objects.values(), (nonlinear, linear), strict=True):
+        part = view["parts"][0]
+        angles = array(part["theta"]).reshape(len(part["u"]), -1)
+        field = array(part["values"]["N11"]).reshape(angles.shape)
+        i = part["u"].index(0.5) + 1  # right element limit
+        j = part["regions"].index("acreage")
+        assert angles[i, j // 2] == 0
+        assert angles[i, j - 1] == pytest.approx(angles[i, j], abs=1.0e-14)
+        assert angles[i, j] == pytest.approx(2 / 107.95, abs=1.0e-14)
+        for pos in (j - 1, j):
+            probe = result.at("wall", u=0.5, theta=angles[i, pos], region=part["regions"][pos])
+            assert field[i, pos] == pytest.approx(probe.membrane_force[0], rel=1.0e-12)
+        assert field[i, j - 1] < 2 * field[i, j]
+        assert part["pickup"][i] == pytest.approx(
+            result.pickup("wall", u=0.5)["pickup"][0], rel=1.0e-12
+        )
+        for code, channel in view["fields"].items():
+            if channel["group"] == "Member":
+                assert code not in part["region_fields"]["land"]
+                assert code in part["region_fields"]["acreage"]
+    assert field.shape[1] == part["angles"]
+
+
+def test_traced_branch_and_its_first_loss_are_distinct_views(tmp_path):
+    pytest.importorskip("jax")
+    run = study.run(study.parse(study.example("cap")))
+    a, b, mode = payload(run.write_html(tmp_path / "cap.html"))["views"]
+    assert [a["at"], b["at"]] == ["Turn 1", "Turn 2"]
+    assert mode["factor"] < b["path_factor"] < a["path_factor"]
+    assert mode["method"] == "path" and mode["order"] == 2
+    loss = run.checks["snap"]
+    assert [mode["lower"], mode["upper"]] == [loss.before.factor, loss.after.factor]
+    # A study labels views by job, a standalone path by increment.
+    assert mode["name"] == "snap"
+    standalone = payload(ts.write_html(tmp_path / "loss.html", loss, units="SI"))
+    assert standalone["views"] == [dict(mode, name="outside")]

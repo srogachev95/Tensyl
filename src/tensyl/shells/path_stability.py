@@ -46,6 +46,14 @@ class PathBuckling:
     path_status: str
 
     @property
+    def increment(self):
+        return self.before._branch.increment
+
+    @property
+    def preload(self):
+        return self.before._branch.preload
+
+    @property
     def status(self) -> str:
         if any(p.equilibrium_residual > self.equilibrium_tolerance for p in self.samples):
             return "unresolved_equilibrium"

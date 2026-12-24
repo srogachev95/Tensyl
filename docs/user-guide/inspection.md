@@ -72,3 +72,31 @@ and equilibrium orders. In a search with no upper witness the inspector
 shows the last lower equilibrium. Read `search` before drawing a conclusion.
 A study includes all requested rows even when the browser shows only the
 first hundred. Filter a large population before exporting.
+
+## Inspect the force jump at a weld land
+
+Run `tensyl example lands | tensyl run --html lands.html --format text`.
+The first view opens at the middle of the land and the middle of the
+barrel. **Land edge** and **Bay edge** read the two physical sections
+at the same angle. The field uses the signed `N11` at that point.
+[Pickup](lands.md#how-much-force-does-the-land-pick-up) compares the
+integrated means over all the lands and the remaining acreage at the
+selected station. It can be unavailable under load reversal.
+
+The ring chart shows one complete equilibrium sector. Shading marks
+each land, and each boundary has two samples. Gray areas, gaps in the
+line and empty CSV cells mean the feature is unavailable. Toggle to
+**Meridian** for the axial profile. On a taper that view takes the closest
+sample in angle at each station. The CSV records the actual angle in
+radians, the region and the meridional side of each sample. In the ring
+plot the sector can wrap inside a bay. Plot against `profile_theta` to
+keep both sides of the jump together. It differs from `theta` by a
+whole sector where the plot wraps.
+
+Use **End** to look along the axis, scroll to zoom about the cursor,
+Shift-drag to pan and **Fit** to restore the original view. For a
+`trace` job the inspector opens the equilibria at the turning points
+or the final step if there are no turns. The first sampled loss gets
+a separate mode view when available. Compare the two factors on the
+[cap example](continuation.md). A frozen prestress prediction has
+no load bracket. Its view identifies the method explicitly.

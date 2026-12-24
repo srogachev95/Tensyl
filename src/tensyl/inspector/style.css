@@ -229,6 +229,7 @@ details {
   z-index: 1;
   pointer-events: none;
 }
+#end,
 #home {
   pointer-events: auto;
   padding-inline: 13px;

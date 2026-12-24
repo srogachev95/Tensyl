@@ -13,6 +13,8 @@ import numpy as np
 if TYPE_CHECKING:
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells.coupled import HarmonicSolution
+    from tensyl.shells.path_stability import PathBuckling
+    from tensyl.shells.prestress import LinearBuckling
     from tensyl.shells.solution import Solution
     from tensyl.shells.stability import BucklingResult
 
@@ -33,7 +35,6 @@ def _field(view, label, group, key, unit, *, feature=None):
 
 def _solution(view, state, count, angles):
     from tensyl.shells.sampling import base_model
-    from tensyl.shells.strength import _metrics
 
     base = base_model(state)
     view.update(
@@ -47,66 +48,132 @@ def _solution(view, state, count, angles):
         resolution=state.resolution(samples_per_element=count, angles=angles),
         samples=count,
     )
+    view["angles"] = 0
     for name in base.assembly.parts:
-        s = state.sample(name, samples_per_element=count, angles=angles)
-        x = s.x[..., 0].ravel()
-        view["angles"] = s.theta.shape[-1]
+        land = getattr(state.model, "lands", {}).get(name)
+        zones = ("land", "acreage") if land else (None,)
+        samples = [
+            state.sample(name, samples_per_element=count, angles=angles, region=region)
+            for region in zones
+        ]
+        ref = samples[0]
         values = {}
         missing = []
-        part = dict(
+        fields = []
+        for sample in samples:
+            absent = []
+            fields.append(_fields(view, sample, absent))
+            prefix = f"{sample.region} · " if sample.region else ""
+            missing.extend(prefix + k for k in absent)
+        part: dict = dict(
             name=name,
-            x=x,
-            r=s.radius[..., 0].ravel(),
-            u=s.u[..., 0].ravel(),
+            x=ref.x[..., 0].ravel(),
+            r=ref.radius[..., 0].ravel(),
+            u=ref.u[..., 0].ravel(),
             values=values,
             missing=missing,
+            angles=sum(s.theta.shape[-1] for s in samples),
         )
+        view["angles"] = max(view["angles"], part["angles"])
         view["parts"].append(part)
-        for k, key in enumerate(("axial", "radial", "circumferential")):
-            _field(view, key.capitalize(), "Translation", key, "displacement")
-            values[key] = _pack(s.displacement[..., k])
-        for k, component in enumerate(("11", "22", "12")):
-            for label, field, unit in (
-                ("Strain", s.strain, "strain"),
-                ("Curvature", s.curvature, "curvature"),
-            ):
-                key = label.lower() + component
-                text = {
-                    ("Strain", "12"): "Engineering shear",
-                    ("Curvature", "12"): "Engineering twist",
-                }.get((label, component), label + " " + component)
-                _field(view, text, "Kinematics", key, unit)
-                values[key] = _pack(field[..., k])
-        for (feature, index, label, fiber, _, _, key), field in _metrics(s, "wall", missing):
-            if feature == "section":
-                code = _field(view, key, "Section", key, "line" if key[0] == "N" else "moment")
-            else:
-                unit = {"axial_force": "force", "torque": "couple", "bending_moment": "couple"}.get(
-                    key, "stress"
-                )
-                group = "Ply" if feature == "layer" else "Member"
-                title = f"{group} {index + 1}" + (f" · {label}" if label else "")
-                measure = {
-                    "sigma11": "σ₁₁",
-                    "sigma22": "σ₂₂",
-                    "tau12": "τ₁₂",
-                    "von_mises": "von Mises",
-                }.get(key, key.replace("_", " "))
-                code = _field(
-                    view,
-                    f"{title} / {fiber} / {measure}",
-                    group,
-                    key,
-                    unit,
-                    feature=(feature, index, label, fiber),
-                )
-            values[code] = _pack(field)
+        if land is None:
+            values.update({k: _pack(v) for k, v in fields[0].items()})
+            continue
+        # Interleave the closed intervals of each strip and the acreage
+        # following it. Keep *both* limits, including the sector seam.
+        copies = land.count // view["repeats"]
+        part["theta"] = _zip_regions(copies, [s.theta for s in samples])
+        part["regions"] = [
+            s.region for s in samples for _ in range(s.theta.shape[-1] // copies)
+        ] * copies
+        part["region_fields"] = {
+            s.region: list(keys) for s, keys in zip(samples, fields, strict=True)
+        }
+        for k in dict.fromkeys(code for keys in fields for code in keys):
+            # Missing features occupy a masked slot. No user-visible
+            # zero is substituted for a rib on the plain land.
+            values[k] = _zip_regions(
+                copies,
+                [
+                    items[k] if k in items else np.zeros_like(s.theta)
+                    for s, items in zip(samples, fields, strict=True)
+                ],
+            )
+        sides = np.arange(len(part["u"])) % count == count - 1
+        ratios = np.empty(sides.size)
+        for left in (True, False):
+            mask = sides == left
+            table = state.pickup(name, u=part["u"][mask], side="left" if left else "right")
+            ratios[mask] = table["pickup"].to_numpy()
+        part["pickup"] = ratios
+
+
+def _zip_regions(copies, arrays):
+    strips = [a.reshape(-1, copies, a.shape[-1] // copies) for a in arrays]
+    return _pack(np.concatenate(strips, axis=-1))
+
+
+def _fields(view, s, missing):
+    from tensyl.shells.strength import _metrics
+
+    values = {}
+    for k, key in enumerate(("axial", "radial", "circumferential")):
+        _field(view, key.capitalize(), "Translation", key, "displacement")
+        values[key] = s.displacement[..., k]
+    for k, component in enumerate(("11", "22", "12")):
+        for label, field, unit in (
+            ("Strain", s.strain, "strain"),
+            ("Curvature", s.curvature, "curvature"),
+        ):
+            key = label.lower() + component
+            text = {
+                ("Strain", "12"): "Engineering shear",
+                ("Curvature", "12"): "Engineering twist",
+            }.get((label, component), label + " " + component)
+            _field(view, text, "Kinematics", key, unit)
+            values[key] = field[..., k]
+    for (feature, index, label, fiber, _, _, key), field in _metrics(s, "wall", missing):
+        if feature == "section":
+            code = _field(view, key, "Section", key, "line" if key[0] == "N" else "moment")
+        else:
+            unit = {"axial_force": "force", "torque": "couple", "bending_moment": "couple"}.get(
+                key, "stress"
+            )
+            group = "Ply" if feature == "layer" else "Member"
+            title = f"{group} {index + 1}" + (f" · {label}" if label else "")
+            measure = {
+                "sigma11": "σ₁₁",
+                "sigma22": "σ₂₂",
+                "tau12": "τ₁₂",
+                "von_mises": "von Mises",
+            }.get(key, key.replace("_", " "))
+            code = _field(
+                view,
+                f"{title} / {fiber} / {measure}",
+                group,
+                key,
+                unit,
+                feature=(feature, index, label, fiber),
+            )
+        values[code] = field
+    return values
 
 
 def _mode(view, result, mode):
-    from tensyl.shells.sampling import base_model
+    from tensyl.shells.path_stability import PathBuckling
+    from tensyl.shells.prestress import LinearBuckling
 
-    assembly = base_model(result.lower_state).assembly
+    assembly = mode._mesh.assembly
+    if isinstance(result, PathBuckling):
+        lower = result.before.factor
+        upper = result.after.factor if result.after else None
+        method = "path"
+    elif isinstance(result, LinearBuckling):
+        lower = upper = None
+        method = "frozen"
+    else:
+        lower, upper = result.lower, result.upper
+        method = "updated"
     coupled = hasattr(mode, "coefficients")
     if coupled:
         orders = mode.orders
@@ -125,10 +192,11 @@ def _mode(view, result, mode):
         kind="mode",
         coupled=coupled,
         case=result.increment,
-        preload=result.preload,
+        preload=getattr(result, "preload", None),
+        method=method,
         search=result.status,
-        lower=result.lower,
-        upper=result.upper,
+        lower=lower,
+        upper=upper,
         factor=result.factor,
         order=order,
         orders=orders,
@@ -161,6 +229,8 @@ def _mode(view, result, mode):
 
 def _views(name, result, samples=4, angles=None):
     from tensyl.shells._coupled_path import CoupledBuckling
+    from tensyl.shells.path_stability import PathBuckling
+    from tensyl.shells.prestress import LinearBuckling
     from tensyl.shells.sampling import FieldQueries
     from tensyl.shells.stability import BucklingResult
 
@@ -171,19 +241,22 @@ def _views(name, result, samples=4, angles=None):
         view = blank()
         _solution(view, result, samples, angles)
         return [view]
-    if not isinstance(result, (BucklingResult, CoupledBuckling)):
+    if isinstance(result, (BucklingResult, PathBuckling)):
+        modes = result.modes
+    elif isinstance(result, CoupledBuckling):
+        modes = (result.upper_check,) if result.upper_check is not None else ()
+    elif isinstance(result, LinearBuckling):
+        modes = (result,)
+    else:
         raise TypeError("Supply shell solutions or buckling searches.")
-    modes = (
-        result.modes
-        if isinstance(result, BucklingResult)
-        else (result.upper_check,)
-        if result.upper_check is not None
-        else ()
-    )
     if not modes:
         view = blank()
-        _solution(view, result.lower_state, samples, angles)
-        view.update(search=result.status, lower=result.lower)
+        if isinstance(result, PathBuckling):
+            _solution(view, result.before.solution(), samples, angles)
+            view.update(search=result.status, lower=result.before.factor)
+        else:
+            _solution(view, result.lower_state, samples, angles)
+            view.update(search=result.status, lower=result.lower)
         return [view]
     out = []
     for mode in modes:
@@ -229,12 +302,25 @@ def _study(path, run):
             views += _views(key, result, job.samples_per_element, job.angles)
         elif job.kind == "buckling":
             views += _views(key, result)
+        elif job.kind == "trace":
+            for i, point in enumerate(result.turns or (result.points[-1],), 1):
+                label = f"Turn {i}" if result.turns else "Last step"
+                field = _views(key, point.solution())[0]
+                field.update(at=label, path_factor=point.factor)
+                views.append(field)
+        if key in run.checks:
+            views += _views(key, run.checks[key])
     return _save(path, run.report["id"], run.report["units"], views, run.report)
 
 
 def write_html(
     path: str | Path,
-    *results: Solution | HarmonicSolution | BucklingResult | CoupledBuckling,
+    *results: Solution
+    | HarmonicSolution
+    | BucklingResult
+    | CoupledBuckling
+    | PathBuckling
+    | LinearBuckling,
     units: Literal["SI", "in-lbf"],
     title: str = "Shell analysis",
     samples_per_element: int = 4,

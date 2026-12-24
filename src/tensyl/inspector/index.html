@@ -36,7 +36,10 @@
         <div id="viewport">
           <div id="viewhead">
             <div><strong id="caption"></strong><div id="sub"></div></div>
-            <button id="home">Fit</button>
+            <div class="spread">
+              <button id="end" title="Look along the axis">End</button>
+              <button id="home">Fit</button>
+            </div>
           </div>
           <canvas id="shell" aria-label="Shell contour. Drag to orbit. Select a point or use the controls beside the shell."></canvas>
           <div class="bottom">
@@ -44,7 +47,7 @@
               <div id="key"></div>
               <div class="ticks"><span id="low"></span><span id="mid"></span><span id="high"></span></div>
             </div>
-            <small id="rotate">Drag to orbit · Select to inspect</small>
+            <small id="rotate">Orbit · Scroll to zoom · Shift-drag to pan</small>
           </div>
         </div>
         <div class="control">
@@ -72,6 +75,10 @@
         <div id="angular">
           <div class="spread"><label for="angle">Azimuth</label><output for="angle" id="azimuth"></output></div>
           <input type="range" id="angle" min="0" step="1">
+          <div class="pair" id="edges" hidden>
+            <button id="landEdge" title="Sample the land at its positive edge">Land edge</button>
+            <button id="bayEdge" title="Sample the acreage at the same angle">Bay edge</button>
+          </div>
         </div>
         <dl id="details"></dl>
         <div id="advice"></div>
@@ -79,9 +86,12 @@
       <section id="profile">
         <div class="spread">
           <h2 id="curve"></h2>
-          <button id="csv">Profile CSV ↓</button>
+          <div class="spread">
+            <button id="axis" hidden>Ring</button>
+            <button id="csv">Profile CSV ↓</button>
+          </div>
         </div>
-        <canvas id="plot" aria-label="Meridional profile at the selected azimuth. Select a station to inspect."></canvas>
+        <canvas id="plot" aria-label="Profile at the selected station or azimuth. Select a sample to inspect."></canvas>
       </section>
     </div>
     <section id="evidence">

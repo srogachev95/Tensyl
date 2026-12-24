@@ -20,6 +20,7 @@ from tensyl.shells._kernel import _density
 from tensyl.shells._matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells._mesh import Mesh
 from tensyl.shells.kinematics import measures
+from tensyl.shells.loads import Case
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -34,6 +35,7 @@ class LinearBuckling(HarmonicShape):
 
     orders: tuple[int, ...]
     angles: int
+    increment: Case
     reciprocal: float
     sign_resolved: bool
     residual: float
@@ -224,6 +226,7 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
     return LinearBuckling(
         pencil.orders,
         pencil.angles,
+        state.case,
         mu,
         resolved,
         residual,
