@@ -50,7 +50,7 @@ Changelog = "https://github.com/srogachev95/Tensyl/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 solver = [
-    "jax>=0.7.2",
+    "jax>=0.8.0",
     "polars>=1.30",
     "scipy>=1.15",
 ]

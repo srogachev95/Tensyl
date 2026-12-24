@@ -142,14 +142,16 @@ def test_stream_nonlinear_cases_and_replay_physical_probes():
     assert table["positive_definite"].null_count() == 6
     assert table["movement"].null_count() == 6
     # A different final chunk can place a matrix product on another SIMD lane.
-    from polars.testing import assert_frame_equal
-
-    assert_frame_equal(
-        population.solve(cases, size=7, probes=probes, start=2, stop=6),
-        table.slice(4, 8),
-        rel_tol=1e-12,
-        abs_tol=1e-12,
-    )
+    repeated = population.solve(cases, size=7, probes=probes, start=2, stop=6)
+    expected = table.slice(4, 8)
+    assert repeated.schema == expected.schema
+    for name, dtype in table.schema.items():
+        a, b = repeated[name], expected[name]
+        if dtype.is_float():
+            assert a.is_null().equals(b.is_null())
+            np.testing.assert_allclose(a.to_numpy(), b.to_numpy(), rtol=1e-12, atol=1e-12)
+        else:
+            assert a.equals(b)
     for i in (0, 5, 10):
         model = population.design(i)
         for j, case in enumerate(cases):

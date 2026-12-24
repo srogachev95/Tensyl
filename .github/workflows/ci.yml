@@ -38,7 +38,7 @@ jobs:
         run: uv run ty check
 
       - name: Test
-        run: uv run pytest
+        run: uv run --locked --extra solver pytest
 
       - name: Build docs
         run: uv run mkdocs build --strict
@@ -69,7 +69,7 @@ jobs:
         run: uv sync --dev --extra solver --locked --python ${{ matrix.python-version }}
 
       - name: Test
-        run: uv run --python ${{ matrix.python-version }} pytest
+        run: uv run --locked --extra solver --python ${{ matrix.python-version }} pytest
 
   package:
     name: Package
@@ -111,6 +111,9 @@ jobs:
           assert tensyl.__version__
           assert stiffness.A.shape == (3, 3)
           PY
+          /tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py
+          uv pip install --python /tmp/tensyl-wheel-smoke/bin/python "$(realpath dist/tensyl-*.whl)[solver]"
+          /tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py --solver
 
       - name: Upload distributions
         uses: actions/upload-artifact@v7

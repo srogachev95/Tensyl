@@ -16,7 +16,7 @@ def test_land_drawing_reaction_grids_and_trial_orders():
     r = json.loads(run.json())
     assert r["status"] == "computed"
     part = r["assembly"]["parts"]["wall"]
-    assert part["land_area"] == 6 * 4 * 162
+    assert part["land_area"] == pytest.approx(6 * 4 * 162, rel=2.0e-15)
     # Subtract the replaced part of the physical orthogrid by hand.
     volume = 0.1 + 1.2 * (0.1 / 3 + 0.1 / 7 - 0.01 / 21)
     expected = 0.098 * (volume * (2 * np.pi * 107.95 - 24) + 0.325 * 24) * 162

@@ -1343,7 +1343,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jax", marker = "extra == 'solver'", specifier = ">=0.7.2" },
+    { name = "jax", marker = "extra == 'solver'", specifier = ">=0.8.0" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "polars", marker = "extra == 'solver'", specifier = ">=1.30" },
     { name = "pydantic", specifier = ">=2.12" },
