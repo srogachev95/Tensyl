@@ -26,6 +26,7 @@ _SINE_REMAINDER = np.array([(-1) ** i / factorial(2 * i + 3) for i in range(17)]
 
 def _trig(x, a):
     """Stable basis of span(1, x, cos(ax), sin(ax)) and its derivatives."""
+    x, a = np.broadcast_arrays(x, a)
     angle = a * x
     zero = np.zeros_like(x)
     one = np.ones_like(x)
@@ -39,19 +40,26 @@ def _trig(x, a):
     )
 
 
+def _transform(angle):
+    values, derivatives, _ = _trig(np.array([0.0, 1.0]), angle)
+    C = np.stack(
+        (values[..., 0, :], derivatives[..., 0, :], values[..., 1, :], derivatives[..., 1, :]),
+        axis=-2,
+    )
+    return np.linalg.solve(C, np.broadcast_to(_EYE, C.shape))
+
+
 @lru_cache(maxsize=128)
 def _cardinal(angle: float):
-    values, derivatives, _ = _trig(np.array([0.0, 1.0]), angle)
-    C = np.stack((values[0], derivatives[0], values[1], derivatives[1]))
-    return np.linalg.solve(C, _EYE)
+    return _transform(angle)
 
 
 def _basis(x, angle):
     # A cubic cannot represent the displacement of a rigidly rotating
     # ellipse. Interpolate in the exact generating space on curved elements.
-    if not angle:
+    if not np.any(angle):
         return _HERMITE(x), _HERMITE(x, 1), _HERMITE(x, 2)
-    mapping = _cardinal(angle)
+    mapping = _transform(angle) if np.ndim(angle) else _cardinal(float(angle))
     phi, d, dd = (a @ mapping for a in _trig(x, angle))
     # Exact endpoints prevent roundoff leakage from a neighboring slope.
     for edge in (0, 1):
@@ -74,9 +82,12 @@ def interpolate(part: Shell, element, local):
     n = part.elements
     element = np.asarray(element)
     local = np.asarray(local)
-    u = (element[..., None] + local) / n
+    u = part._parameter(element, local)
+    indices = element[..., None] + [0, 1]
+    nodes = part.stations[indices]
+    delta = nodes[..., 1] - nodes[..., 0]
     profile = meridian(part.surface, u)
-    ends = meridian(part.surface, (element[..., None] + [0, 1]) / n)
+    ends = meridian(part.surface, nodes)
     tangent = profile.tangent
     reference = np.stack(
         (profile.radius, tangent[..., 0], tangent[..., 1], profile.curvature[..., 0]), axis=-1
@@ -91,14 +102,19 @@ def interpolate(part: Shell, element, local):
         slope[..., :2, origin + 1] = ends.tangent[..., end, :]
         slope[..., :2, origin + 3] = ends.normal[..., end, :]
         slope[..., 2, origin + 5] = 1.0
-        slope *= ends.speed[..., end, None, None] / n
+        slope *= (ends.speed[..., end] * delta)[..., None, None]
 
-    phi, first, second = _basis(local, _sweep_angle(part.surface) / n)
-    # d²u/ds² = (u'' - u' J'/J) / J² with J the local arc speed.
-    log_speed = (profile.x_u * profile.x_uu + profile.radius_u * profile.radius_uu) / (
-        n * profile.speed**2
+    angle = _sweep_angle(part.surface)
+    phi, first, second = _basis(
+        local, angle / n if part.cluster is None else angle * delta[..., None]
     )
-    jac = profile.speed / n
+    # d²u/ds² = (u'' - u' J'/J) / J² with J the local arc speed.
+    log_speed = (
+        delta[..., None]
+        * (profile.x_u * profile.x_uu + profile.radius_u * profile.radius_uu)
+        / profile.speed**2
+    )
+    jac = profile.speed * delta[..., None]
     shape = np.empty(u.shape + (3, 4))
     shape[..., 0, :] = phi
     shape[..., 1, :] = first / jac[..., None]
@@ -191,7 +207,7 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         weights.append(jac * reference[..., 0] * w / 2)
         references.append(reference)
         shapes.append(shape)
-        profile = assembly.at(name, u=np.arange(n + 1) / n)
+        profile = assembly.at(name, u=part.stations)
         points = np.stack(
             (profile.x, profile.radius, *np.moveaxis(profile.tangent, -1, 0)), axis=-1
         )

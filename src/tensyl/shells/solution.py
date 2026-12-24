@@ -89,13 +89,15 @@ def station(model, part, *, u, side):
     coords = _real(u, "u").copy()
     positions = model.assembly.at(part, u=coords)
     shell = model.assembly.parts[part]
-    n = shell.elements
-    t = coords.ravel() * n
-    nearest = np.rint(t)
-    t = np.where(np.abs(t - nearest) < 8 * np.finfo(float).eps * n, nearest, t)
-    i = np.floor(t) if side == "right" else np.ceil(t) - 1
-    i = np.clip(i.astype(int), 0, n - 1)
-    ref, shape, _ = interpolate(shell, i, (t - i)[:, None])
+    nodes = shell.stations
+    t = coords.ravel()
+    # Snap only arithmetic roundoff at a mesh node, before choosing a side.
+    nearest = np.searchsorted(nodes, t)
+    for j in (nearest, nearest - 1):
+        t = np.where(abs(t - nodes[j]) <= 8 * np.finfo(float).eps, nodes[j], t)
+    i = np.clip(np.searchsorted(nodes, t, side=side) - 1, 0, shell.elements - 1)
+    local = (t - nodes[i]) / (nodes[i + 1] - nodes[i])
+    ref, shape, _ = interpolate(shell, i, local[:, None])
     m = model._mesh
     return coords, positions, shell, ref, shape, m.spans[part].start + i
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -28,11 +28,15 @@ class Shell:
     The radius locates the section datum, normally the skin midplane.
     Axis 1 runs toward increasing axial station and axis 2 toward
     decreasing azimuth. Elements count meridional intervals only.
+    Cluster nodes at one or both ends without changing the definition
+    of u. Read stations for the exact element boundaries in part coordinates.
     """
 
     surface: Profile
     section: PreparedSection
     elements: int = 32
+    cluster: Literal["start", "end", "both"] | None = None
+    stations: np.ndarray = field(init=False, repr=False, compare=False)
     length: float = field(init=False, repr=False)
     arc_length: float = field(init=False, repr=False)
     area: float = field(init=False, repr=False)
@@ -47,6 +51,25 @@ class Shell:
             or self.elements < 1
         ):
             raise ValueError("elements must be a positive integer.")
+        if self.cluster not in (None, "start", "end", "both"):
+            raise ValueError("Use cluster='start', 'end', 'both' or None for uniform intervals.")
+        u = np.arange(self.elements + 1) / self.elements
+        # Keep refinement nested and the shortest parameter interval at
+        # least 1/32 of uniform. Without this floor the bending terms grow
+        # as N^6 at a clustered end. See the joint sensitivity benchmark.
+        if self.cluster == "start":
+            u = np.maximum(u**2, u / 32)
+        elif self.cluster == "end":
+            u = 1 - np.maximum((1 - u) ** 2, (1 - u) / 32)
+        elif self.cluster == "both":
+            half = np.minimum(u, 1 - u)
+            mapped = np.maximum(np.sin(np.pi / 2 * half) ** 2, half / 32)
+            u = np.where(u < 0.5, mapped, 1 - mapped)
+        u[0], u[-1] = 0.0, 1.0
+        if not np.all(np.diff(u) > 0.0):
+            raise ValueError("Element stations are indistinguishable. Reduce the element count.")
+        u.setflags(write=False)
+        object.__setattr__(self, "stations", u)
         profile = meridian(self.surface, (_POINTS + 1) / 2)
         speed = profile.speed
         r = profile.radius
@@ -54,6 +77,13 @@ class Shell:
         object.__setattr__(self, "arc_length", float(_WEIGHTS @ speed / 2))
         object.__setattr__(self, "area", float(np.pi * (_WEIGHTS @ (r * speed))))
         object.__setattr__(self, "volume", float(0.5 * np.pi * (_WEIGHTS @ (r * r * profile.x_u))))
+
+    def _parameter(self, element, local):
+        if self.cluster is None:
+            return (element[..., None] + local) / self.elements
+        a = self.stations[element, None]
+        b = self.stations[element + 1, None]
+        return np.where(local == 1.0, b, a + (b - a) * local)
 
     @property
     def mass(self) -> float | None:

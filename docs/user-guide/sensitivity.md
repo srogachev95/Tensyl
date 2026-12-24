@@ -111,6 +111,33 @@ The refined derivative is about a quarter of the coarse prediction.
 Check the sign, scale, mesh and [local validity of smearing](resolution.md).
 Use a separate detailed analysis for attachment stresses.
 
+### Clustering at the joint
+
+For the same problem, put the shortest elements at the change of
+section. Run `uv run --extra solver python benchmarks/sensitivity.py`
+to reproduce the step-size, uniform-mesh and graded-mesh checks.
+
+```python
+graded = model.remesh(cluster={"base": "end", "tube": "start"})
+reading = graded.solve(case).linearize(targets, wrt="tube.total_height")
+print(reading.gradient("tip"))
+```
+
+| Meridional elements | Tip stress (MPa) | Derivative (MPa per mm) |
+|---:|---:|---:|
+| 32 | −4.80205 | +0.027022 |
+| 64 | −4.79994 | +0.026785 |
+| 128 | −4.79975 | +0.026765 |
+| 256 | −4.79968 | +0.026759 |
+| 512 | −4.79966 | +0.026757 |
+
+In this problem 64 clustered elements agree with 512 to about 0.11%
+in the derivative. An earlier unrestricted quadratic spacing gave
+an unresolved derivative at 256 elements and failed equilibrium at 384.
+The [spacing floor](assembly.md#resolve-a-short-boundary-layer)
+keeps the minimum parameter interval proportional to \(1/N\).
+Inspect the residual and verify any governing short waves independently.
+
 ### What is differentiated
 
 Let \(q\) denote the independent free coordinates, \(x\) the selected

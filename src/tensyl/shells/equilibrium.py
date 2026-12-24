@@ -109,8 +109,34 @@ class PreparedAssembly:
         """Multiply every meridional element count at fixed drawing, quadrature and cuts."""
         if type(factor) is not int or factor < 2:
             raise ValueError("Use an integer factor of at least 2.")
+        return self.remesh(
+            elements={key: factor * shell.elements for key, shell in self.assembly.parts.items()}
+        )
+
+    def remesh(
+        self,
+        *,
+        elements: Mapping[str, int] | None = None,
+        cluster: Mapping[str, Literal["start", "end", "both"] | None] | None = None,
+    ) -> PreparedAssembly:
+        """Set selected part counts or concentrate nodes at the named ends.
+
+        The part coordinate u, drawing dimensions, supports and quadrature
+        stay fixed. Pass None for a part to restore uniform spacing.
+        """
+        counts = {} if elements is None else elements
+        spacing = {} if cluster is None else cluster
+        if not isinstance(counts, Mapping) or not isinstance(spacing, Mapping):
+            raise TypeError("Use mappings from part names to element counts or clustering.")
+        requested = counts.keys() | spacing.keys()
+        if not requested or not requested <= self.assembly.parts.keys():
+            raise ValueError(f"Specify parts from {tuple(self.assembly.parts)}.")
         parts = {
-            key: replace(shell, elements=factor * shell.elements)
+            key: replace(
+                shell,
+                elements=counts.get(key, shell.elements),
+                cluster=spacing.get(key, shell.cluster),
+            )
             for key, shell in self.assembly.parts.items()
         }
         return Assembly(parts).prepare(

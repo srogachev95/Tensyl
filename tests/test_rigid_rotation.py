@@ -32,7 +32,8 @@ def _rotation(x, r):
         ts.CircularArc(radius_start=1.0, radius=2.0, angle_start=-0.4, angle_end=0.2),
     ],
 )
-def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface):
+@pytest.mark.parametrize("cluster", [None, "start", "both"])
+def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface, cluster):
     from tensyl.shells._harmonics import basis, fields
     from tensyl.shells._mesh import discretize
     from tensyl.shells.kinematics import measures
@@ -41,6 +42,7 @@ def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface):
         surface=surface,
         section=ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3))),
         elements=3,
+        cluster=cluster,
     )
     m = discretize(ts.Assembly({"part": part}), 5)
     q = np.empty((len(m.nodes), 6, 5))

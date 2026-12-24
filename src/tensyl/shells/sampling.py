@@ -169,7 +169,7 @@ class FieldQueries:
         base = base_model(self)
         model = self.model
         e = np.arange(shell.elements)
-        u = (e[:, None] + local) / shell.elements
+        u = shell._parameter(e, local)
         profile = base.assembly.at(part, u=u)
         ref, shape, _ = interpolate(shell, e, local)
         mesh = base._mesh

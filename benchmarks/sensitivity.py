@@ -46,6 +46,15 @@ def main():
                 )
             print(f"  relative step {step:g}, relative difference {error:.3g}")
 
+    graded = model.remesh(cluster={"base": "end", "tube": "start"})
+    for level in (1, 2, 4, 8, 16):
+        m = graded if level == 1 else graded.refine(level)
+        g = m.solve(case).linearize(targets, wrt=key)
+        print(
+            f"{32 * level} elements clustered at joint, tip {g.values[0]:.8g}, "
+            f"height derivative {g.jacobian[0, 0]:.8g}, residual {g.residual:.3g}"
+        )
+
 
 if __name__ == "__main__":
     main()

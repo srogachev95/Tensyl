@@ -126,7 +126,8 @@ def _report(
 ):
     section = mesh.assembly.parts[part].section
     pitch, source, height = _geometry(section)
-    u = np.linspace(0.0, 1.0, 2 * mesh.assembly.parts[part].elements + 1)
+    bounds = mesh.assembly.parts[part].stations
+    u = np.r_[bounds, 0.5 * (bounds[:-1] + bounds[1:])]
     ks, kh = np.max(abs(mesh.assembly.at(part, u=u).curvature), axis=0)
     h_ratio = None if height is None else float(max(ks, kh) * height)
     p_ratio = None if pitch is None else (float(ks * pitch[0]), float(kh * pitch[1]))
@@ -196,15 +197,15 @@ def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThreshold
         norm = float(np.sum(area * sq))
         peak = variation = elements = None
         if norm > np.finfo(float).eps ** 2 * total:
+            shell = mesh.assembly.parts[part]
+            u = shell._parameter(np.arange(len(sq)), stations)
             i, j = np.unravel_index(np.argmax(sq), sq.shape)
             if np.ptp(sq) > 1e-10 * np.max(sq):
-                peak = float((i + stations[j]) / len(sq))
+                peak = float(u[i, j])
             s = float(np.sqrt(np.sum(area * meridional[span]) / norm) / np.pi)
             h = float(np.sqrt(np.sum(area * angular[span]) / norm) / np.pi)
             variation = (s, h)
-            size = mesh.assembly.at(
-                part, u=(np.arange(len(sq))[:, None] + stations) / len(sq)
-            ).speed / len(sq)
+            size = mesh.assembly.at(part, u=u).speed * np.diff(shell.stations)[:, None]
             rate = float(np.sqrt(np.sum(area * meridional[span] * size**2) / norm) / np.pi)
             if rate:
                 elements = 1.0 / rate

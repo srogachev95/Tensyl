@@ -50,6 +50,35 @@ arcs use the tangent angle from the positive axis toward increasing
 radius, in radians. A circular ogive attached to a barrel starts at angle
 zero and turns toward negative angles. Stop before a sharp tip.
 
+## Resolve a short boundary layer
+
+By default a shell divides its parameter \(u\) into equal intervals.
+To concentrate elements near a cut or a change of stiffness, set
+`cluster="start"`, `"end"` or `"both"` when creating a `Shell`.
+`shell.stations` gives the actual boundaries in the same coordinate.
+The choice changes only the mesh. A probe at a given \(u\) stays at
+the same physical location.
+
+```python
+coarse = tank.prepare()
+graded = coarse.remesh(
+    elements={"barrel": 64},
+    cluster={"aft": "end", "barrel": "both", "forward": "start"},
+)
+fine = graded.refine(2)
+```
+
+The grid starts at \(s=i/N\). At the start use \(u=s^2\), and at
+the end reflect this map. To cluster at both ends use
+\(u=\sin^2(\pi s/2)\). In the clustered region the distance to an
+end in parameter space has a floor of 1/32 of the corresponding uniform
+distance. This numerical choice limits the growth in bending stiffness
+with decreasing element length. It also preserves existing nodes under
+integer refinement. Excessive grading can still create conditioning
+problems. Compare forces, stresses and wavelengths in the coarser
+interior as well as at the joint. See the
+[derivative refinement study](sensitivity.md#clustering-at-the-joint).
+
 ## Connect an interior ring
 
 `tank.joints` lists the adjacent part pairs. For example,
