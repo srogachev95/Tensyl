@@ -87,7 +87,7 @@ def test_peak_at_grid_change_and_mode_localization():
     )
     m = model._mesh
     q = np.zeros((m.size, 1))
-    q[len(m.nodes) // 2 * 6 + 2, 0] = 1
+    q[m.translations[len(m.nodes) // 2, 1], 0] = 1
     left, right = mode_resolution(m, [8], q, ts.ValidityThresholds())
     assert left.participation == pytest.approx(0.5)
     assert left.participation + right.participation == pytest.approx(1.0)
@@ -96,7 +96,7 @@ def test_peak_at_grid_change_and_mode_localization():
     assert right.pitch_source == "continuous" and right.p_over_R is None
     assert right.height == 0.003
     q[:] = 0
-    q[4 * 6 + 2, 0] = 1
+    q[m.translations[4, 1], 0] = 1
     left, right = mode_resolution(m, [8], q, ts.ValidityThresholds())
     assert right.participation == 0 and right.half_wave is None
     assert right.findings == ("response_unresolved",)

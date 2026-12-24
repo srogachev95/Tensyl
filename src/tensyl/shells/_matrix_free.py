@@ -43,6 +43,7 @@ class CoupledStability:
     _amplitude: np.ndarray = field(repr=False)
     _mesh: Mesh = field(repr=False)
     _direction: np.ndarray = field(repr=False)
+    _local: np.ndarray | None = field(repr=False)
 
     @property
     def dominant_order(self) -> int:
@@ -55,12 +56,12 @@ class CoupledStability:
         """Measure the combined shape including both phases of every trial order."""
         q = self._amplitude
         complex_q = np.column_stack((q[:, 0], q[:, 1::2] - 1j * q[:, 2::2]))
-        return mode_resolution(self._mesh, self.orders, complex_q, thresholds)
+        return mode_resolution(self._mesh, self.orders, complex_q, thresholds, local=self._local)
 
     def at(self, theta):
         """Relative nodal perturbation in axial, radial, positive azimuthal order."""
         basis = _harmonics.basis(self.orders, _real(theta, "theta"))
-        nodal = self._amplitude.reshape(-1, 6, self._amplitude.shape[1])[:, ::2]
+        nodal = self._amplitude[self._mesh.translations]
         return np.einsum("...k,ijk->...ij", basis[..., 0, :], nodal)
 
 
@@ -171,6 +172,9 @@ class CoupledTangent(LinearOperator):
         self.local = q[m.indices].reshape(len(m.indices), -1)
         self.args = base._args(state.case, 1.0)
         self.phi = _harmonics.basis(self.orders, np.arange(angles) * 2 * np.pi / (angles * repeat))
+        self.joint = m.joints.harmonic(self.local, self.phi) if m.joints else None
+        if self.joint:
+            self.local = self.joint.local
         self._mesh = m
         self._indices = m.indices
         # Re-evaluate equilibrium against additional test functions.
@@ -178,6 +182,9 @@ class CoupledTangent(LinearOperator):
         applied = np.zeros_like(q)
         applied[:, indices] = model._forces(state.case, state.loads).reshape(m.size, model.width)
         raw = _harmonics.residual(self.local, *self.args, phi=self.phi)
+        self.raw = raw
+        if self.joint:
+            raw = self.joint.adjoint(raw)
         imbalance = self.metric.constrain(self._scatter(raw) - applied)
         scale = max(base._load_scale(state.case), float(np.max(abs(applied))))
         self.equilibrium_residual = float(np.max(abs(imbalance / base._scale[:, None]))) / (
@@ -187,15 +194,18 @@ class CoupledTangent(LinearOperator):
     def _scatter(self, local):
         values = local.reshape(-1, 12, self.metric.columns)
         total = np.zeros(self.metric.raw)
-        total[:-6] += values[:, :6].reshape(-1, self.metric.columns)
-        total[6:] += values[:, 6:].reshape(-1, self.metric.columns)
+        total[self._indices[:, :6]] += values[:, :6]
+        total[self._indices[:, 6:]] += values[:, 6:]
         return total
 
     def _matvec(self, x):
         self.products += 1
         q = self.metric.expand(np.ravel(x))
         v = q[self._indices].reshape(self.local.shape)
-        actions = _harmonics.product(self.local, v, *self.args, phi=self.phi)
+        direction = self.joint.direct(v) if self.joint else v
+        actions = _harmonics.product(self.local, direction, *self.args, phi=self.phi)
+        if self.joint:
+            actions = self.joint.adjoint(actions, base_force=self.raw, direction=v)
         return self.metric.adjoint(self._scatter(actions))
 
     def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:
@@ -215,10 +225,14 @@ class CoupledTangent(LinearOperator):
         if not np.isfinite(error) or error > max(10 * tolerance, 1.0e-7):
             raise ArithmeticError(f"Unresolved coupled mode, residual {error:.3g}.")
         amplitude = self.metric.expand(v)
-        nodal = amplitude.reshape((-1, 6, self.metric.columns))[:, ::2]
+        nodal = amplitude[self._mesh.translations]
         peak = float(np.max(abs(nodal)))
         if not peak:
             raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
+        local = None
+        if self.joint:
+            c = self.joint.direct(amplitude[self._indices] / peak)
+            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
         return CoupledStability(
             self.orders,
             self.angles,
@@ -230,4 +244,5 @@ class CoupledTangent(LinearOperator):
             _readonly(amplitude / peak),
             self._mesh,
             _readonly(v),
+            local,
         )

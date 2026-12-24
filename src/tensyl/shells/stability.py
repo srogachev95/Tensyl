@@ -60,16 +60,21 @@ class Mode:
     upper_work: float
     _amplitude: np.ndarray = field(repr=False)
     _mesh: Mesh = field(repr=False)
+    _local: np.ndarray | None = field(repr=False)
 
     @property
     def shape(self) -> np.ndarray:
-        return self._amplitude.reshape(-1, 6)[:, ::2]
+        shape = self._amplitude[self._mesh.translations]
+        shape.setflags(write=False)
+        return shape
 
     def resolution(
         self, *, thresholds: ValidityThresholds = DEFAULT_THRESHOLDS
     ) -> tuple[Resolution, ...]:
         """Measure both half waves against the drawing and mesh on each part."""
-        return mode_resolution(self._mesh, (self.order,), self._amplitude[:, None], thresholds)
+        return mode_resolution(
+            self._mesh, (self.order,), self._amplitude[:, None], thresholds, local=self._local
+        )
 
     def at(self, theta: ArrayLike) -> FloatArray:
         """Reconstruct physical displacement at angles in radians.
@@ -173,13 +178,18 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
             f"Order {n} has no resolved sign change. Check conditioning and bracket width."
         )
     amplitude = upper.constraints(n).expand(physical)
-    nodal = amplitude.reshape(-1, 6)[:, ::2]
+    nodal = amplitude[upper.solution.model._mesh.translations]
     peak = np.unravel_index(np.argmax(abs(nodal)), nodal.shape)
     if abs(nodal[peak]) == 0.0:
         raise ArithmeticError(f"Order {n} has vanishing nodal translations. Refine the mesh.")
     shape = amplitude / nodal[peak]
     shape.setflags(write=False)
-    return Mode(n, float(eigenvalue), residual, before, after, shape, upper.solution.model._mesh)
+    mesh = upper.solution.model._mesh
+    local = None
+    if mesh.joints:
+        joint = mesh.joints.axis(upper.solution._q[mesh.indices])
+        local = joint.mode(shape[mesh.indices], n)[..., None]
+    return Mode(n, float(eigenvalue), residual, before, after, shape, mesh, local)
 
 
 def _combine(preload: Case, increment: Case, factor: float) -> Case:

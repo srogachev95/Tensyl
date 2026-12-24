@@ -93,6 +93,15 @@ def batch_derivatives(q, shape, reference, weights, abd, thermal, pressure):
         return np.asarray(forces), np.asarray(matrices)
 
 
+_batch_force = jax.jit(jax.vmap(_residual, in_axes=(0, None, None, None, 0, 0, 0)))
+
+
+def batch_residual(q, shape, reference, weights, abd, thermal, pressure):
+    """Physical forces multiplying the second variation of joint rotation."""
+    with jax.enable_x64():
+        return np.asarray(_batch_force(q, shape, reference, weights, abd, thermal, pressure))
+
+
 _modal_batch = jax.jit(jax.vmap(_modal, in_axes=(0, None, None, None, 0, 0, 0)))
 
 

@@ -42,9 +42,10 @@ class Restriction:
         for kept, removed, ratio in self.ties:
             # A pole touches only the first or last element. Apply T* K T
             # to that square without constructing a global transformation.
-            start = 0 if kept < 6 else band.shape[1] - 12
-            i, j = np.tril_indices(12)
-            matrix = np.zeros((12, 12), dtype=complex)
+            width = band.shape[0]
+            start = 0 if kept < 6 else band.shape[1] - width
+            i, j = np.tril_indices(width)
+            matrix = np.zeros((width, width), dtype=complex)
             matrix[i, j] = band[i - j, j + start]
             matrix += np.tril(matrix, -1).conj().T
             a, b = kept - start, removed - start
@@ -84,7 +85,7 @@ def restriction(model: PreparedAssembly, case: Case, n: int) -> Restriction:
                 ties.append((j + 2, j + 4, 1j))
             elif n == 2:
                 fixed.extend((j, j + 2, j + 3, j + 4, j + 5))
-                tr = mesh.nodes[j // 6, 3]
+                tr = mesh.nodes[0 if j == 0 else -1, 3]
                 ties.append((j + 1, j + 5, 1j * tr))
             else:
                 fixed.extend(range(j, j + 6))
@@ -132,24 +133,33 @@ def positive(band: np.ndarray) -> bool:
 def polynomial(model, q, case, fraction):
     """Collect one band polynomial for all orders on an axisymmetric field."""
     m = model._mesh
-    local = _kernel.modal_coefficients(q[m.indices], *model._args(case, fraction))
+    raw_q = q[m.indices]
+    joint = m.joints.axis(raw_q) if m.joints else None
+    physical = joint.local if joint else raw_q
+    args = model._args(case, fraction)
+    local = _kernel.modal_coefficients(physical, *args)
+    if joint:
+        local = joint.polynomial(local, _kernel.residual(physical, *args))
     if not np.isfinite(local).all():
         raise ArithmeticError("Non-finite Fourier coefficients.")
     raw = Band(m.indices, m.size, np.empty(0, dtype=int))
-    return np.stack([raw.assemble(local[:, i]) for i in range(5)])
+    return np.stack([raw.assemble(local[:, i]) for i in range(local.shape[1])])
 
 
 def evaluate(coefficients, n, conditions):
-    k0, k1, k2, k3, k4 = coefficients
+    k0, k1, k2, k3, k4 = coefficients[:5]
     if n == 0:
         return conditions.apply(k0.copy())
     n2 = float(n) ** 2
+    if len(coefficients) == 7:
+        k3 = k3 + n2 * coefficients[5]
+        k4 = k4 + n2 * coefficients[6]
     block = (k0 + n2 * (k2 + n2 * k4)) + 1j * n * (k1 + n2 * k3)
     block[0] = block[0].real
     return conditions.apply(block)
 
 
-def real_coefficients(coefficients):
+def real_coefficients(coefficients, azimuthal=None):
     """Change the phase of both circumferential DOFs by i when this is exactly real.
 
     In the lower band, an even coefficient must join like phases and
@@ -157,8 +167,12 @@ def real_coefficients(coefficients):
     the complex path, regardless of size. No symmetry tolerance is used.
     """
     i, j = np.ogrid[: coefficients.shape[1], : coefficients.shape[2]]
-    row = (i + j) % 6 >= 4
-    column = j % 6 >= 4
+    if azimuthal is None:
+        row = (i + j) % 6 >= 4
+        column = j % 6 >= 4
+    else:
+        column = azimuthal[j]
+        row = azimuthal[np.minimum(i + j, len(azimuthal) - 1)]
     cross = row != column
     if any(np.any(a[cross]) for a in coefficients[::2]) or any(
         np.any(a[~cross]) for a in coefficients[1::2]
@@ -174,16 +188,16 @@ def real_band(coefficients, n, conditions):
     """Evaluate a rephased polynomial for a space without complex pole ties."""
     if conditions.ties:
         raise ValueError("Use the complex band for harmonic pole constraints.")
-    block = coefficients[4].copy()
-    for j in (3, 2, 1, 0):
+    block = coefficients[-1].copy()
+    for j in range(len(coefficients) - 2, -1, -1):
         block *= n
         block += coefficients[j]
     return conditions.apply(block)
 
 
-def nonpositive(coefficients, orders, condition):
+def nonpositive(coefficients, orders, condition, azimuthal):
     """Scan only the sign of the constrained quadratic form, retaining complex witnesses."""
-    real = real_coefficients(coefficients) if len(orders) > 3 else None
+    real = real_coefficients(coefficients, azimuthal) if len(orders) > 3 else None
     failed = []
     for n in orders:
         bc = condition(n)
@@ -197,7 +211,7 @@ def nonpositive(coefficients, orders, condition):
 
 
 class FourierTangent:
-    """Prepare one five-term band polynomial for all circumferential orders."""
+    """Prepare one band polynomial for all circumferential orders."""
 
     def __init__(self, solution: Solution):
         if solution.geometry != "nonlinear":
@@ -216,4 +230,6 @@ class FourierTangent:
         return evaluate(self.coefficients, n, self.constraints(n))
 
     def unstable(self, orders: Iterable[int]) -> tuple[int, ...]:
-        return nonpositive(self.coefficients, tuple(orders), self.constraints)
+        return nonpositive(
+            self.coefficients, tuple(orders), self.constraints, self.solution.model._mesh.azimuthal
+        )

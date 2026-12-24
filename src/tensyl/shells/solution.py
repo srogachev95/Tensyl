@@ -117,7 +117,14 @@ class Solution(FieldQueries):
     @property
     def displacements(self) -> FloatArray:
         """Node by component array in axial, radial, positive azimuthal order."""
-        return self._q.reshape(-1, 6)[:, ::2]
+        return _readonly(self._q[self.model._mesh.translations])
+
+    def _local(self):
+        mesh = self.model._mesh
+        raw = self._q[mesh.indices]
+        if mesh.joints and self.geometry == "nonlinear":
+            return mesh.joints.axis(raw).local
+        return raw
 
     def at(
         self,
@@ -139,7 +146,7 @@ class Solution(FieldQueries):
         coords, positions, shell, ref, shape, elements = station(
             self.model, part, u=coordinates, side=side
         )
-        q = self._q[self.model._mesh.indices[elements]]
+        q = self._local()[elements]
         value = np.einsum("aijk,ak->aij", shape[:, 0], q)
         eta = _strain(value, ref[:, 0], self.geometry == "linear").reshape(coords.shape + (6,))
         state = shell.section.evaluate(

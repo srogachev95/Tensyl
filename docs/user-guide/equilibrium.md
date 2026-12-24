@@ -19,6 +19,8 @@ restrain them. A point query evaluates the displacement field and its
 derivatives inside the element. `u` is the part's normalized parameter.
 Use the part name to choose a side of a joint and `side="left"` or
 `side="right"` for the side of an internal mesh node.
+Use `solution.joints()` to see the largest sampled angle in radians
+between deformed normals at each section change.
 
 ## How the ends are loaded
 

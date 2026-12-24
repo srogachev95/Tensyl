@@ -54,7 +54,12 @@ zero and turns toward negative angles. Stop before a sharp tip.
 
 A smooth joint needs equal radii and tangent directions. Tensyl rejects
 corners, steps in the reference radius and connections through a pole.
-Different section properties on the two sides are allowed.
+Different section properties on the two sides are allowed. A rigid
+joint shares translations and the tangent plane. The two sections can
+develop different axial strain and shear. Read both sides at the joint,
+for example `solution.at("aft", u=1)` and `solution.at("barrel", u=0)`.
+See the [joint equations](../theory/shell-energy.md#tangent-plane-at-a-change-of-section)
+and the check on the angle between the two deformed normals.
 
 For the generating curve (x, r), use the surface of revolution integrals
 `dA = 2π r ds` and `dV = π r² dx`. Area, volume and arc length use

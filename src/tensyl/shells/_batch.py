@@ -8,7 +8,7 @@ import numpy as np
 from scipy.linalg import get_lapack_funcs
 
 from tensyl.shells import _kernel
-from tensyl.shells._band import solve
+from tensyl.shells._band import Band, solve
 
 _PBSV = get_lapack_funcs("pbsv", dtype=np.float64)
 _I, _J = np.tril_indices(12)
@@ -25,6 +25,17 @@ def bands(local, band=None):
     writes avoid a design-sized integer scatter map and temporary bin sums.
     """
     count, n = local.shape[:2]
+    if band is not None and band.width != 12:
+        # Joint slopes have independent left and right slots. Scatter by
+        # column ownership once per side, without repeating the index map.
+        bins = band.bins.reshape(n, -1)
+        data = np.zeros((count, band.width * band.size))
+        data[:, bins[:, _LEFT]] = local[:, :, _LI, _LJ]
+        data[:, bins[:, ~_LEFT]] += local[:, :, _RI, _RJ]
+        out = data.reshape(count, band.width, band.size)
+        out[:, band.mask] = 0.0
+        out[:, 0, band.fixed] = 1.0
+        return out
     total = np.zeros((count, 12, n + 1, 6))
     total[:, _LI - _LJ, :-1, _LJ] = local[:, :, _LI, _LJ].transpose(2, 0, 1)
     total[:, _RI - _RJ, 1:, _RJ - 6] += local[:, :, _RI, _RJ].transpose(2, 0, 1)
@@ -110,8 +121,10 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
         reference = scale * fraction
         for _ in range(max_iterations):
             iterations[active] += 1
+            raw = q[:, m.indices]
+            joint = m.joints.axis(raw) if m.joints else None
             F, K = _kernel.batch_derivatives(
-                q[:, m.indices],
+                joint.local if joint else raw,
                 m.shape,
                 m.reference,
                 m.weights,
@@ -119,10 +132,12 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
                 thermal * fraction,
                 pressure * fraction,
             )
+            if joint:
+                F, K = joint.pull(F, K)
             matrices = bands(K, band)
             force = np.zeros_like(q)
-            force[:, :-6] += F[:, :, :6].reshape(count, -1)
-            force[:, 6:] += F[:, :, 6:].reshape(count, -1)
+            force[:, m.indices[:, :6]] += F[:, :, :6]
+            force[:, m.indices[:, 6:]] += F[:, :, 6:]
             p = axial * (fraction / (2 * np.pi))
             force[:, 0] += p
             force[:, -6] -= p
@@ -165,6 +180,7 @@ class StabilityScan:
 
         self.orders = orders_tuple(orders)
         self.mesh = model._mesh
+        self.raw = Band(self.mesh.indices, self.mesh.size, np.empty(0, dtype=int))
         self.boundaries = {}
         keys = {min(n, 3) for n in self.orders}
         for case in cases:
@@ -184,19 +200,24 @@ class StabilityScan:
                 for ok, sign in zip(valid, state.positive, strict=True)
             ]
         m = self.mesh
-        local = _kernel.batch_modal(
-            np.where(valid[:, None], state.q, 0.0)[:, m.indices],
-            m.shape,
-            m.reference,
-            m.weights,
-            *coefficients,
-        )
-        poly = np.stack([bands(local[:, :, i]) for i in range(5)], axis=1)
+        raw = np.where(valid[:, None], state.q, 0.0)[:, m.indices]
+        joint = m.joints.axis(raw) if m.joints else None
+        physical = joint.local if joint else raw
+        args = (m.shape, m.reference, m.weights, *coefficients)
+        local = _kernel.batch_modal(physical, *args)
+        if joint:
+            local = joint.polynomial(local, _kernel.batch_residual(physical, *args))
+        poly = np.stack([bands(local[:, :, i], self.raw) for i in range(local.shape[2])], axis=1)
         del local
         for i in np.flatnonzero(valid):
             try:
                 result[i] = list(
-                    nonpositive(poly[i], self.orders, self.boundaries[cases[i].name].__getitem__)
+                    nonpositive(
+                        poly[i],
+                        self.orders,
+                        self.boundaries[cases[i].name].__getitem__,
+                        m.azimuthal,
+                    )
                 )
             except ArithmeticError:
                 # Keep an indeterminate stability result distinct from a resolved

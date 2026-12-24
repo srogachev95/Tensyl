@@ -18,12 +18,16 @@ class Band:
         self.indices = indices
         self.fixed = fixed
         self.size = size
-        self.width = indices.shape[1]
-        self.i, self.j = np.tril_indices(self.width)
-        self.bins = ((self.i - self.j) * size + indices[:, self.j]).ravel()
+        self.width = int(np.max(indices[:, -1] - indices[:, 0])) + 1
+        self.i, self.j = np.tril_indices(indices.shape[1])
+        if self.width == indices.shape[1]:
+            self.bins = ((self.i - self.j) * size + indices[:, self.j]).ravel()
+        else:
+            col = indices[:, self.j]
+            self.bins = ((indices[:, self.i] - col) * size + col).ravel()
         blocked = np.zeros(size + self.width, dtype=bool)
         blocked[fixed] = True
-        self.mask = blocked[indices[0, : self.width, None] + np.arange(size)] | blocked[:size]
+        self.mask = blocked[np.arange(self.width)[:, None] + np.arange(size)] | blocked[:size]
 
     def scatter(self, local):
         """Assemble a force vector, retaining constrained reactions."""

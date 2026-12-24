@@ -26,12 +26,13 @@ if TYPE_CHECKING:
     from tensyl.walls.population import Population
 
 
-def _restraints(nodes, start: Edge | None, end: Edge | None):
+def _restraints(mesh, start: Edge | None, end: Edge | None):
+    nodes = mesh.nodes
     fixed = []
     spin = False
     axial = False
     for i, edge, name in [(0, start, "start"), (len(nodes) - 1, end, "end")]:
-        base = 6 * i
+        base = 0 if i == 0 else mesh.size - 6
         if nodes[i, 1] == 0.0:
             if edge is not None:
                 raise ValueError(f"The {name} is a pole. Omit the edge restraint there.")
@@ -55,7 +56,7 @@ def _restraints(nodes, start: Edge | None, end: Edge | None):
         radius = nodes[:, 1]
         if not np.any(radius > 0):
             raise ValueError("Use at least two elements between poles.")
-        fixed.append(6 * int(np.argmax(radius)) + 4)
+        fixed.append(int(mesh.translations[np.argmax(radius), 2]))
     return np.array(sorted(fixed), dtype=int)
 
 
@@ -70,10 +71,11 @@ class PreparedAssembly:
         self.end = end
         mesh = discretize(assembly, quadrature)
         self._mesh = mesh
-        fixed = _restraints(mesh.nodes, start, end)
+        fixed = _restraints(mesh, start, end)
         self._band = Band(mesh.indices, mesh.size, fixed)
         self._length = max(assembly.length, float(mesh.nodes[:, 1].max()))
-        self._scale = np.tile([1.0, self._length], mesh.size // 2)
+        self._scale = np.full(mesh.size, self._length)
+        self._scale[mesh.translations] = 1.0
         self._linear = None
 
     def __repr__(self) -> str:
@@ -213,7 +215,11 @@ class PreparedAssembly:
                 load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
                 local = load + np.einsum("eij,ej->ei", k, q[m.indices])
             else:
-                local, k = _kernel.derivatives(q[m.indices], *args)
+                coords = q[m.indices]
+                joint = m.joints.axis(coords) if m.joints else None
+                local, k = _kernel.derivatives(coords if joint is None else joint.local, *args)
+                if joint is not None:
+                    local, k = joint.pull(local, k)
             return self._balance(local, case, fraction), k
 
         result = iterate(
@@ -230,7 +236,7 @@ class PreparedAssembly:
             extension_index=-6,
             initial=None if initial is None else initial._q,
         )
-        reactions = 2 * np.pi * result.constrained.reshape(-1, 6)[[0, -1]]
+        reactions = 2 * np.pi * np.stack([result.constrained[:6], result.constrained[-6:]])
         return Solution(
             self,
             case,

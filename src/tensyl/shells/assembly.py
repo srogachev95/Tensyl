@@ -66,7 +66,7 @@ class Shell:
 class Assembly:
     """Weld named shells together in mapping order, from smaller to larger x.
 
-    An interface shares the radius, displacement and meridional slope.
+    An interface shares the radius, displacement and tangent plane.
     Section properties and reference curvature may change. Sharp corners,
     offsets, branches and flexible joints need separate connection models.
     """

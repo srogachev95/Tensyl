@@ -54,7 +54,7 @@ class _Layout:
                         (a * width + c, b * width + c + 1, -ratio.imag),
                     ]
                 )
-        indices = 6 * width * np.arange(len(m.indices))[:, None] + np.arange(12 * width)
+        indices = (width * m.indices[:, :, None] + np.arange(width)).reshape(len(m.indices), -1)
         self.band = Band(indices, self.size, np.asarray(sorted(fixed), dtype=int))
 
     def expand(self, q):
@@ -72,8 +72,7 @@ class _Layout:
         K = K.copy()
         for kept, removed, ratio in self.ties:
             e = 0 if kept < 6 * self.width else -1
-            start = self.band.indices[e, 0]
-            a, b = kept - start, removed - start
+            a, b = np.searchsorted(self.band.indices[e], [kept, removed])
             forces[e, a] += ratio * forces[e, b]
             K[e, :, a] += ratio * K[e, :, b]
             K[e, a, :] += ratio * K[e, b, :]
@@ -125,12 +124,19 @@ class HarmonicSolution(FieldQueries):
         if order not in self.model.orders:
             raise ValueError(f"Order {order} was not retained. Choose from {self.model.orders}.")
         i = self.model.orders.index(order)
-        q = self._q.reshape((-1, 6, self.model.width))[:, ::2, :]
+        q = self._q.reshape((-1, self.model.width))[self.model.base._mesh.translations]
         if i == 0:
-            return q[..., 0]
+            return _readonly(q[..., 0])
         amplitude = q[..., 2 * i - 1] - 1j * q[..., 2 * i]
         amplitude.setflags(write=False)
         return amplitude
+
+    def _local(self):
+        m = self.model.base._mesh
+        raw = self._q.reshape(-1, self.model.width)[m.indices]
+        if m.joints and self.geometry == "nonlinear":
+            return m.joints.harmonic(raw, self.model._phi).local
+        return raw
 
     def at(
         self, part: str, *, u: ArrayLike, theta: ArrayLike, side: Literal["left", "right"] = "right"
@@ -147,7 +153,7 @@ class HarmonicSolution(FieldQueries):
         )
         if np.any(ref[:, 0, 0] == 0.0):
             raise ValueError("Sample coupled strains away from the exact pole.")
-        q = self._q.reshape((-1, self.model.width))[base._mesh.indices[elements]]
+        q = self._local()[elements]
         value = np.einsum("aijk,akm->aijm", shape[:, 0], q)
         phi = _harmonics.basis(self.model.orders, angles.ravel())
         field = _harmonics.fields(value, phi, np)
@@ -212,9 +218,9 @@ class HarmonicModel:
 
     def _forces(self, case, loads):
         base = self.base
-        force = np.zeros((len(base._mesh.nodes), 6, self.width))
-        force[0, 0, 0] = -case.axial_force / (2 * np.pi)
-        force[-1, 0, 0] = case.axial_force / (2 * np.pi)
+        force = np.zeros((base._mesh.size, self.width))
+        force[0, 0] = -case.axial_force / (2 * np.pi)
+        force[-6, 0] = case.axial_force / (2 * np.pi)
         cuts = [e for e in (base.start, base.end) if e is not None]
         lateral = sum(e.radial or e.circumferential for e in cuts)
         tilt = case.caps or any(e.axial or e.rotation for e in cuts)
@@ -239,13 +245,14 @@ class HarmonicModel:
                 h and (c or s) for h, c, s in zip(held, action.cosine, action.sine, strict=True)
             ):
                 raise ValueError(f"Load at {at!r} acts on a restrained component or planar cap.")
+            position = base._mesh.translations[idx]
             if n == 0:
-                force[idx, ::2, 0] += action.cosine
+                force[position, 0] += action.cosine
             else:
                 k = 2 * self.orders.index(n) - 1
                 # The angular means of cos² and sin² are both one half.
-                force[idx, ::2, k] += 0.5 * np.asarray(action.cosine)
-                force[idx, ::2, k + 1] += 0.5 * np.asarray(action.sine)
+                force[position, k] += 0.5 * np.asarray(action.cosine)
+                force[position, k + 1] += 0.5 * np.asarray(action.sine)
         return force.reshape(-1)
 
     def solve(
@@ -294,7 +301,13 @@ class HarmonicModel:
                     "eij,ej->ei", K, local
                 )
             else:
-                F, K = _harmonics.derivatives(local, *args, phi=self._phi)
+                joints = base._mesh.joints
+                joint = joints.harmonic(local, self._phi) if joints else None
+                F, K = _harmonics.derivatives(
+                    local if joint is None else joint.local, *args, phi=self._phi
+                )
+                if joint is not None:
+                    F, K = joint.pull(F, K)
             forces, K = layout.reduce(F, K)
             return band.scatter(forces) - fraction * applied, K
 
@@ -312,7 +325,8 @@ class HarmonicModel:
             extension_index=-6 * self.width,
             initial=q0,
         )
-        reactions = 2 * np.pi * result.constrained.reshape(-1, 6, self.width)[[0, -1]]
+        support = result.constrained.reshape(-1, self.width)
+        reactions = 2 * np.pi * np.stack([support[:6], support[-6:]])
         return HarmonicSolution(
             self,
             case,

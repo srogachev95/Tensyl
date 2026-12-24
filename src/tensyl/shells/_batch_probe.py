@@ -73,6 +73,8 @@ def readings(model, locations, batch, cases, coefficients, results):
     output = {}
     missing = np.full(len(cases), "", object)
     cache = {}
+    raw = results.q[ids][:, m.indices]
+    local = m.joints.axis(raw).local if m.joints and len(ids) and locations else raw
     for name, location in locations.items():
         values = output[name] = np.full(len(batch.ids), np.nan)
         if not len(ids):
@@ -81,7 +83,7 @@ def readings(model, locations, batch, cases, coefficients, results):
         element = location.element
         key = (probe.part, probe.u, probe.side)
         if key not in cache:
-            q = results.q[ids[:, None], m.indices[element]]
+            q = local[:, element]
             field = np.einsum("ijk,nk->nij", location.shape, q)
             ref = np.broadcast_to(location.reference, (len(q), 4))
             cache[key] = (field[:, 0], _strain(field, ref, False))

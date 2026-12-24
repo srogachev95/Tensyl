@@ -170,7 +170,7 @@ def _report(
     )
 
 
-def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThresholds):
+def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThresholds, *, local=None):
     """Area-weighted RMS spatial frequencies of physical displacement amplitudes.
 
     amplitude contains complex coefficients in Re(q exp(i n theta)) convention,
@@ -178,8 +178,8 @@ def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThreshold
     and 1/2 for a nonconstant real wave. No circumference mesh is formed.
     """
     n = np.array(orders, dtype=float)
-    q = amplitude * np.where(n == 0, 1.0, np.sqrt(0.5))
-    values = np.einsum("eqijk,ekn->eqijn", mesh.shape[:, :, :2], q[mesh.indices], optimize=True)
+    q = (amplitude[mesh.indices] if local is None else local) * np.where(n == 0, 1.0, np.sqrt(0.5))
+    values = np.einsum("eqijk,ekn->eqijn", mesh.shape[:, :, :2], q, optimize=True)
     power = np.sum(abs(values[:, :, 0]) ** 2, axis=2)
     weight = mesh.weights
     displacement = np.sum(power, axis=-1)

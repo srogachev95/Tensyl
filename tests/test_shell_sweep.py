@@ -258,7 +258,7 @@ def test_batched_lower_band_equals_independent_dense_residual_derivative():
             dense[np.ix_(indices, indices)] += block
         dense[:, b.fixed] = dense[b.fixed, :] = 0.0
         dense[b.fixed, b.fixed] = 1.0
-        for d in range(12):
+        for d in range(b.width):
             np.testing.assert_array_equal(band[d, : b.size - d], np.diag(dense, -d))
 
 

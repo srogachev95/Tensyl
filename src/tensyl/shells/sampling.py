@@ -55,11 +55,82 @@ class FieldQueries:
 
     __slots__ = ()
     if TYPE_CHECKING:
+
+        def _local(self) -> np.ndarray: ...
+
         model: Any
         positive_definite: bool
         _q: np.ndarray
         case: Case
         geometry: Literal["linear", "nonlinear"]
+
+    def joints(self, *, angles: int | None = None) -> pl.DataFrame:
+        """Measure the angle in radians between the two physical normals at each joint.
+
+        The angular samples cover one retained sector. Each row gives the
+        largest gap and its azimuth in radians. Refine the equilibrium orders
+        and quadrature to resolve Fourier truncation. Linear geometry uses
+        the infinitesimal normal, so the gap is the normal slope difference.
+        """
+        import polars as pl
+
+        from tensyl.shells._harmonics import basis
+
+        base = base_model(self)
+        m = base._mesh
+        orders = getattr(self.model, "orders", (0,))
+        repeats = getattr(self.model, "repeats", 1)
+        minimum = 4 * max(orders) // repeats + 1
+        if angles is None:
+            angles = max(32, 4 * (minimum - 1)) if minimum > 1 else 1
+        if type(angles) is not int or angles < minimum:
+            raise ValueError(f"Use at least {minimum} angles per retained sector.")
+        theta = np.arange(angles) * (2 * np.pi / (angles * repeats))
+        phi = basis(orders, theta)
+        local = self._local().reshape(len(m.indices), 12, -1)
+        rows = []
+        names = list(m.spans)
+        for left, right in zip(names[:-1], names[1:], strict=True):
+            j = m.spans[right].start
+            x, r, tx, tr = m.nodes[j]
+            slopes = np.stack((local[j - 1, 6:], local[j, :6]))
+            face = slopes @ phi[:, 0].T
+            if self.geometry == "linear":
+                gap = abs(face[0, 3] - face[1, 3])
+            else:
+                # Reconstruct the actual tangents after Fourier truncation.
+                ut = slopes[0, ::2] @ phi[:, 1].T
+                hoop = np.array([ut[0], ut[1] - face[0, 4], r + ut[2] + face[0, 2]]).T
+                meridian = np.stack(
+                    (
+                        tx * (1 + face[:, 1]) - tr * face[:, 3],
+                        tr * (1 + face[:, 1]) + tx * face[:, 3],
+                        face[:, 5],
+                    ),
+                    axis=-1,
+                )
+                a, b = np.cross(hoop, meridian)
+                if np.any(np.linalg.norm(a, axis=-1) == 0) or np.any(
+                    np.linalg.norm(b, axis=-1) == 0
+                ):
+                    raise ArithmeticError(f"Degenerate shell surface at {left!r} / {right!r}.")
+                gap = np.arctan2(np.linalg.norm(np.cross(a, b), axis=-1), np.sum(a * b, axis=-1))
+            k = int(np.argmax(gap))
+            rows.append((self.case.name, left, right, x, r, theta[k], gap[k], angles))
+        return pl.DataFrame(
+            rows,
+            orient="row",
+            schema={
+                "case": pl.String,
+                "left": pl.String,
+                "right": pl.String,
+                "x": pl.Float64,
+                "radius": pl.Float64,
+                "theta": pl.Float64,
+                "normal_gap": pl.Float64,
+                "angles": pl.Int64,
+            },
+        )
 
     def sample(
         self, part: str, *, samples_per_element: int = 4, angles: int | None = None
@@ -81,8 +152,7 @@ class FieldQueries:
         profile = base.assembly.at(part, u=u)
         ref, shape, _ = interpolate(shell, e, local)
         mesh = base._mesh
-        indices = mesh.indices[mesh.spans[part]]
-        q = self._q
+        local_q = self._local()[mesh.spans[part]]
         linear = self.geometry == "linear"
         dims = (*u.shape, len(theta))
 
@@ -90,14 +160,14 @@ class FieldQueries:
             return _readonly(np.broadcast_to(array[..., None], dims))
 
         if base is model:
-            value = np.einsum("eqijk,ek->eqij", shape, q[indices])
+            value = np.einsum("eqijk,ek->eqij", shape, local_q)
             eta = _strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), linear)
             eta = np.broadcast_to(eta.reshape(*u.shape, 1, 6), (*dims, 6))
             displacement = np.broadcast_to(value[:, :, None, 0, :], (*dims, 3))
         else:
             from tensyl.shells import _harmonics
 
-            value = np.einsum("eqijk,ekm->eqijm", shape, q.reshape(-1, model.width)[indices])
+            value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
             phi = _harmonics.basis(model.orders, theta)
             field = _harmonics.fields(value[:, :, None], phi, np)
             reference = ref[:, :, None, :]

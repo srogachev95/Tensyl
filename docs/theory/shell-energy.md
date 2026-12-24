@@ -43,11 +43,11 @@ includes pressure thrust. Adding that thrust again would double it.
 ## Discretization and checks
 
 Use cubic Hermite displacement fields on the exact reference geometry.
-Each node carries three displacement components and three derivatives with
-respect to meridional arc length. Adjacent elements share derivatives even
-where the curvature changes. This can smooth a strain jump at a property
-change. Check one-sided fields and refine near such a joint. Integrate per
-radian, so a total circumferentially distributed end force contributes
+Inside a part, adjacent elements share three displacements and their
+derivatives with respect to meridional arc length. At a joint, share the
+displacements and the tangent plane. Allow the two sides to stretch and
+shear by different amounts. Integrate per radian, so a total
+circumferentially distributed end force contributes
 \(F/(2\pi)\) to the work of the uniform mode.
 
 The solver extra differentiates element potentials with JAX in a local
@@ -57,3 +57,42 @@ volume change, a uniform strain patch across unequal element lengths and
 the derivative of virtual work by centered perturbation of a curved,
 eccentric, thermally loaded element. Agreement checks the discrete
 mechanics. It does not set a permissible pressure.
+
+## Tangent plane at a change of section
+
+Consider two cylinders of unit radius, thickness 6 and 2 mm and zero
+Poisson ratio under 200 kN axial tension. Linear membrane equilibrium
+requires 31,831 N/m on **each** side. With the same Young's modulus in
+both walls, the thin side stretches three times as much. Sharing all
+three derivatives would impose equal strain at the joint at every mesh
+size. The test suite checks one-sided force balance and the corresponding
+finite-stretch calculation. A second check uses torque and the jump in
+engineering shear.
+
+To derive the joint condition, call the reference meridional tangent,
+outward normal and positive azimuthal vector \(t,n,h\). Write the common
+deformed hoop derivative per unit reference arc as
+\(a t+d n+(1+z)h\). Write the meridional derivative on either side as
+\((1+e)t+w n+g h\). Orthogonality to one shared normal proportional to
+\(n-\beta t-\psi h\) gives
+
+\[
+\psi=(d-\beta a)/(1+z),\qquad
+w=(1+e)\beta+g\psi .
+\]
+
+The joint has three translations, one rotation parameter \(\beta\)
+and independent \(e,g\) on each side. This parameterization needs a
+positive azimuthal projection \(1+z\) and positive projected area
+\((1+e)(1+z)-ag\). Stop before the surface folds or rotates out of this
+chart. The solver uses the first and second variations of the slope
+relation. Omitting the term from force times the second derivative of
+the constraint would change the stability calculation.
+
+Coupled equilibrium projects the corrected slopes onto the retained
+harmonics. `solution.joints()` reconstructs both physical normals and
+returns the largest sampled angle between them, `normal_gap`, and its
+azimuth `theta` in radians. In a linear solve it reports the infinitesimal
+rotation mismatch. A small gap checks compatibility only. Refine the
+orders, angular samples and meridional mesh and compare the quantities
+that govern the design.

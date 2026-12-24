@@ -78,7 +78,11 @@ energy Hessian between this map and its conjugate transpose gives
 H(n)=H_0+i n H_1+n^2 H_2+i n^3 H_3+n^4 H_4 .
 \]
 
-Compute the five real bands once per equilibrium. Order zero is also
+These five real bands describe the physical elements. At a twisted
+[joint](../theory/shell-energy.md#tangent-plane-at-a-change-of-section)
+the slope variation can also contain a first angular derivative.
+Applying that map on both sides adds terms \(i n^5 H_5+n^6 H_6\).
+Compute the bands once per equilibrium. Order zero is also
 assembled independently in the Newton solve. Tests compare the two and
 check a twisting laminate against centered variations integrated over
 real angles. Rotational invariance of the *loaded tangent* is essential
@@ -128,12 +132,12 @@ actual end fixture changes the problem.
 
 For a reflection-symmetric equilibrium, a quarter-period phase shift of
 the two azimuthal degrees of freedom can make the harmonic operator real.
-At every node set \(P=\mathrm{diag}(1,1,1,1,i,i)\). The work of \(Pv\)
+At an ordinary node set \(P=\mathrm{diag}(1,1,1,1,i,i)\). At a joint apply the same phase to every azimuthal coordinate, including both slopes. The work of \(Pv\)
 in \(H\) equals the work of \(v\) in \(P^* H P\) because the change of
 basis is unitary. A real symmetric transformed matrix has the same
 definiteness over real and complex vectors.
 
-Before scanning, Tensyl checks all five polynomial coefficients. Even
+Before scanning, Tensyl checks all polynomial coefficients. Even
 powers must couple coordinates with the same phase. Odd powers must
 couple opposite phases. A nonzero incompatible entry of any magnitude
 keeps the complex path. Complex pole constraints, mode recovery and

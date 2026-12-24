@@ -10,6 +10,7 @@ from scipy.special import roots_legendre
 
 from tensyl.core.typing import FloatArray
 from tensyl.geometry.meridian import meridian
+from tensyl.shells._joint import Joints
 from tensyl.shells.assembly import Assembly, Shell
 
 _EYE = np.eye(4)
@@ -75,12 +76,37 @@ class Mesh:
     thermal: FloatArray
     has_thermal: bool
     indices: np.ndarray
+    translations: np.ndarray
+    azimuthal: np.ndarray
     spans: dict[str, slice]
     nodes: FloatArray
+    joints: Joints | None
 
     @property
     def size(self) -> int:
-        return 6 * len(self.nodes)
+        return len(self.azimuthal)
+
+
+def connectivity(elements, spans):
+    """Two additional unknowns at each interface, in a local sorted numbering.
+
+    Translations and the meridional rotation parameter remain
+    common. The tangential and azimuthal derivatives can jump independently.
+    On a joint the eight entries are x, t-, t+, r, n, theta, a-, a+.
+    """
+    special = np.zeros(elements + 1, dtype=bool)
+    for span in spans.values():
+        if span.start:
+            special[span.start] = True
+    offset = np.r_[0, np.cumsum(6 + 2 * special[:-1])]
+    incoming = offset[:, None] + np.arange(6)
+    outgoing = incoming.copy()
+    incoming[special] += np.array([0, 0, 1, 1, 1, 1])
+    outgoing[special] += np.array([0, 1, 1, 1, 1, 2])
+    indices = np.column_stack((outgoing[:-1], incoming[1:]))
+    azimuthal = np.zeros(offset[-1] + 6, dtype=bool)
+    azimuthal[indices[:, [4, 5, 10, 11]]] = True
+    return indices, incoming[:, ::2], azimuthal
 
 
 def section_data(assembly: Assembly) -> tuple[FloatArray, FloatArray, bool]:
@@ -129,7 +155,8 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         )
         nodes.append(points[1:] if pos else points)
         pos += n
-    indices = 6 * np.arange(pos)[:, None] + np.arange(12)
+    indices, translations, azimuthal = connectivity(pos, spans)
+    locations = np.concatenate(nodes)
     abd, thermal, has_thermal = section_data(assembly)
     return Mesh(
         assembly,
@@ -141,6 +168,9 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         thermal,
         has_thermal,
         indices,
+        translations,
+        azimuthal,
         spans,
-        np.concatenate(nodes),
+        locations,
+        Joints.build(locations, spans),
     )
