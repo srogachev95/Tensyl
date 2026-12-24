@@ -184,7 +184,9 @@ def _report(
     )
 
 
-def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThresholds, *, local=None):
+def mode_resolution(
+    mesh: Mesh, orders, amplitude, thresholds: ValidityThresholds, *, local=None, space=None
+):
     """Area-weighted RMS spatial frequencies of physical displacement amplitudes.
 
     amplitude contains complex coefficients in Re(q exp(i n theta)) convention,
@@ -192,13 +194,21 @@ def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThreshold
     and 1/2 for a nonconstant real wave. No circumference mesh is formed.
     """
     n = np.array(orders, dtype=float)
-    q = (amplitude[mesh.indices] if local is None else local) * np.where(n == 0, 1.0, np.sqrt(0.5))
+    raw = amplitude[mesh.indices] if local is None else local
+    q = raw * np.r_[1.0 if n[0] == 0 else np.sqrt(0.5), np.full(raw.shape[-1] - 1, np.sqrt(0.5))]
     values = np.einsum("eqijk,ekn->eqijn", mesh.shape[:, :, :2], q, optimize=True)
     power = np.sum(abs(values[:, :, 0]) ** 2, axis=2)
     weight = mesh.weights
     displacement = np.sum(power, axis=-1)
     meridional = np.sum(abs(values[:, :, 1]) ** 2, axis=(-2, -1))
-    angular = (power @ n**2) / mesh.reference[..., 0] ** 2
+    angular = power[..., : len(n)] @ n**2
+    if space and space.knots:
+        a = values[:, :, 0, :, len(n) :]
+        co = np.stack((a.real, -a.imag), axis=-1).reshape(*a.shape[:-1], -1)
+        d = space.phi[:, 1, space.core :]
+        gram = d.T @ (space.weights[:, None] * d)
+        angular += 2 * np.sum((co @ gram) * co, axis=(-2, -1))
+    angular = angular / mesh.reference[..., 0] ** 2
     total = float(np.sum(weight * displacement))
     if not total > 0:
         raise ValueError("Mode has no displacement at the quadrature points.")

@@ -28,7 +28,7 @@ class Branch:
         model = path.model
         case, _ = path.at(0.0)
         planar, self.fill = model.boundary.prepare(case)
-        self.T, _ = model.coordinates.restriction(model.orders, planar)
+        self.T, _ = model.coordinates.restriction(model.space.constraints, planar)
         self.norm = np.asarray(self.T.power(2).sum(axis=0)).ravel()
         self.size = None
 
@@ -167,7 +167,7 @@ def _static_check(state, block, mode):
         d = v.real.reshape(q.shape)
     case = state.case
     loads = model._applied(case, state.loads)
-    T, _ = model.coordinates.restriction(model.orders, model.boundary.check(case))
+    T, _ = model.coordinates.restriction(model.space.constraints, model.boundary.check(case))
 
     def evaluate(q):
         return model._evaluate(q, case, loads)
@@ -409,7 +409,7 @@ def search(
         result.findings.append("unresolved_mode_cluster")
     if any(
         len(m.orders) > 1
-        and np.linalg.norm(m.amplitude[:, -1]) > 1.0e-3 * np.linalg.norm(m.amplitude)
+        and np.linalg.norm(m.amplitude[:, len(m.orders) - 1]) > 1.0e-3 * np.linalg.norm(m.amplitude)
         for m in result.modes
     ):
         result.findings.append("coupled_basis_edge")

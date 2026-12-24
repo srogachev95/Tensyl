@@ -19,7 +19,7 @@ def _mean(state, section, value, ref, center, width, quadrature):
     count = max(quadrature, 8 + ceil(orders[-1] * float(np.max(width))))
     t, w = roots_legendre(count)
     theta = center[..., None] + 0.5 * width[..., None] * t
-    eta, _ = _harmonics.response(value, ref, orders, theta, state.geometry)
+    eta, _ = _harmonics.response(value, ref, state.model.space, theta, state.geometry)
     load = eta @ section.abd[0]
     if state.case.delta_temperature:
         load -= section.thermal.equivalent_load(state.case.delta_temperature)[0]

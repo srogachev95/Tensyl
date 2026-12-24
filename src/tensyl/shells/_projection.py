@@ -68,7 +68,7 @@ class _Strip:
         )
 
 
-def _strip(mesh, name, land, orders, cutoff):
+def _strip(mesh, name, land, orders, cutoff, space):
     span = mesh.spans[name]
     shape, ref, meridional = mesh.shape[span], mesh.reference[span], mesh.weights[span]
     if land.start != 0 or land.end != 1:
@@ -101,9 +101,25 @@ def _strip(mesh, name, land, orders, cutoff):
     copies = land.count // repeat
     r = radius[0, 0] if np.ptp(aperture) == 0 else radius
     theta = land._points(r, repeat, "land", t)
-    phi = _harmonics.basis(orders, theta)
+    phi = _harmonics.basis(orders, theta) if space is None else space.at(theta)
     # Work per radian on a sector of angular extent 2*pi/repeat.
     weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
+    if space is not None and space.knots:
+        if np.ndim(r) == 0:
+            theta, w = space.arc(land, r, degree)
+            weights = meridional[..., None] * w
+        else:
+            # At each station split the physical land at the fixed knots.
+            rules = [space.arc(land, x, degree) for x in r.ravel()]
+            n = max(len(a) for a, _ in rules)
+            theta = np.zeros((len(rules), n))
+            q = np.zeros_like(theta)
+            for i, (a, v) in enumerate(rules):
+                theta[i, : len(a)] = a
+                q[i, : len(a)] = v
+            theta = theta.reshape(*r.shape, n)
+            weights = meridional[..., None] * q.reshape(theta.shape)
+        phi = space.at(theta)
     layer = land.section.thermal
     thermal = np.zeros(6) if layer is None else layer.equivalent_load(1.0)[:6]
     return _Strip(
@@ -129,13 +145,17 @@ class Projection:
     parts. The discrete grid inside each smeared section never appears here.
     """
 
-    def __init__(self, mesh, orders, phi, *, cutoff=None):
+    def __init__(self, mesh, orders, phi, *, cutoff=None, space=None):
+        self.space = space
         self.phi = phi
         self.strips = tuple(
-            _strip(mesh, name, land, orders, orders[-1] if cutoff is None else cutoff)
+            _strip(mesh, name, land, orders, orders[-1] if cutoff is None else cutoff, space)
             for name, shell in mesh.assembly.parts.items()
             for land in shell.regions
         )
+
+    def args(self, args):
+        return args if self.space is None else self.space.args(args)
 
     def inertia(self, mesh, force, acceleration):
         """Add the mass contrast in each retained Fourier column, per radian."""
@@ -147,7 +167,7 @@ class Projection:
             np.add.at(force, mesh.indices[p.indices], -acceleration * contrast * action)
 
     def residual(self, local, args, dt, *, loads_only=False):
-        force = _harmonics.residual(local, *args, phi=self.phi)
+        force = _harmonics.residual(local, *self.args(args), phi=self.phi)
         if self.strips:
             force = force.copy()
             for p in self.strips:
@@ -160,7 +180,7 @@ class Projection:
         return force
 
     def derivatives(self, local, args, dt):
-        f, k = _harmonics.derivatives(local, *args, phi=self.phi)
+        f, k = _harmonics.derivatives(local, *self.args(args), phi=self.phi)
         if self.strips:
             f, k = f.copy(), k.copy()
             for p in self.strips:
@@ -170,7 +190,7 @@ class Projection:
         return f, k
 
     def product(self, local, direction, args, dt):
-        action = _harmonics.product(local, direction, *args, phi=self.phi)
+        action = _harmonics.product(local, direction, *self.args(args), phi=self.phi)
         if self.strips:
             action = action.copy()
             for p in self.strips:

@@ -46,7 +46,7 @@ def linearize(state, probes, wrt, step):
         raise ValueError(f"Choose distinct variables from {tuple(dims)}.")
     if not 0 < step < 1:
         raise ValueError("Use a relative derivative step between zero and one.")
-    T, _ = model.coordinates.restriction(model.orders, model.boundary.check(state.case))
+    T, _ = model.coordinates.restriction(model.space.constraints, model.boundary.check(state.case))
     tangent = (T.T @ state.evaluation.tangent @ T).tocsc()
     lu = splu(tangent)
     values = np.array([p(state) for p in probes.values()])

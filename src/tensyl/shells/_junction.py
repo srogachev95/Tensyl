@@ -227,14 +227,14 @@ class Coordinates:
         self._restrictions[key] = T, partition
         return T, partition
 
-    def map(self, q, phi, linear=False):
-        return Mapping(self, q, phi, linear)
+    def map(self, q, phi, linear=False, *, project=None):
+        return Mapping(self, q, phi, linear, project)
 
 
 class Mapping:
     """Project nonlinear traces, then differentiate the same projection twice."""
 
-    def __init__(self, c, q, phi, linear):
+    def __init__(self, c, q, phi, linear, project):
         self.c = c
         self.phi = phi
         self.linear = linear
@@ -249,8 +249,10 @@ class Mapping:
         with jax.enable_x64():
             f, J = _maps(self.z.reshape(-1, 13), self.info)
         self.jac = np.asarray(J).reshape(len(c.rows), len(phi), 6, 13)
-        self.project = phi[:, 0].copy() / len(phi)
-        self.project[:, 1:] *= 2
+        if project is None:
+            project = phi[:, 0].copy() / len(phi)
+            project[:, 1:] *= 2
+        self.project = project
         phys = np.asarray(f).reshape(len(c.rows), len(phi), 6)
         if linear:
             phys = np.einsum("naij,naj->nai", self.jac, self.z)
@@ -265,15 +267,19 @@ class Mapping:
             D[:, :, :3] += 1j * n * self.jac[:, 0, :, 10:]
             return self._sparse(D, 1)
         w = self.phi.shape[-1]
-        B = self._lift()
-        D = np.einsum("ai,najk,akl->njil", self.project, self.jac, B, optimize=True)
+        # Each coordinate enters through its value, and the first three
+        # also through an angular derivative. Contract the small physical
+        # blocks against the angular products before assembling the ring.
+        D = self._integrate(self.jac[..., :10], self.project, self.phi[:, 0])
+        D[:, :, :, :3] += self._integrate(self.jac[..., 10:], self.project, self.phi[:, 1])
         return self._sparse(D.reshape(len(c.rows), 6 * w, 10 * w), w)
 
-    def _lift(self):
-        p = self.phi
-        F = np.einsum("ij,ak->aijk", np.eye(10), p[:, 0])
-        A = np.einsum("ij,ak->aijk", np.eye(10)[:3], p[:, 1])
-        return np.concatenate((F, A), axis=1).reshape(len(p), 13, -1)
+    @staticmethod
+    def _integrate(h, left, right):
+        n, a, i, j = h.shape
+        gram = (left[:, :, None] * right[:, None, :]).reshape(a, -1)
+        result = h.transpose(0, 2, 3, 1).reshape(-1, a) @ gram
+        return result.reshape(n, i, j, left.shape[1], right.shape[1]).swapaxes(2, 3)
 
     def _sparse(self, D, w):
         c = self.c
@@ -302,7 +308,12 @@ class Mapping:
             B[10:, :3] = 1j * n * np.eye(3)
             return scatter(c.rows, B.conj().T @ H[:, 0] @ B, c.size)
         w = self.phi.shape[-1]
-        B = self._lift()
-        blocks = np.einsum("aki,nakl,alj->nij", B, H, B, optimize=True)
+        p, d = self.phi[:, 0], self.phi[:, 1]
+        blocks = self._integrate(H[..., :10, :10], p, p)
+        mixed = self._integrate(H[..., :10, 10:], p, d)
+        blocks[:, :, :, :3] += mixed
+        blocks[:, :3] += mixed.transpose(0, 3, 4, 1, 2)
+        blocks[:, :3, :, :3] += self._integrate(H[..., 10:, 10:], d, d)
+        blocks = blocks.reshape(len(c.rows), 10 * w, 10 * w)
         idx = (c.rows[:, :, None] * w + np.arange(w)).reshape(len(c.rows), 10 * w)
         return scatter(idx, blocks, c.size * w)

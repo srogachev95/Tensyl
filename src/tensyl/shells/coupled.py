@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
-from tensyl.shells import _harmonics
+from tensyl.shells import _angular, _harmonics
 from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
@@ -270,7 +270,7 @@ class HarmonicSolution(FieldQueries):
         m = self.model.base._mesh
         raw = self._q.reshape(-1, self.model.width)[m.indices]
         if m.joints and self.geometry == "nonlinear":
-            return m.joints.harmonic(raw, self.model._phi).local
+            return m.joints.harmonic(raw, self.model._phi, self.model.space.project).local
         return raw
 
     def at(
@@ -299,11 +299,16 @@ class HarmonicSolution(FieldQueries):
             raise ValueError("Sample coupled strains away from the exact pole.")
         q = self._local()[elements]
         value = np.einsum("aijk,akm->aijm", shape[:, 0], q)
+        section, region = section_at(shell, shell.regions, coords, positions.radius, angles, region)
+        t = (
+            _angular.side_angles(shell.regions, positions.radius, angles, region)
+            if self.model.space.knots
+            else angles
+        )
         eta, field = _harmonics.response(
-            value, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
+            value, ref[:, 0], self.model.space, t.ravel(), self.geometry
         )
         eta = eta.reshape(coords.shape + (6,))
-        section, region = section_at(shell, shell.regions, coords, positions.radius, angles, region)
         state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
@@ -337,6 +342,9 @@ class HarmonicModel:
         base: PreparedAssembly,
         orders: Iterable[int],
         angles: int | None,
+        *,
+        enrichment="off",
+        loads=(),
     ):
         self.base = base
         self.orders = tuple(sorted(orders_tuple(orders)))
@@ -352,9 +360,16 @@ class HarmonicModel:
         if type(angles) is not int or angles < minimum:
             raise ValueError(f"Use at least {minimum} angles per repeated sector.")
         self.angles = angles
-        self._phi = _harmonics.basis(
-            self.orders, np.arange(angles) * (2 * np.pi / (angles * self.repeats))
+        self.enrichment = _angular.policy(enrichment)
+        self.pattern_loads = tuple(loads)
+        knots = (
+            ()
+            if self.enrichment == "off"
+            else _angular.edges(base, self.repeats, self.pattern_loads)
         )
+        self.space = _angular.Angular(self.orders, self.repeats, angles, knots)
+        self.width = self.space.width
+        self._phi = self.space.phi
         self.regions = base.assembly.region_map
         for (name, label), band in self.regions.items():
             if f"{name}.{label}" in base.assembly.parts:
@@ -362,7 +377,7 @@ class HarmonicModel:
             if band.count % self.repeats:
                 raise ValueError(f"Part {name!r} does not repeat on the selected angular sector.")
         self.mass = base.assembly.mass
-        self._projection = Projection(base._mesh, self.orders, self._phi)
+        self._projection = Projection(base._mesh, self.orders, self._phi, space=self.space)
         self._layouts: dict[tuple[bool, bool], _Layout] = {}
         self._linear = None
 
@@ -376,7 +391,12 @@ class HarmonicModel:
 
     def resize(self, dimensions: Mapping[str, float]) -> HarmonicModel:
         """Keep the original discretization for a comparison between drawings."""
-        return self.base.resize(dimensions).fourier(orders=self.orders, angles=self.angles)
+        return self.base.resize(dimensions).fourier(
+            orders=self.orders,
+            angles=self.angles,
+            enrichment=self.enrichment,
+            loads=self.pattern_loads,
+        )
 
     def mass_gradient(self) -> dict[str, float]:
         """Reference mass derivative accounting for displaced acreage."""
@@ -385,7 +405,7 @@ class HarmonicModel:
     def _layout(self, case):
         key = (case.caps, bool(case.axial_force))
         if key not in self._layouts:
-            self._layouts[key] = _Layout(self.base, case, self.orders)
+            self._layouts[key] = _Layout(self.base, case, self.space.constraints)
         return self._layouts[key]
 
     def _ring(self, load):
@@ -436,7 +456,7 @@ class HarmonicModel:
                 if action.pattern.count % self.repeats:
                     raise ValueError("The selected sector excludes a load harmonic.")
                 radius = base._mesh.nodes[idx, 1]
-                projection = action.pattern.projection(radius, self.orders, action.measure)
+                projection = self.space.load(action.pattern, radius, action.measure)
                 force[position] += np.asarray(action.cosine)[:, None] * projection
             elif n == 0:
                 force[position, 0] += action.cosine
@@ -462,7 +482,7 @@ class HarmonicModel:
             F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
         else:
             joints = base._mesh.joints
-            joint = joints.harmonic(local, self._phi) if joints else None
+            joint = joints.harmonic(local, self._phi, self.space.project) if joints else None
             F, K = projection.derivatives(local if joint is None else joint.local, args, dt)
             if joint is not None:
                 F, K = joint.pull(F, K)
@@ -530,13 +550,9 @@ class HarmonicModel:
                 and initial.model.base is base
                 and initial.model.regions == self.regions
             ):
-                if initial.model.orders == self.orders:
-                    q0 = initial._q
-                else:
-                    columns = _harmonics.columns(initial.model.orders, self.orders)
-                    lifted = np.zeros((base._mesh.size, self.width))
-                    lifted[:, columns] = initial._q.reshape(base._mesh.size, -1)
-                    q0 = lifted.ravel()
+                q0 = self.space.transfer(
+                    initial.model.space, initial._q.reshape(base._mesh.size, -1)
+                ).ravel()
             else:
                 raise ValueError("Start from the same meridian preparation and land definitions.")
 

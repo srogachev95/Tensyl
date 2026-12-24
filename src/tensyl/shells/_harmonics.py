@@ -57,7 +57,9 @@ def response(value, ref, orders, theta, geometry):
     """Strains and full displacement fields at broadcast-compatible physical angles."""
     from tensyl.shells.kinematics import measures
 
-    field = fields(value, basis(orders, theta), np)
+    field = fields(
+        value, orders.at(theta) if hasattr(orders, "knots") else basis(orders, theta), np
+    )
     if geometry == "linear":
         eta = measures(1.0e-24j * field, ref)[0].imag / 1.0e-24
     else:

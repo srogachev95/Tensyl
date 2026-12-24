@@ -167,7 +167,9 @@ class Path:
             if not np.any(amp):
                 raise ValueError("Use a nonzero Action.")
             f = model._actions([test])
-            T, _ = model.coordinates.restriction(model.orders, model.boundary.check(self.preload))
+            T, _ = model.coordinates.restriction(
+                model.space.constraints, model.boundary.check(self.preload)
+            )
             if not np.any(T.T @ f.ravel()):
                 raise ValueError("Applied action is completely restrained.")
             self.scale = float(amp[amp != 0][0]) if np.count_nonzero(amp) == 1 else 1.0

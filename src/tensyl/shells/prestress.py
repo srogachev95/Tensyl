@@ -16,6 +16,7 @@ from scipy.sparse.linalg import LinearOperator, lobpcg
 
 from tensyl.core._validation import positive_number
 from tensyl.shells import _action, _harmonics
+from tensyl.shells._angular import Angular
 from tensyl.shells._kernel import _density
 from tensyl.shells._matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells._mesh import Mesh
@@ -48,6 +49,7 @@ class LinearBuckling(HarmonicShape):
     _mesh: Mesh = field(repr=False)
     _local: np.ndarray | None = field(repr=False)
     convergence: Convergence | None = None
+    _space: Angular | None = field(default=None, repr=False)
 
     @property
     def status(self) -> str:
@@ -145,7 +147,9 @@ class _Pencil(TrialSpace, LinearOperator):
             y = self._action.product(q)
         else:
             with jax.enable_x64():
-                y = np.array(_products[0](self.local, q, *self.args, self.phi))
+                y = np.array(
+                    _products[0](self.local, q, *self._projection.args(self.args), self.phi)
+                )
                 for strip in self._projection.strips:
                     args = strip.args(self._temperature)
                     s = strip.indices
@@ -232,4 +236,5 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
         amplitude,
         pencil._mesh,
         local,
+        _space=pencil.space,
     )

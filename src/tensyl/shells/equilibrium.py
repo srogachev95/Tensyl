@@ -376,6 +376,8 @@ class PreparedAssembly:
         *,
         orders: Iterable[int],
         angles: int | None = None,
+        enrichment="off",
+        loads=(),
     ) -> HarmonicModel:
         """Retain coupled real cosine and sine pairs and solve on the same mesh.
 
@@ -386,7 +388,7 @@ class PreparedAssembly:
         """
         from tensyl.shells.coupled import HarmonicModel
 
-        return HarmonicModel(self, orders, angles)
+        return HarmonicModel(self, orders, angles, enrichment=enrichment, loads=loads)
 
     def with_regions(self, regions: Mapping[str, Iterable[Land]]) -> PreparedAssembly:
         """Place new named sections on the drawing without changing the mesh."""

@@ -30,7 +30,9 @@ class System:
         self.joint = None
         if m.joints and not self.linear:
             self.joint = (
-                m.joints.harmonic(raw, self.model._phi) if self.coupled else m.joints.axis(raw)
+                m.joints.harmonic(raw, self.model._phi, self.model.space.project)
+                if self.coupled
+                else m.joints.axis(raw)
             )
         self.physical = self.joint.local if self.joint else raw
         self.zero = np.zeros_like(raw)
@@ -99,7 +101,7 @@ class System:
             )
         point = self.zero if self.linear else self.physical
         if self.coupled:
-            F = _harmonics.residual(point, *args, phi=self.model._phi)
+            F = _harmonics.residual(point, *self.model.space.args(args), phi=self.model._phi)
         else:
             F = _kernel.residual(point, *args)
         if self.linear and np.any(abd):
@@ -120,7 +122,9 @@ class System:
         """Physical element tangent times a local direction."""
         point = self.zero if self.linear else self.physical
         if self.coupled:
-            return _harmonics.product(point, direction, *args, phi=self.model._phi)
+            return _harmonics.product(
+                point, direction, *self.model.space.args(args), phi=self.model._phi
+            )
         return np.einsum("eij,ej->ei", _kernel.derivatives(point, *args)[1], direction)
 
     def extension(self):

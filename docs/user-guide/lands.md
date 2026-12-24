@@ -342,3 +342,31 @@ prestress imbalance at 54 and 60. Tensyl retains the reciprocal eigenvalue
 and withholds the factor when this check fails. Resolve automatic
 equilibrium before asking for derivatives. A prescribed basis supports
 derivative comparisons on that same basis.
+
+## Resolve a bonded edge
+
+Use `base.fourier(orders=(0, 10, 20), enrichment="fixed")` on a tenfold
+drawing to add edge functions at fixed order. Pass patterned actions in
+`loads=` when preparing a fixed basis for a path. Include the preload and
+the increment. Choose `enrichment="off"` to replay ordinary Fourier.
+Inspect `model.space.knots` in radians on one sector, `space.orders`,
+`space.width` and `space.theta`. Added coordinates follow the sine and
+cosine pairs. They are combinations of functions at the edges. Use
+`at` for physical motion and `edge_fraction` for their share of the
+mode's reference energy.
+
+The section still changes abruptly. Periodic cubic and quartic functions
+permit a change in curvature without opening the seam. A rounded quadratic
+adds a steep change of slope while keeping a common tangent plane through
+finite rotations. Its transition half-width is 0.2% of the closest edge
+spacing. With an odd number of unique edges only cubic and quartic
+functions are used. Point stresses and moments inside this numerical
+transition are sensitive to the approximation. Check section averages
+and values outside the transition separately.
+
+On a changing radius the integration follows the physical width at every
+station. The extra functions stay at the angles of the ends and midpoint
+of the strip. This approximation preserves the meridional derivatives
+of the chosen displacement field. Check short transitions separately by
+splitting the part and increasing the angular resolution. Keep fixed-width
+regions away from a pole.

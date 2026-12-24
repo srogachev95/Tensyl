@@ -194,8 +194,11 @@ def extract(model, *parts, state=None, orders=()):
     supports = {k: v for k, v in model.supports.items() if k in kept.layout.rings}
     for k in kept.layout.cuts:
         supports.setdefault(k, Edge())
-    local = PreparedStage(kept, supports, model.quadrature, model.orders)
-    result = PreparedStage(kept, supports, model.quadrature, model.orders, local.coordinates)
+    options = dict(space=model.space, enrichment=model.enrichment, loads=model.pattern_loads)
+    local = PreparedStage(kept, supports, model.quadrature, model.orders, **options)
+    result = PreparedStage(
+        kept, supports, model.quadrature, model.orders, local.coordinates, **options
+    )
     r = Restraint(state, local, cuts)
     if model.width == 1:
         for n in orders:

@@ -161,29 +161,51 @@ class _Block(ModalCoordinates, LinearOperator):
         repeats = state.model.repeats
         if metric is not None and state.case.axial_force and 1 in orders:
             restriction(base, state.case, 1)
+        self.space = (
+            zero.space.extend(
+                self.orders, zero.angles * repeats, 1, cutoff=zero.space.cutoff, phase=k
+            )
+            if zero.space.knots
+            else None
+        )
         self.metric = (
-            _Metric(base, state.case, self.orders, omit_constant=True) if metric is None else metric
+            _Metric(base, state.case, self.orders, omit_constant=True, space=self.space)
+            if metric is None
+            else metric
         )
         self._mesh = base._mesh
         self._indices = self._mesh.indices
         self.angles = zero.angles * repeats // gcd(repeats, k)
         self.equilibrium_residual = zero.equilibrium_residual
         self.products = 0
-        theta = np.arange(zero.angles) * (2 * np.pi / (repeats * zero.angles))
-        basis = _basis(self.orders, theta, repeats, k)
+        theta = zero.space.theta
+
+        def projected(a):
+            return (
+                self.space.phases(a, repeats, k)
+                if self.space
+                else _basis(self.orders, a, repeats, k)
+            )
+
+        basis = projected(theta)
         self.joint = None
         self.weights = None
         if zero.joint:
-            self.joint, self.weights = zero.joint.family(basis, zero.raw)
+            self.joint, self.weights = zero.joint.family(basis, zero.raw, zero.space.weights)
         cache = zero._action
-        self.main = _term(zero.local, (*zero.args, zero.phi), basis, cache.main if cache else None)
+        self.main = _term(
+            zero.local,
+            (*zero._projection.args(zero.args), zero.phi),
+            basis,
+            cache.main if cache else None,
+        )
         self.strips = []
         for i, strip in enumerate(zero._projection.strips):
             span = strip.indices
             terms = _term(
                 zero.local[span],
                 strip.args(zero._temperature),
-                _basis(self.orders, strip.theta, repeats, k),
+                projected(strip.theta),
                 cache.strips[i][1] if cache else None,
             )
             self.strips.append((span, terms))

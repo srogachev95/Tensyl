@@ -144,11 +144,11 @@ class Boundary:
     def volume(self, name, raw, level=None, direction=1):
         total = 0.0
         for surface, sign in self.faces[name]:
-            for phi in self.model.phi:
+            for phi, weight in zip(self.model.phi, self.model.space.weights, strict=True):
                 rule = surface.split(raw, phi, level=level, direction=direction)
                 if rule is not None:
-                    total += sign * rule.volume(raw, phi)
-        return total * 2 * np.pi / len(self.model.phi)
+                    total += weight * sign * rule.volume(raw, phi)
+        return total * 2 * np.pi
 
     def level(self, name, raw, volume, direction):
         coords = np.concatenate(
@@ -280,7 +280,6 @@ class PressureWork:
 
     def _add(self, s, sign, p, *, ambient=0.0, level=None, direction=1, row=None, skip=False):
         model = self.boundary.model
-        angles = len(model.phi)
         w = model.width
         profile = p.profile or p.head
         breaks = profile.stations if isinstance(profile, Profile) else ()
@@ -293,7 +292,7 @@ class PressureWork:
             strip = s.split(self.raw, phi, level=level, direction=direction, breaks=breaks)
             if strip is None:
                 continue
-            f, k, g, u, aa = strip.integrate(self.raw, phi, load, sign / angles)
+            f, k, g, u, aa = strip.integrate(self.raw, phi, load, sign * model.space.weights[i])
             area += aa
             if row is not None:
                 np.add.at(row, strip.ids, u[..., None] * phi[0])

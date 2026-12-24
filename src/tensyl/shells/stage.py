@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from scipy.sparse import csc_matrix, diags, kron
 
-from tensyl.shells import _harmonics, _kernel
+from tensyl.shells import _angular, _harmonics, _kernel
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
@@ -26,16 +26,21 @@ def _waves(orders):
     return np.r_[0, np.repeat(orders[1:], 2)].astype(int)
 
 
-def _basis(orders):
-    return _harmonics.basis(
-        orders, np.arange(8 * max(orders) + 1) * 2 * np.pi / (8 * max(orders) + 1)
-    )
-
-
 class PreparedStage:
     """A fixed hardware selection, endpoint map, quadrature and restraint set."""
 
-    def __init__(self, assembly, supports, quadrature, orders=(0,), coordinates=None):
+    def __init__(
+        self,
+        assembly,
+        supports,
+        quadrature,
+        orders=(0,),
+        coordinates=None,
+        *,
+        enrichment="off",
+        loads=(),
+        space=None,
+    ):
         self.assembly = assembly
         self.restraint = None
         self.layout = assembly.layout
@@ -54,18 +59,26 @@ class PreparedStage:
         if self.orders[0] != 0:
             raise ValueError("Include order zero in equilibrium.")
         self.repeats = 1
-        self.phi = _basis(self.orders)
+        self.enrichment = _angular.policy(enrichment)
+        self.pattern_loads = tuple(loads)
+        if space is None:
+            knots = (
+                ()
+                if self.enrichment == "off" or len(self.orders) == 1
+                else _angular.edges(self, 1, self.pattern_loads)
+            )
+            space = _angular.Angular(self.orders, 1, 8 * max(self.orders) + 1, knots)
+        self.space = space
+        self.phi = space.phi
         self.width = self.phi.shape[-1]
         self._setup_regions()
-        self.weights = np.where(_waves(self.orders) == 0, 1.0, 0.5)
+        self.weights = np.where(_waves(self.space.constraints) == 0, 1.0, 0.5)
         self.spring = kron(self.coordinates.spring, diags(self.weights), format="csc")
         if self.coordinates.pads:
             indices, blocks = [], []
             for ids, radius, law in self.coordinates.pads:
                 indices.append((ids[:, None] * self.width + np.arange(self.width)).ravel())
-                blocks.append(
-                    np.kron(radius * law.stiffness, law.pattern.gram(radius, self.orders))
-                )
+                blocks.append(np.kron(radius * law.stiffness, self.space.gram(law.pattern, radius)))
             self.spring += scatter(
                 np.array(indices), np.array(blocks), self.coordinates.size * self.width
             )
@@ -81,7 +94,7 @@ class PreparedStage:
 
     def _setup_regions(self):
         self.regions = self.assembly.region_map
-        self._projection = Projection(self._mesh, self.orders, self.phi)
+        self._projection = Projection(self._mesh, self.orders, self.phi, space=self.space)
 
     def extract(self, *parts, state=None, orders=()):
         """Keep an affine support at every cut, frozen at the specified equilibrium."""
@@ -89,19 +102,33 @@ class PreparedStage:
 
         return extract(self, *parts, state=state, orders=orders)
 
-    def fourier(self, orders):
+    def fourier(self, orders, *, enrichment=None, loads=None):
+        enrichment = self.enrichment if enrichment is None else enrichment
+        loads = self.pattern_loads if loads is None else tuple(loads)
         orders = tuple(orders)
         if self.restraint is not None:
             if not set(self.orders) <= set(orders):
                 raise ValueError("Keep the installed reference orders during refinement.")
-            if tuple(orders) == self.orders:
+            if (
+                tuple(orders) == self.orders
+                and enrichment == self.enrichment
+                and loads == self.pattern_loads
+            ):
                 return self
             original = self.restraint.reference
-            full = original.model.fourier(orders)
+            full = original.model.fourier(
+                orders, enrichment=enrichment, loads=(*original.loads, *loads)
+            )
             installed = full.solve(original.case, loads=original.loads)
             return full.extract(*self.assembly.parts, state=installed)
         return PreparedStage(
-            self.assembly, self.supports, self.quadrature, orders, self.coordinates
+            self.assembly,
+            self.supports,
+            self.quadrature,
+            orders,
+            self.coordinates,
+            enrichment=enrichment,
+            loads=loads,
         )
 
     def refine(self, factor=2):
@@ -115,7 +142,12 @@ class PreparedStage:
         if self.restraint is not None:
             raise ValueError("Rebuild the installed reference before extracting a new design.")
         return PreparedStage(
-            replace(self.assembly, parts=parts), self.supports, self.quadrature, self.orders
+            replace(self.assembly, parts=parts),
+            self.supports,
+            self.quadrature,
+            self.orders,
+            enrichment=self.enrichment,
+            loads=self.pattern_loads,
         )
 
     @property
@@ -184,7 +216,7 @@ class PreparedStage:
             amp = np.array([a.axial, a.radial, a.circumferential, a.rotation])
             radius = self.layout.rings[a.at].radius
             if a.pattern is not None:
-                f[ids] += amp[:, None] * a.pattern.projection(radius, self.orders, a.measure)
+                f[ids] += amp[:, None] * self.space.load(a.pattern, radius, a.measure)
                 continue
             amp = amp * (radius if a.measure == "per_length" else 1 / (2 * np.pi))
             if a.order == 0:
@@ -265,7 +297,7 @@ class PreparedStage:
         w = self.width
         c = self.coordinates
         # Internal virtual work is per radian. No end is inferred by row number.
-        mapping = c.map(q, self.phi)
+        mapping = c.map(q, self.phi, project=self.space.project)
         args = (
             m.shape,
             m.reference,
@@ -375,7 +407,7 @@ class PreparedStage:
         loads = tuple(loads)
         planar, fill = self.boundary.prepare(case)
         applied = self._applied(case, loads)
-        T, partition = self.coordinates.restriction(self.orders, planar)
+        T, partition = self.coordinates.restriction(self.space.constraints, planar)
         if fill and case.fill_control == "fixed_mass":
             # The free level couples distant shell interiors.
             partition = Partition((np.arange(T.shape[1]),), np.array([], int))
@@ -412,9 +444,22 @@ class PreparedStage:
                 np.linalg.norm(e.work.force),
                 1.0e-8,
             )
+            # The conjugate forces on narrow curvature functions scale
+            # with their stiffness. Equilibrate rows by the initial
+            # tangent diagonal for a consistent norm during line search.
+            row_scale = 1.0
+            if self.space.knots:
+                d = np.sqrt(abs((T.T @ e.tangent @ T).diagonal()))
+                row_scale = 1 / np.where(d > 0, d, 1.0)
+                norm = max(
+                    np.linalg.norm(row_scale * r),
+                    np.linalg.norm(row_scale * (T.T @ e.applied.ravel())),
+                    np.linalg.norm(d * x),
+                    np.finfo(float).tiny,
+                )
             for _ in range(max_iterations):
                 K = (T.T @ e.tangent @ T).tocsc()
-                if np.linalg.norm(r) <= tolerance * norm:
+                if np.linalg.norm(row_scale * r) <= tolerance * norm:
                     break
                 try:
                     # benchmarks/stage.py: sparse LU beats per-span slicing at 40–320 elements.
@@ -429,7 +474,7 @@ class PreparedStage:
                 for alpha in 0.5 ** np.arange(14):
                     trial = x + alpha * update
                     new, rr = evaluate(trial, scale)
-                    if np.linalg.norm(rr) < np.linalg.norm(r):
+                    if np.linalg.norm(row_scale * rr) < np.linalg.norm(row_scale * r):
                         e, r, x = new, rr, trial
                         break
                 else:
@@ -446,7 +491,15 @@ class PreparedStage:
             e.raw += (e.physical @ raw.ravel()).reshape(raw.shape)
         stable = partition.positive(K) if symmetric(K) else None
         return StageSolution(
-            self, case, loads, geometry, q, e, iterations, float(np.linalg.norm(r) / norm), stable
+            self,
+            case,
+            loads,
+            geometry,
+            q,
+            e,
+            iterations,
+            float(np.linalg.norm(row_scale * r) / norm),
+            stable,
         )
 
 
@@ -488,6 +541,12 @@ class StageSolution(FieldQueries):
         coords, pos, shell, ref, shape, elements = station(
             self.model, part, u=coordinates, side=side
         )
+        section, region = section_at(shell, shell.regions, coords, pos.radius, angles, region)
+        t = (
+            _angular.side_angles(shell.regions, pos.radius, angles, region)
+            if self.model.space.knots
+            else angles
+        )
         q = self.evaluation.mapping.local[elements]
         v = np.einsum("aijk,akm->aijm", shape[:, 0], q)
         if self.model.width == 1:
@@ -496,12 +555,9 @@ class StageSolution(FieldQueries):
         else:
             if np.any(ref[:, 0, 0] == 0):
                 raise ValueError("Sample coupled strains away from the exact pole.")
-            eta, f = _harmonics.response(
-                v, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
-            )
+            eta, f = _harmonics.response(v, ref[:, 0], self.model.space, t.ravel(), self.geometry)
             disp = f[:, 0]
         eta = eta.reshape(coords.shape + (6,))
-        section, region = section_at(shell, shell.regions, coords, pos.radius, angles, region)
         sec = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
@@ -550,7 +606,7 @@ class StageSolution(FieldQueries):
                 "ai,aik,ak->a",
                 shape[:, 0, 0, 0],
                 self.evaluation.mapping.local[indices],
-                _harmonics.basis(self.model.orders, t.ravel())[:, 0],
+                self.model.space.at(t.ravel())[:, 0],
             )
             x = x + axial.reshape(coords.shape)
         return self.evaluation.work.at(part, pos.x, x)
@@ -714,7 +770,7 @@ class Connection:
         t = np.atleast_1d(np.asarray(theta, float)).ravel()
         if not np.isfinite(t).all():
             raise ValueError("Supply finite angles in radians.")
-        a = _harmonics.basis(self.state.model.orders, t)[:, 0]
+        a = self.state.model.space.at(t)[:, 0]
         rows = []
         for end in self.ends:
             values = np.column_stack(
@@ -756,11 +812,10 @@ class Connection:
         for all branch actions including continuous restraints.
         """
         import polars as pl
-        from scipy.special import roots_legendre
 
         ring = self.state.model.layout.rings[self.name]
         rows = []
-        orders = self.state.model.orders
+        space = self.state.model.space
         for end, law in ring.attachments.items():
             pattern = law.pattern
             if pattern is None:
@@ -768,13 +823,11 @@ class Connection:
             # Arc length belongs to the common ring. Relative translations
             # act at the attached end, so use its radius for the arm.
             arm = self.state.model.layout.points[end][1]
-            width = float(pattern.aperture(self.radius))
-            t, w = roots_legendre(10 + int(np.ceil(width * (orders[-1] + 1))))
-            weight = w * self.radius * width / 2
             for i in range(pattern.count):
                 center = pattern.angle + i * pattern.period
-                a = center + t * width / 2
-                slip = _harmonics.basis(orders, a)[:, 0] @ self.relative[end].T
+                a, w = space.arc(replace(pattern, count=1, angle=center), self.radius)
+                weight = w * self.radius * 2 * np.pi
+                slip = space.at(a)[:, 0] @ self.relative[end].T
                 x, r, h, m = (slip @ law.stiffness.T).T
                 c, s = np.cos(a), np.sin(a)
                 rows.append(

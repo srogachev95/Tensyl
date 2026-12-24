@@ -98,7 +98,7 @@ def _pullback(location, system, gradient):
     shape = location.shape
     ref = location.reference
     waves = system.model.orders if system.coupled else (0,)
-    phi = _harmonics.basis(waves, p.theta)
+    phi = system.model.space.at(p.theta) if system.coupled else _harmonics.basis(waves, p.theta)
     q = system.physical[location.element].reshape(12, -1)
     local = _harmonics.fields(np.einsum("ijk,kw->ijw", shape, q), phi, np)
     if ref[0] == 0.0:

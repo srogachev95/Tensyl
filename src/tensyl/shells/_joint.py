@@ -86,8 +86,8 @@ class Joints:
     def axis(self, raw):
         return AxisMap(self, raw)
 
-    def harmonic(self, raw, phi):
-        return HarmonicMap(self, raw, phi)
+    def harmonic(self, raw, phi, projection=None):
+        return HarmonicMap(self, raw, phi, projection)
 
 
 class AxisMap:
@@ -183,19 +183,21 @@ class HarmonicMap:
     that wider projection and reports its equilibrium error.
     """
 
-    def __init__(self, joints, raw, phi):
+    def __init__(self, joints, raw, phi, projection=None):
         self.j = joints
         self.value = phi[:, 0]
         self.derivative = phi[:, 1]
         self.w = phi.shape[-1]
         self.projection = self.value * (2.0 / len(phi))
         self.projection[:, 0] *= 0.5
+        if projection is not None:
+            self.projection = projection
         f, self.grad, self.H = _slope(self._coordinates(raw))
         physical = raw.reshape(-1, 12, self.w).copy()
         physical[joints.elements[:, None], _SLOTS] += f @ self.projection
         self.local = physical.reshape(raw.shape)
 
-    def family(self, basis, force):
+    def family(self, basis, force, quadrature=None):
         """Restrict the tangent map to one real cyclic family on this sector.
 
         basis already includes the root-mean-square weights of the phase
@@ -209,6 +211,8 @@ class HarmonicMap:
         result.derivative = phi[:, 1]
         result.w = phi.shape[-1]
         result.projection = result.value * (2.0 / points)
+        if quadrature is not None:
+            result.projection = result.value * (2 * np.tile(quadrature, copies))[:, None]
         result.grad = np.tile(self.grad, (1, 1, copies, 1))
         result.H = np.tile(self.H, (1, 1, copies, 1, 1))
         weights = np.tile(self._weights(force), (1, 1, copies))

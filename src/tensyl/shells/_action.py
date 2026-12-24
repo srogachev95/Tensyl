@@ -59,6 +59,8 @@ def _apply(v, H, phi):
 
 def _size(args, copies):
     phi = args[-1]
+    if phi.shape[-3] % copies:
+        copies = 1
     rows = phi.shape[-3] // copies
     elements, points = args[0].shape[:2]
     return elements * rows * (points if phi.ndim == 5 else 1) * 36**2 * 8
@@ -76,6 +78,8 @@ class Term:
 
 def _term(local, args, copies, kernels=_build):
     shape, ref, weights, abd, offset, p, phi = args
+    if phi.shape[-3] % copies:
+        copies = 1
     rows = phi.shape[-3] // copies
     variable = phi.ndim == 5
     basis = phi.reshape(*phi.shape[:-3], copies, rows, *phi.shape[-2:])
@@ -109,7 +113,7 @@ class Action:
 
 def prepare(projection, local, args, temperature, copies, kernels=_build):
     """Return None when directional differentiation needs less retained storage."""
-    main = (*args, projection.phi)
+    main = (*projection.args(args), projection.phi)
     strips = [(strip.indices, strip.args(temperature)) for strip in projection.strips]
     size = _size(main, copies) + sum(_size(data, copies) for _, data in strips)
     if size > _MAX_BYTES:

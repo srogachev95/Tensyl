@@ -287,7 +287,11 @@ class _Branch:
             joints = self.base._mesh.joints
             coords = (self.layout.expand(q) if self.layout else q)[self.band.indices]
             if self.coupled:
-                joint = joints.harmonic(coords, self.model._phi) if joints else None
+                joint = (
+                    joints.harmonic(coords, self.model._phi, self.model.space.project)
+                    if joints
+                    else None
+                )
                 f = self.model._projection.residual(
                     coords if joint is None else joint.local,
                     self.extra_args,

@@ -30,7 +30,9 @@ def test_gauge_trend_and_close_pair():
 def test_plain_thin_land_at_fixed_order(monkeypatch):
     pytest.importorskip("jax")
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "benchmarks"))
-    import weld_lands as w
+    from importlib import import_module
+
+    w = import_module("weld_lands")
 
     model = w.drawing("inward", thickness=0.2, order=48)
     state = model.solve(w.INCREMENT, geometry="linear")

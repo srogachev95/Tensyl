@@ -34,10 +34,11 @@ class StageMode:
     right: np.ndarray
     relative: dict
     clustered: bool
+    space: Any = None
 
     def slip(self, end, *, theta=0.0):
         """Relative translations and rotation on a branch, normalized to the mode peak."""
-        phase = np.exp(1j * np.asarray(theta)[..., None] * np.array(self.orders))
+        phase = _phases(self.orders, theta, self.space)
         return (phase @ self.relative[end].T).real
 
     @property
@@ -78,13 +79,22 @@ def _scale(A):
     return s, (diags(s) @ A @ diags(s)).tocsc()
 
 
-def _peaks(mesh, orders, v):
+def _phases(orders, theta, space):
+    if space is None or not space.knots:
+        return np.exp(1j * np.asarray(theta)[..., None] * np.asarray(orders))
+    f = space.at(theta)[..., 0, :]
+    return np.concatenate([f[..., :1], f[..., 1::2] + 1j * f[..., 2::2]], axis=-1)
+
+
+def _peaks(mesh, orders, v, space):
     # Search both element ends and Gauss stations. Include the pole.
     x = np.einsum("eqij,ejn->eqin", mesh.shape[:, :, 0], v[mesh.indices])
     ends = v[mesh.indices.reshape(-1, 2, 6)[:, :, ::2]]
     x = np.concatenate([ends[:, :1], x, ends[:, 1:]], axis=1)
     angles = np.arange(max(1, 8 * max(orders))) * 2 * np.pi / max(1, 8 * max(orders))
-    phases = np.exp(1j * np.outer(orders, angles))
+    if space and space.knots:
+        angles = np.r_[angles, space.theta, space.knots]
+    phases = _phases(orders, angles, space).T
     u = np.r_[0, (1 + np.polynomial.legendre.leggauss(mesh.quadrature)[0]) / 2, 1]
     peaks = {}
     for part, span in mesh.spans.items():
@@ -119,6 +129,7 @@ class Block:
     orders: tuple
     mesh: Any
     coordinates: Any
+    space: Any = None
 
     def positive(self):
         if symmetric(self.K):
@@ -152,18 +163,18 @@ class Block:
         left = s * y
         v = self.J @ (self.T @ right)
         if len(self.orders) > 1:
-            v = v.reshape(-1, 2 * len(self.orders) - 1)
+            v = v.reshape(-1, self.space.width if self.space else 1)
             v = np.column_stack([v[:, 0], v[:, 1::2] - 1j * v[:, 2::2]])
         else:
             v = v[:, None]
-        amp, scale, peaks = _peaks(self.mesh, self.orders, v)
-        motion = (self.T @ right).reshape(-1, 2 * len(self.orders) - 1) / scale
+        amp, scale, peaks = _peaks(self.mesh, self.orders, v, self.space)
+        motion = (self.T @ right).reshape(-1, self.space.width if self.space else 1) / scale
         motion = np.column_stack([motion[:, 0], motion[:, 1::2] - 1j * motion[:, 2::2]])
         relative = {
             end: motion[ids[4:8]]
             for (_, end), ids in zip(self.coordinates.names, self.coordinates.rows, strict=True)
         }
-        parts = mode_resolution(self.mesh, self.orders, amp, DEFAULT_THRESHOLDS)
+        parts = mode_resolution(self.mesh, self.orders, amp, DEFAULT_THRESHOLDS, space=self.space)
         work = None
         if before is not None:
             work = (
@@ -182,6 +193,7 @@ class Block:
             right,
             relative,
             bool(clustered),
+            self.space,
         )
 
 
@@ -226,10 +238,12 @@ class Spectrum:
             K = e.tangent
             J = e.mapping.derivative()
             orders = model.orders
-            T, partition = c.restriction(orders, self.planar)
+            T, partition = c.restriction(model.space.constraints, self.planar)
             if e.work.updates:
                 partition = Partition((np.arange(T.shape[1]),), np.array([], int))
-        return Block((T.getH() @ K @ T).tocsc(), partition, T, J, orders, m, c)
+        return Block(
+            (T.getH() @ K @ T).tocsc(), partition, T, J, orders, m, c, None if n else model.space
+        )
 
 
 @dataclass(frozen=True, slots=True)

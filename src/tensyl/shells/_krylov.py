@@ -26,7 +26,7 @@ class Krylov(LinearOperator):
         self.linear = geometry == "linear"
         self.projection = model._projection
         if layout.metric is None:
-            layout.metric = _Metric(model.base, case, model.orders)
+            layout.metric = _Metric(model.base, case, model.orders, space=model.space)
         self.metric = layout.metric
         self.products = 0
         self._cache = None
@@ -50,7 +50,7 @@ class Krylov(LinearOperator):
                 )
         else:
             if m.joints:
-                self.joint = m.joints.harmonic(raw, self.model._phi)
+                self.joint = m.joints.harmonic(raw, self.model._phi, self.model.space.project)
             self.local = self.joint.local if self.joint else raw
             self.raw = self.projection.residual(self.local, self.args, self.dt)
             force = self.joint.adjoint(self.raw) if self.joint else self.raw

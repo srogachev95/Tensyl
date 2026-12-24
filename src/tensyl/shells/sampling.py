@@ -125,6 +125,7 @@ class FieldQueries:
         q = self._local().reshape(len(mesh.indices), 12, -1)
         value = np.einsum("eqijk,ekw->eqijw", mesh.shape, q)
         phi = _harmonics.basis((0,), [0.0]) if self.model is base else self.model._phi
+        weights = np.ones(1) if self.model is base else self.model.space.weights
         # Bound temporary physical-field storage at large Fourier orders.
         block = max(1, 65536 // mesh.weights.size)
         total = 0.0
@@ -136,8 +137,8 @@ class FieldQueries:
             dv = volume_moments(1e-24j * field if linear else field, ref, x=x)[2 if moment else 1]
             if linear:
                 dv = dv.imag / 1e-24
-            total += np.sum(mesh.weights * np.sum(dv, axis=-1))
-        return float(total * (2 * np.pi / len(phi)))
+            total += np.sum(mesh.weights * (dv @ weights[i : i + block]))
+        return float(total * 2 * np.pi)
 
     def linear_buckling(
         self,
@@ -211,7 +212,7 @@ class FieldQueries:
         if type(angles) is not int or angles < minimum:
             raise ValueError(f"Use at least {minimum} angles per retained sector.")
         theta = np.arange(angles) * (2 * np.pi / (angles * repeats))
-        phi = basis(orders, theta)
+        phi = self.model.space.at(theta) if hasattr(self.model, "space") else basis(orders, theta)
         local = self._local().reshape(len(m.indices), 12, -1)
         rows = []
         names = list(m.spans)
@@ -323,8 +324,13 @@ class FieldQueries:
             from tensyl.shells import _harmonics
 
             value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
+            t = theta
+            if model.space.knots and shell.regions:
+                from tensyl.shells._angular import side_angles
+
+                t = side_angles(shell.regions, profile.radius[..., None], theta, region)
             eta, field = _harmonics.response(
-                value[:, :, None], ref[:, :, None, :], model.orders, theta, self.geometry
+                value[:, :, None], ref[:, :, None, :], model.space, t, self.geometry
             )
             displacement = field[..., 0, :]
             pressure = _readonly(_pressure(self, profile.x[..., None], ref[:, :, None, :], field))
