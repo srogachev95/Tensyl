@@ -176,8 +176,8 @@ study to individual solutions at the same three probes.
 
 | Meridional elements | Designs | Batch size | First batch | Warm pairs/s | Individual pairs/s | Process peak |
 |---:|---:|---:|---:|---:|---:|---:|
-| 32 | 256 | 64 | 0.594 s | 2,510 | 390 | 437 MiB |
-| 160 | 64 | 32 | 0.448 s | 455 | 180 | 601 MiB |
+| 32 | 256 | 64 | 0.549 s | 2,448 | 371 | 443 MiB |
+| 160 | 64 | 32 | 0.475 s | 415 | 169 | 601 MiB |
 
 Measured on Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1
 and JAX 0.12.2 on CPU. Warm rates use the median of five full evaluations.
@@ -199,7 +199,7 @@ leaves these columns null. The separate `positive_definite` column
 always describes order zero.
 
 On the same CPU, the 160-element run with all 81 orders processed
-122 case and design pairs per second. See `benchmarks/assembly.py` for
+118 case and design pairs per second. See `benchmarks/assembly.py` for
 the six designs and two cases in this timing.
 
 This is a check at the specified load. A tangent can lose and regain
@@ -217,7 +217,7 @@ elements on the barrel and a quarter on each head.
 
 | Elements | Relative equilibrium residual | Nonpositive orders |
 |---:|---:|---|
-| 48 | 2.2 × 10⁻¹⁴ | None |
+| 48 | 1.2 × 10⁻¹⁴ | None |
 | 96 | 1.9 × 10⁻¹² | 0, 1, 2 |
 | 160 | 3.9 × 10⁻¹² | 0, 1, 2, 3 |
 | 240 | 3.6 × 10⁻¹² | 0, 1, 2, 3 |

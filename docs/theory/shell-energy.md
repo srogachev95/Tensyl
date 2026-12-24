@@ -42,7 +42,23 @@ includes pressure thrust. Adding that thrust again would double it.
 
 ## Discretization and checks
 
-Use cubic Hermite displacement fields on the exact reference geometry.
+Use Hermite displacement fields on the exact reference geometry.
+Straight meridians use cubic interpolation. Curved elements use the
+space spanned by \(1,\xi,\cos(a\xi),\sin(a\xi)\), where \(\xi\) runs
+from zero to one and \(a\) is the angle swept by that element's
+generating parameter. Determine the four coefficients by the two end
+values and two end derivatives. For short arcs use the scaled basis
+\((1-\cos(a\xi))/a^2\) and \((a\xi-\sin(a\xi))/a^3\). These tend
+to \(\xi^2/2\) and \(\xi^3/6\).
+
+This choice follows from the rigid-motion check. A rigid displacement
+is affine in the original Cartesian position. Both coordinates of
+a circular or elliptical meridian lie in the chosen space. Cubic
+polynomials on an exact ellipse would introduce artificial strain
+during a rigid rotation. The tests rotate curved shells by 0.73 radians
+about a transverse axis and check all six strains, using the first three
+Fourier orders to represent the motion in the cylindrical frame.
+
 Inside a part, adjacent elements share three displacements and their
 derivatives with respect to meridional arc length. At a joint, share the
 displacements and the tangent plane. Allow the two sides to stretch and

@@ -125,6 +125,19 @@ class Meridian:
         return np.stack((km, kh), axis=-1)
 
 
+def _sweep_angle(surface: Profile) -> float:
+    """Absolute angular range of the generating parameter, zero for a line."""
+    if isinstance(surface, EllipsoidalHead):
+        return float(np.arccos(surface.cut_radius / surface.radius))
+    if isinstance(surface, CircularArc):
+        return abs(surface.angle_end - surface.angle_start)
+    if isinstance(surface, Sphere):
+        return float(np.pi)
+    if isinstance(surface, SphericalCap):
+        return surface.half_angle_rad
+    return 0.0
+
+
 def meridian(surface: Profile, u: ArrayLike) -> Meridian:
     """Evaluate a bounded profile at u in [0,1], preserving all input axes.
 
@@ -171,11 +184,11 @@ def meridian(surface: Profile, u: ArrayLike) -> Meridian:
     if isinstance(surface, EllipsoidalHead):
         a = surface.radius
         b = surface.depth
-        angle = np.arccos(surface.cut_radius / a)
+        angle = _sweep_angle(surface)
         start = -angle if surface.end == "start" else 0.0
     elif isinstance(surface, (Sphere, SphericalCap)):
         a = b = surface.radius
-        angle = surface.half_angle_rad if isinstance(surface, SphericalCap) else np.pi
+        angle = _sweep_angle(surface)
         start = -np.pi / 2
     else:
         raise TypeError("Expected a bounded surface of revolution.")

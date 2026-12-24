@@ -106,8 +106,8 @@ def test_hermite_patch_tracks_distance_with_unequal_element_lengths():
     )
     mesh = discretize(model, 5)
     q = np.zeros(mesh.size)
-    q[::6] = 0.02 * mesh.nodes[:, 0] + 0.75
-    q[1::6] = 0.02
+    q[mesh.translations[:, 0]] = 0.02 * mesh.nodes[:, 0] + 0.75
+    q[mesh.indices[:, [1, 7]]] = 0.02
     value = np.einsum("eqijk,ek->eqij", mesh.shape, q[mesh.indices])
     np.testing.assert_allclose(value[:, :, 1, 0], 0.02, atol=2.0e-14)
     np.testing.assert_allclose(value[:, :, 2], 0.0, atol=1.0e-13)

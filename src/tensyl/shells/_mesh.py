@@ -1,20 +1,64 @@
-"""Cubic Hermite interpolation on bounded meridians, with exact geometry."""
+"""Hermite interpolation that reproduces rigid rotations of the exact meridian."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from math import factorial
 
 import numpy as np
 from scipy.interpolate import CubicHermiteSpline
 from scipy.special import roots_legendre
 
 from tensyl.core.typing import FloatArray
-from tensyl.geometry.meridian import meridian
+from tensyl.geometry.meridian import _sweep_angle, meridian
 from tensyl.shells._joint import Joints
 from tensyl.shells.assembly import Assembly, Shell
 
 _EYE = np.eye(4)
 _HERMITE = CubicHermiteSpline([0.0, 1.0], _EYE[::2], _EYE[1::2])
+
+
+# (x - sin x) / x³. Direct subtraction loses the cubic basis on short
+# arcs. For |x| <= pi the first omitted term is below 4e-26.
+_SINE_REMAINDER = np.array([(-1) ** i / factorial(2 * i + 3) for i in range(17)])
+
+
+def _trig(x, a):
+    """Stable basis of span(1, x, cos(ax), sin(ax)) and its derivatives."""
+    angle = a * x
+    zero = np.zeros_like(x)
+    one = np.ones_like(x)
+    p = x * np.sinc(angle / np.pi)
+    q = 0.5 * (x * np.sinc(angle / (2 * np.pi))) ** 2
+    r = x**3 * np.polynomial.polynomial.polyval(angle**2, _SINE_REMAINDER)
+    return (
+        np.stack((one, x, q, r), axis=-1),
+        np.stack((zero, one, p, q), axis=-1),
+        np.stack((zero, zero, np.cos(angle), p), axis=-1),
+    )
+
+
+@lru_cache(maxsize=128)
+def _cardinal(angle: float):
+    values, derivatives, _ = _trig(np.array([0.0, 1.0]), angle)
+    C = np.stack((values[0], derivatives[0], values[1], derivatives[1]))
+    return np.linalg.solve(C, _EYE)
+
+
+def _basis(x, angle):
+    # A cubic cannot represent the displacement of a rigidly rotating
+    # ellipse. Interpolate in the exact generating space on curved elements.
+    if not angle:
+        return _HERMITE(x), _HERMITE(x, 1), _HERMITE(x, 2)
+    mapping = _cardinal(angle)
+    phi, d, dd = (a @ mapping for a in _trig(x, angle))
+    # Exact endpoints prevent roundoff leakage from a neighboring slope.
+    for edge in (0, 1):
+        hit = (x == edge)[..., None]
+        phi = np.where(hit, _EYE[2 * edge], phi)
+        d = np.where(hit, _EYE[2 * edge + 1], d)
+    return phi, d, dd
 
 
 def interpolate(part: Shell, element, local):
@@ -49,9 +93,7 @@ def interpolate(part: Shell, element, local):
         slope[..., 2, origin + 5] = 1.0
         slope *= ends.speed[..., end, None, None] / n
 
-    phi = _HERMITE(local)
-    first = _HERMITE(local, 1)
-    second = _HERMITE(local, 2)
+    phi, first, second = _basis(local, _sweep_angle(part.surface) / n)
     # d²u/ds² = (u'' - u' J'/J) / J² with J the local arc speed.
     log_speed = (profile.x_u * profile.x_uu + profile.radius_u * profile.radius_uu) / (
         n * profile.speed**2
