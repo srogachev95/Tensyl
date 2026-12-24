@@ -13,6 +13,7 @@ from numpy.typing import ArrayLike
 from tensyl.core._validation import finite_number
 from tensyl.geometry.meridian import CircularArc, Meridian, Profile, meridian
 from tensyl.shells.loads import Edge, Joint
+from tensyl.shells.topology import Cavity, Layout, Ring, compile_layout
 from tensyl.walls import PreparedSection
 
 if TYPE_CHECKING:
@@ -139,6 +140,9 @@ class Assembly:
 
     parts: Mapping[str, Shell]
     pressure_offset: float = field(default=0.0, kw_only=True)
+    rings: Mapping[str, Ring] | None = field(default=None, kw_only=True)
+    cavities: Mapping[str, Cavity] = field(default_factory=dict, kw_only=True)
+    layout: Layout | None = field(default=None, init=False, repr=False)
     pressure_volume: float = field(init=False)
     _origins: Mapping[str, float] = field(init=False, repr=False)
     length: float = field(init=False)
@@ -151,6 +155,30 @@ class Assembly:
         if not self.parts:
             raise ValueError("An assembly needs at least one named shell.")
         parts = dict(self.parts)
+        if self.rings is not None or self.cavities:
+            if not all(isinstance(s, Shell) for s in parts.values()):
+                raise TypeError("Each part must be a Shell.")
+            if self.pressure_offset:
+                raise ValueError("Graph surfaces use each shell datum. Model offsets with rings.")
+            layout = compile_layout(parts, self.rings or {}, self.cavities)
+            for key, value in (
+                ("parts", parts),
+                ("rings", self.rings or {}),
+                ("cavities", self.cavities),
+            ):
+                object.__setattr__(self, key, MappingProxyType(dict(value)))
+            object.__setattr__(self, "layout", layout)
+            object.__setattr__(self, "_origins", layout.origins)
+            object.__setattr__(self, "length", max(x for x, _ in layout.points.values()))
+            object.__setattr__(self, "area", sum(s.area for s in parts.values()))
+            object.__setattr__(self, "volume", sum(layout.volumes.values()))
+            object.__setattr__(self, "pressure_volume", self.volume)
+            masses = [s.mass for s in parts.values()]
+            object.__setattr__(
+                self, "mass", None if None in masses else sum(m for m in masses if m is not None)
+            )
+            object.__setattr__(self, "closed", not layout.cuts)
+            return
         x = 0.0
         origins = {}
         last = None
@@ -200,10 +228,63 @@ class Assembly:
         local = meridian(self.parts[part].surface, u)
         return replace(local, x=local.x + self._origins[part])
 
+    def isolate(self, *names: str, elements: slice | None = None) -> Assembly:
+        """Retain named shells and expose the cut rings. A slice selects whole elements."""
+        from tensyl.geometry.meridian import ProfileSlice
+
+        if not names or len(set(names)) != len(names) or not set(names) <= self.parts.keys():
+            raise ValueError("Select existing, distinct shell names.")
+        selected = {p: self.parts[p] for p in names}
+        ends = {f"{p}.{side}" for p in names for side in ("start", "end")}
+        if elements is not None:
+            if len(names) != 1 or not isinstance(elements, slice):
+                raise ValueError("Supply one shell and a contiguous element slice.")
+            p = names[0]
+            part = selected[p]
+            i, j, step = elements.indices(part.elements)
+            if i >= j or step != 1:
+                raise ValueError("Select a nonempty contiguous element span.")
+            if i:
+                ends.remove(p + ".start")
+            if j < part.elements:
+                ends.remove(p + ".end")
+            selected[p] = replace(
+                part,
+                surface=ProfileSlice(part.surface, part.stations[i], part.stations[j]),
+                elements=j - i,
+                cluster=None,
+            )
+        keys = list(self.parts)
+        original = (
+            self.layout.rings
+            if self.layout
+            else {
+                f"{a}__{b}": Ring(a + ".end", b + ".start")
+                for a, b in zip(keys, keys[1:], strict=False)
+            }
+        )
+        rings = {}
+        for key, r in original.items():
+            kept = [e for e in r.ends if e in ends]
+            if kept and key not in kept:
+                rings[key] = Ring(
+                    *kept,
+                    radius=r.radius,
+                    attachments={e: v for e, v in r.attachments.items() if e in kept},
+                )
+        cavities = {
+            k: c
+            for k, c in self.cavities.items()
+            if elements is None and set(c.parts) <= set(names)
+        }
+        return Assembly(selected, rings=rings, cavities=cavities)
+
     @property
     def joints(self) -> tuple[Joint, ...]:
         """Interior circles in the same order as the parts."""
         names = tuple(self.parts)
+        if self.layout:
+            raise ValueError("Use assembly.layout.rings for a branched assembly.")
         return tuple(Joint(a, b) for a, b in zip(names[:-1], names[1:], strict=True))
 
     def prepare(
@@ -211,7 +292,7 @@ class Assembly:
         *,
         start: Edge | None = None,
         end: Edge | None = None,
-        supports: Mapping[Joint, Edge] | None = None,
+        supports: Mapping | None = None,
         quadrature: int = 5,
     ) -> PreparedAssembly:
         """Prepare a reusable nonlinear solver with explicit cut restraints.
@@ -229,6 +310,8 @@ class Assembly:
                 "Shell analysis requires the solver extra. "
                 "Run uv sync --extra solver in the checkout."
             ) from exc
+        if self.layout is not None:
+            raise ValueError("Named rings require stage equilibrium.")
         return PreparedAssembly(
             self, start=start, end=end, supports=supports, quadrature=quadrature
         )

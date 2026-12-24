@@ -77,7 +77,18 @@ class CircularArc:
                 raise ValueError("The arc reaches the axis. Truncate before the tip.")
 
 
-type Profile = Cylinder | ConicalFrustum | EllipsoidalHead | CircularArc | Sphere | SphericalCap
+@dataclass(frozen=True, slots=True)
+class ProfileSlice:
+    """Preserve exact geometry when a test spans only part of a meridian."""
+
+    parent: Profile
+    start: float
+    end: float
+
+
+type Profile = (
+    ProfileSlice | Cylinder | ConicalFrustum | EllipsoidalHead | CircularArc | Sphere | SphericalCap
+)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -127,6 +138,8 @@ class Meridian:
 
 def _sweep_angle(surface: Profile) -> float:
     """Absolute angular range of the generating parameter, zero for a line."""
+    if isinstance(surface, ProfileSlice):
+        return (surface.end - surface.start) * _sweep_angle(surface.parent)
     if isinstance(surface, EllipsoidalHead):
         return float(np.arccos(surface.cut_radius / surface.radius))
     if isinstance(surface, CircularArc):
@@ -152,6 +165,18 @@ def meridian(surface: Profile, u: ArrayLike) -> Meridian:
     v = np.asarray(raw, dtype=float)
     if not np.all((v >= 0.0) & (v <= 1.0)):
         raise ValueError("Use a normalized part coordinate u between 0 and 1 inclusive.")
+    if isinstance(surface, ProfileSlice):
+        a = surface.start
+        h = surface.end - a
+        g = meridian(surface.parent, np.where(v == 1, surface.end, a + h * v))
+        return Meridian(
+            g.x - meridian(surface.parent, a).x,
+            g.radius,
+            h * g.x_u,
+            h * g.radius_u,
+            h * h * g.x_uu,
+            h * h * g.radius_uu,
+        )
     if isinstance(surface, (Cylinder, ConicalFrustum)):
         length = surface.length
         if length is None:

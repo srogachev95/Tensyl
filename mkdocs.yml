@@ -63,6 +63,7 @@ nav:
       - Surfaces and Fields: user-guide/geometry-and-fields.md
       - Longitudinal Lands: user-guide/lands.md
       - Assemble a Vessel: user-guide/assembly.md
+      - Work with a Stage: user-guide/stage.md
   - Using the Results:
       - Inspect a Shell: user-guide/inspection.md
       - Share a Study: user-guide/studies.md
