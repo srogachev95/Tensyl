@@ -77,8 +77,10 @@ objects and multiplying rotation matrices for every design.
 Run `uv run python benchmarks/designs.py` in a checkout to time preparation,
 screening and a two-load envelope separately. The benchmark checks the
 first thousand designs against individually prepared sections. These times
-measure analytical sections. A nonlinear shell or cell stability analysis
-has a separate cost.
+measure analytical sections. On the CPU described below, the warm
+median for 100,000 orthogrids was 3.04 ms for mass and D11 and 55.2 ms
+for two sets of section loads. Population setup took another 12.2 ms.
+The separate shell timings below include equilibrium.
 
 ## Reuse an assembly at fixed geometry
 
@@ -128,6 +130,43 @@ in cells])` accepts any of the [named patterns](rib-patterns.md).
 Call `trade.design(i)` to inspect the full drawing and run a selected
 design with the same equilibrium, stability and strength tools.
 
+### Compare different grid layouts
+
+Run the [grid comparison](../examples/scripts/grid_trade.py) to put
+each of the 15 gallery drawings on the same joined tank. This includes
+both bracing choices, the triangular and hexagonal layouts, Kagome
+and three sandwich cores.
+
+```bash
+uv run --extra solver python docs/examples/scripts/grid_trade.py --pattern kagome --output /tmp/grids
+```
+
+`patterns.parquet` keeps all 30 pressure and design combinations. Open
+`kagome.html` to inspect the selected model, or change its cases in
+`kagome.yaml` and rerun with `tensyl run`. The sweep uses the gallery's
+nominal member dimensions, offsets and additive section masses. The
+physical integral `Orthogrid` drawing has its own crossing-volume
+correction. Compare masses on the same manufacturing basis before
+making a selection.
+
+```python
+probes = {"rib": ts.Peak("barrel", "axial_stress")}
+```
+
+Omit `member` to test both extremes of **every member**. `rib.member`
+is the governing zero-based index in that candidate's own section.
+Keep it with `rib.u`, `rib.side` and `rib.fiber`. A missing profile
+makes the envelope unavailable. Request a specific known member to
+evaluate that member alone. A tie uses the first member, then fiber
+and sample in stored order. Roundoff can change the winning location
+at symmetric peaks.
+
+The gallery's Kagome, isosceles and star drawings all give 32.89 MPa
+for the maximum rib stress magnitude at 80 kPa internal pressure.
+These particular inputs produce the same smeared response. Use actual
+bay and node geometry when comparing local stability. The sweep has
+no way to distinguish those local failure modes.
+
 ## Solve many tanks at nonlinear equilibrium
 
 Use the [same scalar probes](strength.md#follow-one-response-through-many-cases)
@@ -176,8 +215,8 @@ study to individual solutions at the same three probes.
 
 | Meridional elements | Designs | Batch size | First batch | Warm pairs/s | Individual pairs/s | Process peak |
 |---:|---:|---:|---:|---:|---:|---:|
-| 32 | 256 | 64 | 0.549 s | 2,448 | 371 | 443 MiB |
-| 160 | 64 | 32 | 0.475 s | 415 | 169 | 601 MiB |
+| 32 | 256 | 64 | 0.821 s | 2,376 | 357 | 450 MiB |
+| 160 | 64 | 32 | 0.493 s | 450 | 166 | 587 MiB |
 
 Measured on Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1
 and JAX 0.12.2 on CPU. Warm rates use the median of five full evaluations.
@@ -199,7 +238,7 @@ leaves these columns null. The separate `positive_definite` column
 always describes order zero.
 
 On the same CPU, the 160-element run with all 81 orders processed
-118 case and design pairs per second. See `benchmarks/assembly.py` for
+115 case and design pairs per second. See `benchmarks/assembly.py` for
 the six designs and two cases in this timing.
 
 This is a check at the specified load. A tangent can lose and regain
@@ -217,7 +256,7 @@ elements on the barrel and a quarter on each head.
 
 | Elements | Relative equilibrium residual | Nonpositive orders |
 |---:|---:|---|
-| 48 | 1.2 × 10⁻¹⁴ | None |
+| 48 | 1.6 × 10⁻¹⁴ | None |
 | 96 | 1.9 × 10⁻¹² | 0, 1, 2 |
 | 160 | 3.9 × 10⁻¹² | 0, 1, 2, 3 |
 | 240 | 3.6 × 10⁻¹² | 0, 1, 2, 3 |
@@ -270,7 +309,7 @@ Each peak covers one part, all meridional elements and both limits
 at a node. The default `criterion="magnitude"` keeps the **signed** value
 of largest magnitude. Use `"min"` for the most negative result and
 `"max"` for the most positive. Specify a single fiber or omit it to
-include both skin faces or both extreme fibers of one named member.
+include both skin faces or both extreme fibers of each requested member.
 `.u`, `.side` and where applicable `.fiber` locate that sample. An absent
 feature produces a null value and location, plus a diagnostic. Queries
 on the same part share one strain evaluation at each sampling density.

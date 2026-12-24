@@ -108,8 +108,9 @@ class Peak:
 
     Use criterion='max', 'min' or 'magnitude'. Magnitude compares absolute
     values and retains the original sign. Omit fiber to test both skin
-    faces or both extreme fibers of the specified member. All element
-    limits are sampled. Ties select the first sample in fiber, element,
+    faces or both extreme fibers. Omit member for axial_stress to include
+    all members, each with a required physical profile. All element
+    limits are sampled. Ties select the first sample in member, fiber, element,
     meridian and angle order. Convergence depends on the sample spacing.
     """
 
@@ -132,13 +133,24 @@ class Peak:
             raise ValueError("Choose a positive number of angles.")
         self._targets()
 
+    @property
+    def _all_members(self):
+        return self.quantity == "axial_stress" and self.member is None
+
+    def _member_fields(self, state):
+        """Member, fiber, then sample axes. Require geometry for the whole set."""
+        ribs = state.recover()
+        return np.stack(
+            [np.moveaxis(ribs.axial_stress(fiber=p.fiber), -1, 0) for p in self._targets()], axis=1
+        )
+
     def _targets(self):
+        # For a search over all members these are the per-fiber templates.
+        selector = 0 if self._all_members else self.member
         faces = self.quantity in _FACE or self.quantity == "axial_stress"
         fibers = ("inward", "outward") if faces and self.fiber is None else (self.fiber,)
         return tuple(
-            Probe(
-                self.part, self.quantity, u=0.0, member=self.member, fiber=fiber, region=self.region
-            )
+            Probe(self.part, self.quantity, u=0.0, member=selector, fiber=fiber, region=self.region)
             for fiber in fibers
         )
 
@@ -161,13 +173,17 @@ class Peak:
             region=self.region,
         )
         targets = self._targets()
-        values = np.stack([p._read(state) for p in targets])
+        if self._all_members:
+            values = self._member_fields(state).reshape(-1, *state.u.shape)
+        else:
+            values = np.stack([p._read(state) for p in targets])
         if not np.isfinite(values).all():
             raise ArithmeticError("Nonfinite samples in peak search.")
         j = int(self._indices(values.ravel()))
         f, e, i, a = np.unravel_index(j, values.shape)
         probe = replace(
-            targets[f],
+            targets[f % len(targets)],
+            member=int(f // len(targets)) if self._all_members else self.member,
             u=float(state.u[e, i, a]),
             theta=float(state.theta[e, i, a]),
             side="left" if i == self.samples_per_element - 1 else "right",

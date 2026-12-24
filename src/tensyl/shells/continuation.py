@@ -125,7 +125,7 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
                     )
                 data[name] = []
                 if isinstance(p, Peak):
-                    for field_name in ("u", "theta", "side", "fiber"):
+                    for field_name in ("u", "theta", "side", "fiber", "member"):
                         key = f"{name}.{field_name}"
                         if key in probes:
                             raise ValueError(f"Peak location column {key!r} is already used.")
@@ -135,7 +135,7 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
                 for name, value in values.items():
                     data[name].append(value)
                 for name, probe in locations.items():
-                    for field_name in ("u", "theta", "side", "fiber"):
+                    for field_name in ("u", "theta", "side", "fiber", "member"):
                         data[f"{name}.{field_name}"].append(getattr(probe, field_name))
         return pl.DataFrame(data)
 

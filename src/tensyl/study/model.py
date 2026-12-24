@@ -191,8 +191,11 @@ def _validate_target(base, probe, model):
         # A unit reading asks the actual section for the specified
         # feature and side. A supplied matrix may not carry a drawing.
         zero = section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))
-        for target in targets:
-            target._feature(zero)
+        if isinstance(probe, ts.Peak) and probe._all_members:
+            probe._member_fields(zero)
+        else:
+            for target in targets:
+                target._feature(zero)
 
 
 def _sweep(base, job):

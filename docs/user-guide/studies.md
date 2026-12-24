@@ -89,7 +89,11 @@ probes:
 
 `min` and `max` compare signed values. `magnitude` returns the signed
 reading with the largest absolute value. A stress search tests both
-extreme fibers unless you select `fiber`. A part with longitudinal lands
+extreme fibers unless you select `fiber`. For an `axial_stress` peak,
+omit `member` to search every member in that section. The winning index
+appears in `peak_locations`, or `<name>.member` in a sweep. A fixed
+`axial_stress` probe requires a specific member and fiber.
+A part with longitudinal lands
 needs `region: land` or `region: acreage`. Set `angles` on the search
 to refine the angular sampling of a coupled solution. The maximum is a
 sampled value. Check convergence in the mesh and the sampling separately.

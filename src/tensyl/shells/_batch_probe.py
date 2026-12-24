@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -118,6 +118,8 @@ def peak_columns(probes):
             columns[name + ".side"] = pl.String
             if p._targets()[0].fiber is not None:
                 columns[name + ".fiber"] = pl.String
+            if p._all_members:
+                columns[name + ".member"] = pl.Int64
     return columns
 
 
@@ -153,6 +155,29 @@ def _values(probe, ids, element, field, dt, model, batch, coefficients, absent):
         except (ValueError, IndexError):
             absent[j] = True
     return values
+
+
+def _member_peaks(peak, data, base, ids, eta, dt, missing, name):
+    """Catalog rows can have different member counts. Avoid padding their fields."""
+    valid, extremes, columns = [], [], []
+    for j, i in enumerate(ids):
+        section = base if data is None else data.sections[i]
+        try:
+            state = section.evaluate(
+                strain=eta[j, :, :3], curvature=eta[j, :, 3:], delta_temperature=dt[j, 0]
+            )
+            values = peak._member_fields(state).ravel()
+        except (ValueError, IndexError):
+            missing[i] += f"{name}.unavailable "
+            continue
+        if not np.isfinite(values).all():
+            missing[i] += f"{name}.nonfinite "
+            continue
+        index = peak._indices(values)
+        valid.append(i)
+        extremes.append(values[index])
+        columns.append(index)
+    return np.asarray(valid, dtype=int), np.asarray(extremes), np.asarray(columns, dtype=int)
 
 
 def readings(model, queries, batch, cases, coefficients, results):
@@ -214,15 +239,35 @@ def readings(model, queries, batch, cases, coefficients, results):
             fiber = None
             if targets[0].fiber is not None:
                 fiber = output[name + ".fiber"] = np.full(len(cases), None, dtype=object)
+            member = None
+            if peak._all_members:
+                member = output[name + ".member"] = np.full(len(cases), None, dtype=object)
             if not len(ids):
                 continue
-            observed = evaluate(name, targets, grid.elements.start, field)
-            if observed is None:
-                continue
-            valid, values = observed
-            j = peak._indices(values)
-            y[valid] = values[np.arange(len(valid)), j]
+            data = batch.parts.get(peak.part)
+            if member is not None and (data is None or data.sections is not None):
+                base = model.assembly.parts[peak.part].section
+                valid, extremes, j = _member_peaks(
+                    peak, data, base, ids, field[1], dt, missing, name
+                )
+                y[valid] = extremes
+            else:
+                # The physical orthogrid has exactly two named families.
+                probes = (
+                    targets
+                    if member is None
+                    else targets + tuple(replace(t, member=1) for t in targets)
+                )
+                observed = evaluate(name, probes, grid.elements.start, field)
+                if observed is None:
+                    continue
+                valid, values = observed
+                j = peak._indices(values)
+                y[valid] = values[np.arange(len(valid)), j]
             face, station_index = np.divmod(j, len(grid.u))
+            if member is not None:
+                members, face = np.divmod(face, len(targets))
+                member[valid] = members
             u[valid] = grid.u[station_index]
             side[valid] = np.where(
                 (station_index + 1) % peak.samples_per_element == 0, "left", "right"
