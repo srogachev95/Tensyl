@@ -32,6 +32,13 @@ class StageMode:
     work: tuple[float, float] | None
     left: np.ndarray
     right: np.ndarray
+    relative: dict
+    clustered: bool
+
+    def slip(self, end, *, theta=0.0):
+        """Relative translations and rotation on a branch, normalized to the mode peak."""
+        phase = np.exp(1j * np.asarray(theta)[..., None] * np.array(self.orders))
+        return (phase @ self.relative[end].T).real
 
     @property
     def order(self):
@@ -100,7 +107,7 @@ def _peaks(mesh, orders, v):
     scale = max(m for m, _, _ in peaks.values())
     if not scale > 0:
         raise ArithmeticError("Unobservable mechanism in attachment coordinates.")
-    return v / scale, {k: (m / scale, u, t) for k, (m, u, t) in peaks.items()}
+    return v / scale, scale, {k: (m / scale, u, t) for k, (m, u, t) in peaks.items()}
 
 
 @dataclass
@@ -111,6 +118,7 @@ class Block:
     J: Any
     orders: tuple
     mesh: Any
+    coordinates: Any
 
     def positive(self):
         if symmetric(self.K):
@@ -121,16 +129,22 @@ class Block:
         A = self.K if pencil is None else pencil
         s, H = _scale(A)
         conservative = symmetric(A)
+        clustered = False
         if vector is not None:
             y = x = vector / s
         elif conservative:
+            count = min(2, H.shape[0])
             if H.shape[0] <= 420:
-                _, v = linalg.eigh(H.toarray(), subset_by_index=(0, 0))
+                values, v = linalg.eigh(H.toarray(), subset_by_index=(0, count - 1))
             else:
-                _, v = eigsh(H, k=1, sigma=0.0, which="LM", tol=1e-11)
+                values, v = eigsh(H, k=count, sigma=0.0, which="LM", tol=1e-11)
+                sort = np.argsort(values.real)
+                values, v = values[sort], v[:, sort]
+            clustered = count > 1 and values[1] <= max(abs(values[0]) * 2, 1e-12)
             y = x = v[:, 0]
         else:
-            u, _, vh = linalg.svd(H.toarray(), full_matrices=False)
+            u, singular, vh = linalg.svd(H.toarray(), full_matrices=False)
+            clustered = len(singular) > 1 and singular[-2] <= max(singular[-1] * 2, 1.0e-12)
             y, x = u[:, -1], vh[-1].conj()
         r = float(np.linalg.norm(H @ x) / np.linalg.norm(x))
         left_error = float(np.linalg.norm(H.getH() @ y) / np.linalg.norm(y))
@@ -142,7 +156,13 @@ class Block:
             v = np.column_stack([v[:, 0], v[:, 1::2] - 1j * v[:, 2::2]])
         else:
             v = v[:, None]
-        amp, peaks = _peaks(self.mesh, self.orders, v)
+        amp, scale, peaks = _peaks(self.mesh, self.orders, v)
+        motion = (self.T @ right).reshape(-1, 2 * len(self.orders) - 1) / scale
+        motion = np.column_stack([motion[:, 0], motion[:, 1::2] - 1j * motion[:, 2::2]])
+        relative = {
+            end: motion[ids[4:8]]
+            for (_, end), ids in zip(self.coordinates.names, self.coordinates.rows, strict=True)
+        }
         parts = mode_resolution(self.mesh, self.orders, amp, DEFAULT_THRESHOLDS)
         work = None
         if before is not None:
@@ -150,7 +170,19 @@ class Block:
                 float(np.vdot(left, before.K @ right).real),
                 float(np.vdot(left, A @ right).real),
             )
-        return StageMode(self.orders, amp, r, left_error, tuple(parts), peaks, work, left, right)
+        return StageMode(
+            self.orders,
+            amp,
+            r,
+            left_error,
+            tuple(parts),
+            peaks,
+            work,
+            left,
+            right,
+            relative,
+            bool(clustered),
+        )
 
 
 class Spectrum:
@@ -197,4 +229,4 @@ class Spectrum:
             T, partition = c.restriction(orders, self.planar)
             if e.work.updates:
                 partition = Partition((np.arange(T.shape[1]),), np.array([], int))
-        return Block((T.getH() @ K @ T).tocsc(), partition, T, J, orders, m)
+        return Block((T.getH() @ K @ T).tocsc(), partition, T, J, orders, m, c)

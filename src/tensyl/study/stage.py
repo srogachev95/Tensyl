@@ -147,6 +147,7 @@ def describe(bound):
         axisymmetric_free_dofs=m.coordinates.restriction((0,))[0].shape[1],
         equilibrium_orders=m.orders,
         faces=m.layout.faces,
+        unassigned_gaps=m.boundary.gaps,
         volumes=m.layout.volumes,
         rings=m.layout.rings,
         cuts=m.layout.cuts,
@@ -184,6 +185,8 @@ def _point(p):
         },
         pressure_stations=[0.25, 0.5, 0.75],
         axial=state.evaluation.work.axial,
+        thrust=state.evaluation.work.thrust,
+        inertia=state.evaluation.work.inertia,
         reactions={name: state.connection(name).reaction for name in state.model.layout.rings},
     )
 
@@ -215,9 +218,16 @@ def execute(bound, job, objects, checks, key, data):
             connections=joints,
             liquids={k: dict(**asdict(v), mass=v.mass) for k, v in state.liquids.items()},
             axial=state.evaluation.work.axial,
+            thrust=state.evaluation.work.thrust,
+            inertia=state.evaluation.work.inertia,
+            pressure={
+                k: state.pressure(k, u=[0.25, 0.5, 0.75]) for k in state.model.assembly.parts
+            },
+            pressure_stations=[0.25, 0.5, 0.75],
             probes=probes,
             locations=locations,
             resolution=state.resolution(),
+            findings=state.findings,
         )
         if job.strength:
             data["strength"] = state.strength().to_dicts()
@@ -243,6 +253,8 @@ def execute(bound, job, objects, checks, key, data):
             work=m.work,
             peaks=m.peaks,
             participation=m.participation,
+            relative={k: dict(real=v.real, imag=v.imag) for k, v in m.relative.items()},
+            cluster=m.clustered,
         )
         if job.shape:
             mode.update(real=m.amplitude.real, imag=m.amplitude.imag)

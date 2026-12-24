@@ -429,6 +429,7 @@ class Differential(_Spec):
     target: Name | list[Name]
     through: float
     reaction: Name | list[Name] | None = None
+    balance_at: Name | None = None
     ends: Ends = Field(default_factory=dict)
 
 

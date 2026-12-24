@@ -31,6 +31,7 @@ def test_first_loss_and_later_turns():
     v = s.modes[0]
     assert v.work[0] > 0 > v.work[1]
     assert v.peaks["cap"][0] == 1
+    np.testing.assert_allclose(v.slip("cap.end", theta=[0, 1]), 0, atol=1e-10)
     assert v.participation[0].participation == pytest.approx(1.0)
     np.testing.assert_allclose([v.load for v in s.turns][:2], [-343576, -304226], rtol=4e-4)
     assert s.event.state.pressure("cap", u=0.4)["total"] == pytest.approx(s.critical)

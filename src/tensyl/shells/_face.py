@@ -14,6 +14,7 @@ from scipy.optimize import brentq
 from scipy.special import roots_legendre
 
 from tensyl.shells._mesh import interpolate
+from tensyl.shells.fluids import InventoryError
 
 
 def spin(x):
@@ -153,7 +154,9 @@ class Surface:
         x = self.stations(raw, phi)
         if level is not None:
             if self.name and np.any(np.diff(x) < 0):
-                raise ValueError("Nonmonotone wet meridian. Refine or check shell inversion.")
+                raise InventoryError(
+                    f"{self.name}: nonmonotone wet meridian. Check shell inversion."
+                )
             if np.max(direction * (x - level)) <= 0:
                 return self.full
             if np.min(direction * (x - level)) >= 0:

@@ -19,6 +19,7 @@ class DeltaPressure:
     target: str | tuple[str, ...]
     through: float
     reaction: str | tuple[str, ...] | None = None
+    balance_at: str | None = None
     ends: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -103,8 +104,9 @@ class Path:
             graph = model.layout
             if not set(test.parts) <= model.assembly.parts.keys():
                 raise ValueError("Unknown pressure target.")
-            if set(test.ends) != cuts(model, set(test.parts)):
-                raise ValueError("Set ends explicitly at every exposed pressure cut only.")
+            required = cuts(model, set(test.parts))
+            if set(test.ends) != required:
+                raise ValueError(f"Specify ends at exactly the exposed cuts {sorted(required)}.")
             for name, choice in test.ends.items():
                 if self.preload.ends.get(name, choice) != choice:
                     raise ValueError(f"Cannot change preload closure at {name}.")
@@ -122,7 +124,17 @@ class Path:
             paths = (
                 (test.reaction,) if isinstance(test.reaction, str) else tuple(test.reaction or ())
             )
-            if not paths and any(abs(a) > 0 for a in areas.values()):
+            if test.balance_at is not None:
+                ring = graph.rings.get(test.balance_at)
+                if (
+                    paths
+                    or ring is None
+                    or not any(e.split(".")[0] in test.parts for e in ring.ends)
+                ):
+                    raise ValueError(
+                        "Choose a balancing rim on the selection or name reaction supports."
+                    )
+            elif not paths and any(abs(a) > 0 for a in areas.values()):
                 raise ValueError("Specify the axial reaction path for pressure thrust.")
             supports = set()
             for name, edge in model.supports.items():
@@ -140,6 +152,12 @@ class Path:
                 areas=areas,
                 thrust=sum(areas.values()) * self.scale,
                 reaction=paths,
+                balance_at=test.balance_at,
+                cap_areas={
+                    k: np.pi * graph.rings[k].radius ** 2
+                    for k, v in test.ends.items()
+                    if v == "closed"
+                },
                 ends=dict(test.ends),
                 planar=model.boundary.check(self.at(0.0)[0]),
             )
@@ -170,7 +188,8 @@ class Path:
             inc = dict(self.preload.increments)
             for p in a.parts:
                 inc[p] = inc.get(p, 0.0) + factor * a.through
-            return replace(self.preload, increments=inc), self.loads
+            balance = None if a.balance_at is None else (a.balance_at, a.parts, factor * a.through)
+            return replace(self.preload, increments=inc, _balance=balance), self.loads
         var = replace(
             a,
             **{

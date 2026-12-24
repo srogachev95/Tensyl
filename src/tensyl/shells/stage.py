@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 import numpy as np
-from scipy.sparse import diags, kron
+from scipy.sparse import csc_matrix, diags, kron
 
 from tensyl.shells import _harmonics, _kernel
 from tensyl.shells._fourier import orders_tuple
@@ -216,6 +216,26 @@ class PreparedStage:
         H = mapping.curvature(raw if not linear else np.zeros_like(raw))
         internal = J.T @ raw.ravel()
         tangent = J.T @ stiffness @ J + mapping.second(H) + self.spring
+        if case._balance is not None:
+            # Only the pressure increment is balanced. Its current projected
+            # area controls a uniform axial action, without tying rim motions.
+            ring, parts, delta = case._balance
+            from tensyl.shells._pressure import cuts
+
+            fixture = Case(
+                name="balance",
+                increments={p: delta for p in parts},
+                ends={k: case.ends[k] for k in cuts(self, set(parts))},
+            )
+            increment = PressureWork(self.boundary, fixture, mapping.raw, {}, scale)
+            j = c.rings[ring][0]
+            applied = applied.copy()
+            applied[j, 0] -= increment.total
+            work.axial["balance." + ring] = -2 * np.pi * increment.total
+            if not linear:
+                row = increment.derivative()[:: 6 * w].sum(axis=0)
+                column = csc_matrix(([1.0], ([j * w], [0])), shape=(q.size, 1))
+                tangent = tangent + column @ csc_matrix(row) @ J
         residual = internal + self.spring @ q.ravel() - applied.ravel()
         if self.restraint is not None:
             tangent = tangent + self.restraint.matrix()
@@ -420,6 +440,10 @@ class StageSolution(FieldQueries):
         return self.evaluation.work.at(part, state.x, x)
 
     @property
+    def findings(self):
+        return tuple(f"unassigned_gap:{p}:{q}:{a}:{b}" for p, q, (a, b) in self.model.boundary.gaps)
+
+    @property
     def liquids(self):
         return self.evaluation.work.liquids
 
@@ -494,6 +518,8 @@ class Connection:
                 ids
             ] / state.model.weights
 
+        if state.case.ends.get(name) == "closed" and w > 1:
+            self.reaction[0, 1:] = e.residual.reshape(-1, w)[ids[0], 1:] / state.model.weights[1:]
         if state.model.restraint is not None:
             self.reaction -= (
                 state.model.restraint.residual(state.q).reshape(-1, w)[ids] / state.model.weights

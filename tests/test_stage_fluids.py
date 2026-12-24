@@ -128,3 +128,58 @@ def test_explicit_cap_thrust_and_profile():
     profile = ts.Profile(stations=(0.0, 1.0, 2.0), values=(1000.0, 2000.0))
     s = m.solve(replace(case, ends=dict(base="closed", common="closed"), walls={"first": profile}))
     np.testing.assert_allclose(s.at("first", u=[0.25, 0.5, 0.75]).pressure, [1000, 2000, 2000])
+
+
+def test_thrust_path_and_current_area():
+    m = tank().prepare(supports={"base": ts.Edge.clamped()})
+    test = ts.DeltaPressure(target="dome", through=-1e5, balance_at="common")
+    run = m.capability(test, orders=range(3), steps=1)
+    assert run.status == "tested_bound", run.diagnostic
+    state = run.last_stable.state
+    R = 1 + state.at("dome", u=1.0).radial
+    assert state.connection("base").reaction[0, 0] == pytest.approx(0, abs=1e-5)
+    j = state.connection("common")
+    assert 2 * np.pi * j.applied[0, 0] == pytest.approx(-1e5 * np.pi * R**2, rel=1e-9)
+    assert abs(j.relative["dome.end"][0, 0]) < 1e-10
+    assert abs(state.at("dome", u=1.0).radial) > 1.0e-7
+    with pytest.raises(ValueError, match="balancing rim"):
+        m.fixture(replace(test, reaction="base"))
+    T, _ = m.coordinates.restriction([0])
+    v = T @ np.random.default_rng(0).normal(size=T.shape[1])
+
+    def f(t):
+        return m._evaluate(state.q + t * v[:, None], state.case, m._actions([])).residual
+
+    approx = (f(1e-6) - f(-1e-6)) / 2e-6
+    exact = state.evaluation.tangent @ v
+    assert np.linalg.norm(approx - exact) < 1.0e-6 * np.linalg.norm(exact)
+
+
+def test_cone_wall_axial_projection_and_end_reversal():
+    shell = ts.Shell(
+        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), section=tank().parts["first"].section, elements=6
+    )
+    m = ts.Assembly({"cone": shell}, rings={}).prepare(
+        supports={"cone.start": ts.Edge.clamped(), "cone.end": ts.Edge()}
+    )
+    fixture = ts.DeltaPressure(
+        target="cone",
+        through=1000,
+        reaction="cone.start",
+        ends={"cone.start": "wall_only", "cone.end": "wall_only"},
+    )
+    s = m.capability(fixture, orders=[0, 1], steps=1)
+    force = np.pi * (1 - 0.7**2) * 1000
+    assert s.fixture["thrust"] == pytest.approx(force)
+    end = s.last_stable.state
+    R = 0.7 + end.at("cone", u=1.0).radial
+    assert -end.connection("cone.start").reaction[0, 0] * 2 * np.pi == pytest.approx(
+        np.pi * (1 - R**2) * 1000, rel=1e-8
+    )
+    sealed = replace(fixture, ends={"cone.start": "closed", "cone.end": "closed"})
+    test = m.capability(sealed, orders=[0, 1], steps=1)
+    assert test.fixture["thrust"] == 0
+    last = test.last_stable.state
+    assert last.evaluation.work.thrust["cone.start"] == pytest.approx(-np.pi * 1000)
+    assert last.evaluation.work.thrust["cone.end"] > 0
+    assert abs(last.connection("cone.start").reaction[0, 0]) < 1e-6

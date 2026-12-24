@@ -114,6 +114,8 @@ class Case:
     masses: Mapping[str, float] = field(default_factory=dict)
     increments: Mapping[str, float] = field(default_factory=dict)
 
+    _balance: tuple[str, tuple[str, ...], float] | None = field(default=None, repr=False)
+
     @property
     def stage_inputs(self):
         return bool(
@@ -125,6 +127,7 @@ class Case:
             or self.ambient_pressure
             or self.masses
             or self.increments
+            or self._balance
         )
 
     def __post_init__(self) -> None:

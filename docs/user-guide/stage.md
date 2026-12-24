@@ -266,3 +266,22 @@ reader divides acceleration by 9.80665/0.0254 in that system for force and
 head calculations. With the direct Python API use coherent units throughout.
 The packaged meshes illustrate setup. Refine them before using the loads
 in a sizing comparison.
+
+### Balance the test thrust locally
+
+Use `ts.DeltaPressure(target="dome", through=-50000, balance_at="common")`
+in the installed model to apply an equal and opposite axial load at the
+rim. This force follows the changing projected area. It acts uniformly
+and leaves translation and rotation free to respond to the surrounding
+hardware. The operating pressure stays in place. Use `reaction="mount"`
+to transmit the full test thrust to the support instead. Specify only one
+path. The pressure audit separates disk thrust, wall and cavity resultants,
+the balancing action and the inertia of each dry mass. Look for
+`unassigned_gap` if two seals surround an unassigned sleeve volume.
+
+A mode includes relative end motion as well as its shell displacement.
+Use `mode.slip("dome.end", theta=0)` for axial, radial, hoop and rotation
+components with the same normalization as the peak. An
+`unresolved_mode_cluster` finding means another direction within the
+same block is close to singular. Refine the basis and the load interval
+before assigning separate mode shapes.

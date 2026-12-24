@@ -158,7 +158,11 @@ class Restraint:
 
     def validate(self, case):
         if replace(
-            case, increments=self.case.increments, ends=self.case.ends, name=self.case.name
+            case,
+            _balance=None,
+            increments=self.case.increments,
+            ends=self.case.ends,
+            name=self.case.name,
         ) != self.case or any(case.ends.get(k) != v for k, v in self.case.ends.items()):
             raise ValueError("Incompatible preload. Extract a new restraint at that equilibrium.")
 

@@ -54,6 +54,26 @@ class Boundary:
         self.model = model
         self.surfaces = {p: Surface(model, p) for p in model.assembly.parts}
         self.faces = {}
+        self.gaps = []
+        # Distinct offsets spanning the same two rings can trap a volume
+        # between two seals. Mechanical constraints do not establish pressure.
+        from itertools import combinations
+
+        graph = model.layout
+        for p, q in combinations(model.assembly.parts, 2):
+            a = tuple(graph.ends.get(p + "." + side) for side in ("start", "end"))
+            b = tuple(graph.ends.get(q + "." + side) for side in ("start", "end"))
+            if a != b or None in a:
+                continue
+            radii = [
+                graph.points[p + "." + k][1] - graph.points[q + "." + k][1]
+                for k in ("start", "end")
+            ]
+            if not all(radii):
+                continue
+            seals = {k for v in model.assembly.cavities.values() for k in v.seals}
+            if set(a) <= seals and not any(p in f and q in f for f in graph.faces.values()):
+                self.gaps.append((p, q, a))
         self.caps = {}
         for name, signs in model.layout.faces.items():
             items = [(self.surfaces[p], s) for p, s in signs.items()]
@@ -156,6 +176,8 @@ class PressureWork:
         self.force = np.zeros_like(raw)
         self.liquids = {}
         self.axial = {}
+        self.thrust = {}
+        self.inertia = {}
         self._ids = []
         self._blocks = []
         self._angular = []
@@ -187,7 +209,9 @@ class PressureWork:
                     end = model.layout.rings[name].ends[0]
                     # The disk runs axis to rim, so its natural normal points aft.
                     sign = -1 if end.endswith(".end") else 1
+                    pre_cap = self.total
                     self._add(boundary.caps[name], sign, pressure, ambient=-increment)
+                    self.thrust[name] = (self.total - pre_cap) * 2 * np.pi * scale
             self.axial["wall." + key] = (self.total - before) * 2 * np.pi
         if case.dry_inertia:
             m = model._mesh
@@ -199,6 +223,10 @@ class PressureWork:
                     * np.einsum("eq,eqi->ei", m.weights[span], m.shape[span, :, 0, 0])
                 )
                 np.add.at(self.force[:, 0], m.indices[span], body)
+                self.inertia["shell." + part] = -case.acceleration * model.assembly.parts[part].mass
+            self.inertia.update(
+                {"equipment." + k: -case.acceleration * v for k, v in case.masses.items()}
+            )
         self.force *= scale
 
     @property
@@ -210,10 +238,10 @@ class PressureWork:
         capacity = self.boundary.volume(name, self.raw)
         if capacity <= 0:
             raise InventoryError(f"{name}: nonpositive deformed volume.")
+        if target >= capacity and (not a or self.case.fill_control == "fixed_mass"):
+            raise InventoryError(f"{name}: lost ullage space.")
         if target and a:
             if h is None:
-                if target >= capacity:
-                    raise InventoryError(f"{name}: lost ullage space.")
                 h = self.boundary.level(name, self.raw, target, np.sign(a))
             wet = self.boundary.volume(name, self.raw, h, np.sign(a))
             if wet >= capacity * (1 - 1e-13) or wet <= 0:
@@ -286,6 +314,7 @@ class PressureWork:
         """Face pressures in the case datum and signed net pressure on the shell."""
         case = self.case
         values = {}
+        sources = {}
         total = np.zeros_like(x, dtype=float)
         for name, fluid in case.cavities.items():
             sign = self.boundary.model.layout.faces[name].get(part)
@@ -297,11 +326,28 @@ class PressureWork:
                     0 if h is None else fluid.density * np.maximum(0.0, case.acceleration * (h - x))
                 )
                 p = fluid.ullage_pressure + head
+                sources[name] = dict(
+                    sign=sign, ullage=fluid.ullage_pressure, head=head, source="inventory"
+                )
             else:
-                p = prescribed(fluid).at(x, x0)
+                data = prescribed(fluid)
+                p = data.at(x, x0)
+                sources[name] = dict(
+                    sign=sign,
+                    source="prescribed",
+                    base=data.pressure,
+                    head=p - data.pressure if data.profile is None else None,
+                )
             values[name] = np.broadcast_to(p, total.shape)
             total += sign * (p - case.ambient_pressure)
         if part in case.walls:
-            total = prescribed(case.walls[part]).at(x, x0)
+            total = np.broadcast_to(prescribed(case.walls[part]).at(x, x0), total.shape)
         increase = case.increments.get(part, 0.0)
-        return {"faces": values, "increment": increase, "total": total + increase}
+        return {
+            "faces": values,
+            "sources": sources,
+            "ambient": case.ambient_pressure,
+            "override": part in case.walls,
+            "increment": increase,
+            "total": total + increase,
+        }

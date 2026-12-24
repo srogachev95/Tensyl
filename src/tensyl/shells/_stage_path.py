@@ -108,8 +108,8 @@ def _linear(path, base, orders, result):
             if not symmetric(A) or not symmetric(B, 1e-7):
                 raise ArithmeticError("Linear prediction needs a symmetric stiffness pencil.")
             k = A.shape[0] - 1
-            vals, vecs = linalg.eigh(B.toarray(), A.toarray(), subset_by_index=(k, k))
-            value = float(vals[0])
+            vals, vecs = linalg.eigh(B.toarray(), A.toarray(), subset_by_index=(max(0, k - 1), k))
+            value = float(vals[-1])
             if value <= 0:
                 continue
             factor = 1.0 / value
@@ -118,7 +118,9 @@ def _linear(path, base, orders, result):
             elif factor <= 1:
                 if n not in previous or abs(factor - previous[n]) > 1e-3 * factor:
                     raise ArithmeticError("Unresolved incremental stiffness.")
-                mode = block.mode(pencil=A - factor * B, vector=vecs[:, 0])
+                mode = block.mode(pencil=A - factor * B, vector=vecs[:, -1])
+                if len(vals) > 1 and vals[0] >= value * (1 - 1.0e-5):
+                    mode = replace(mode, clustered=True)
                 if mode.residual > 1e-6:
                     raise ArithmeticError("Unresolved eigenvalue estimate.")
                 candidates.append((factor, mode))
@@ -230,11 +232,13 @@ def search(
         scan = requested
     path = Path(model, test, preload, preload_loads)
     result = Capability(test, method, requested, fixture=path.fixture)
-    branch = Branch(path)
     failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
 
     def inspect(factor, state, *, selected=scan):
         spectrum = Spectrum(state)
+        for finding in state.findings:
+            if finding not in result.findings:
+                result.findings.append(finding)
         losses = []
         for n in selected:
             block = spectrum.block(n)
@@ -254,7 +258,7 @@ def search(
         )
         return Point(factor, factor * path.scale, state, tuple(losses))
 
-    def bracket(a, b, arc=False):
+    def bracket(branch, a, b, arc=False):
         for _ in range(46):
             width = abs(a.factor - b.factor)
             if width <= min(tolerance, 1e-6) * max(abs(b.factor), 1e-12) and (
@@ -284,7 +288,7 @@ def search(
             raise ArithmeticError("Earlier loss detected in refinement. Reduce step size.")
         _verify(result, low, high, fold=arc and 0 in high.losses)
 
-    def run():
+    def run(branch):
         start = inspect(0.0, path.solve(0.0))
         if start.losses:
             result.status = "unstable_preload"
@@ -358,7 +362,7 @@ def search(
                     raise ArithmeticError("Turning point has no verified stability crossing.")
             if result.event is None:
                 if c.losses:
-                    bracket(b, c, arc)
+                    bracket(branch, b, c, arc)
                 else:
                     result.last_stable = c
             elif set(c.losses) != set(b.losses):
@@ -367,7 +371,7 @@ def search(
         raise ConvergenceError("Search step budget exhausted.")
 
     try:
-        run()
+        run(Branch(path))
     except (*failures, InventoryError) as exc:
         result.diagnostic = str(exc)
         if result.event is None:
@@ -376,6 +380,14 @@ def search(
             result.findings.append("continuation_incomplete")
     if any(m.order == max(requested) for m in result.modes):
         result.findings.append("order_at_search_boundary")
+    if any(m.clustered for m in result.modes):
+        result.findings.append("unresolved_mode_cluster")
+    if any(
+        len(m.orders) > 1
+        and np.linalg.norm(m.amplitude[:, -1]) > 1.0e-3 * np.linalg.norm(m.amplitude)
+        for m in result.modes
+    ):
+        result.findings.append("coupled_basis_edge")
     if len(result.modes) > 1:
         result.findings.append("tied_orders")
     return result
