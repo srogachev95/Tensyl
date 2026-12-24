@@ -58,3 +58,43 @@ def test_small_mode_work_on_graded_mesh_has_an_element_witness(tank):
     )
     with pytest.raises(ArithmeticError):
         _mode(hi, hi, 5)
+
+
+@pytest.mark.parametrize("limit", [1.4000001073352992, 1.4000001126807546])
+def test_near_zero_endpoint_is_checked_on_both_sides_of_the_root(tank, limit):
+    # A continuous sizing case at 288 elements. These two end loads
+    # place a bisection point within 5e-9 of the order-five crossing,
+    # once on either side. A naive witness failed the work agreement
+    # check at one of the two endpoints on Apple arm64.
+    model = (
+        tank["tank"]
+        .remesh(elements={"aft": 72, "barrel": 144, "forward": 72})
+        .resize(
+            {
+                "aft.thickness": 0.002,
+                "forward.thickness": 0.002,
+                "barrel.skin_thickness": 0.001968588019564844,
+                "barrel.total_height": 0.026558599669284,
+                "barrel.stringer_pitch": 2 * np.pi * 1.5 / 84,
+                "barrel.ring_pitch": 4 / 30,
+            }
+        )
+    )
+    case = replace(tank["vacuum"], pressure=-42000)
+    result = model.buckling(
+        case, orders=range(11), max_factor=limit, intervals=8, rtol=2.0e-6, tolerance=1.0e-8
+    )
+    assert result.status == "bracketed" and result.order == 5
+    assert result.upper - result.lower <= result.upper * 2.0e-6
+    assert 0 < result.lower < result.upper <= limit
+    assert result.factor == pytest.approx(1.1, abs=2.0e-6)
+    assert len(result.samples) == len(result.solve_residuals)
+    mode = result.modes[0]
+    assert mode.lower_work > 0 > mode.upper_work
+    # Whether cancellation occurs at a particular sample depends on
+    # LAPACK and rounding. Verify the extra evidence whenever used.
+    if result.unresolved_bracket:
+        assert result.samples[-2:] == ((result.lower, ()), (result.upper, (5,)))
+        assert all(a in dict(result.samples) for a in result.unresolved_bracket)
+    if mode.element_work:
+        assert mode.element_work[0] > 0 > mode.element_work[1]

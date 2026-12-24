@@ -59,9 +59,8 @@ steps separately.
 - `solution.stability(orders=...)` tests one nonlinear state. A returned
   nonpositive order failed a banded Cholesky factorization. A pivot close
   to zero merits a refined check.
-- `scan.lower` is the last factor with a positive definite tangent at all
-  requested orders. `scan.upper` is the first observed nonpositive factor
-  after refinement. `scan.factor` is their midpoint. The reported order
+- `scan.lower` has a positive definite tangent at all requested orders.
+  `scan.upper` has at least one nonpositive direction. `scan.factor` is their midpoint. The reported order
   is empty if several orders compete inside the final bracket.
 - `scan.samples` records the tested factors and nonpositive orders in
   evaluation order. `scan.rejected` records trial equilibria that failed.
@@ -86,6 +85,16 @@ real phase variations of the potential at the integration points.
 with the expected sign, and the band and integration results must agree
 within 5% of the latter. These numerical safeguards reject ambiguous
 signs. They set no engineering tolerance on the load.
+
+A bisection endpoint can happen to fall directly on the zero of work.
+For an axisymmetric base state the search then tries once to center the
+crossing inside the requested tolerance. `scan.unresolved_bracket` records
+the original pair. After three extra bisections, Tensyl places two new
+endpoints on either side of the smaller interval, within the original
+load range. It solves both equilibria and repeats **all** order and
+work tests. The returned pair still satisfies `rtol`. The full evaluation
+history can include samples inside the final bracket. An ambiguous sign
+after this retry raises an arithmetic error.
 
 The result is an ideal elastic stability calculation along the followed
 equilibrium branch. Check material strain, imperfections, load control,

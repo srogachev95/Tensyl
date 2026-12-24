@@ -110,6 +110,8 @@ class BucklingResult:
     tolerance: float
     solve_residuals: tuple[float, ...] = field(repr=False)
 
+    unresolved_bracket: tuple[float, float] | None = None
+
     @property
     def max_residual(self) -> float:
         """Largest relative equilibrium residual among the accepted load samples."""
@@ -173,6 +175,10 @@ def _negative_vector(band):
     return values[0], vectors[:, 0]
 
 
+class _UnresolvedWork(ArithmeticError):
+    """A sample may lie too close to a zero of tangent work."""
+
+
 def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
     """Check a signed Rayleigh witness on both sides of the load bracket."""
     lo, hi = lower.band(n), upper.band(n)
@@ -211,8 +217,10 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
             and abs(after - b) < -0.05 * b
         )
         check = (a, b)
-    if not residual <= 1.0e-8 or not resolved:
-        raise ArithmeticError(
+    if not residual <= 1.0e-8:
+        raise ArithmeticError(f"Order {n} mode residual {residual:g} exceeds 1e-8.")
+    if not resolved:
+        raise _UnresolvedWork(
             f"Order {n} has no resolved sign change. Check conditioning and bracket width."
         )
     nodal = amplitude[upper.solution.model._mesh.translations]
@@ -294,6 +302,33 @@ def _bracket(test, max_factor, intervals, rtol):
     return lo, hi, positive, negative, failed, tuple(rejected)
 
 
+def _recenter(test, lo, hi, positive, max_factor, rtol):
+    """Leave a margin at each end without exceeding the requested bracket.
+
+    A bisection midpoint can coincide with the root to working precision.
+    Narrow the provisional interval, then put most of the tolerance into
+    distance from that interval. Solve and test both new endpoints. No
+    sign is inferred from the provisional samples.
+    """
+    for _ in range(3):
+        mid = 0.5 * (lo + hi)
+        tangent, bad = test(mid, positive.solution)
+        if bad:
+            hi = mid
+        else:
+            lo, positive = mid, tangent
+    # The inner interval spans at most 1/8 of the original tolerance.
+    # The new endpoints add at most 3/4 of the tolerance at the new load.
+    margin = 0.375 * rtol * hi
+    a = max(0.0, lo - margin)
+    b = min(max_factor, hi + margin)
+    left, earlier = test(a, positive.solution)
+    right, failed = test(b, left.solution)
+    if earlier or not failed or b - a > rtol * b:
+        raise _UnresolvedWork("Could not center a signed stability bracket within rtol.")
+    return a, b, left, right, tuple(_mode(left, right, n) for n in failed)
+
+
 def search(
     model: PreparedAssembly,
     increment: Case,
@@ -347,7 +382,12 @@ def search(
             tolerance,
             tuple(residuals),
         )
-    modes = tuple(_mode(positive, negative, n) for n in failed)
+    unresolved = None
+    try:
+        modes = tuple(_mode(positive, negative, n) for n in failed)
+    except _UnresolvedWork:
+        unresolved = (lo, hi)
+        lo, hi, positive, negative, modes = _recenter(test, lo, hi, positive, max_factor, rtol)
     return BucklingResult(
         preload,
         increment,
@@ -361,4 +401,5 @@ def search(
         negative.solution,
         tolerance,
         tuple(residuals),
+        unresolved,
     )

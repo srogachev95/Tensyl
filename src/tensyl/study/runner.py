@@ -231,6 +231,7 @@ def _buckling(bound, job, objects, checks, key, data):
     else:
         data.update(
             order=result.order,
+            unresolved_bracket=result.unresolved_bracket,
             samples=[
                 dict(factor=factor, nonpositive=failed, solve_residual=residual)
                 for (factor, failed), residual in zip(
