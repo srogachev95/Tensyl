@@ -40,7 +40,7 @@ in order. The public handbook describes shipped behavior on this branch.
 | G. Coupled harmonics and load transfer | D, E | [Direct and matrix-free coupled equilibrium](docs/user-guide/coupled.md#choose-the-equilibrium-solver) implemented with angular residual diagnostics. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. [Separate cyclic families](docs/user-guide/coupled.md#separate-the-sector-phases) implemented and checked against full-circle products. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. [One-sided stretch and shear with a shared tangent plane](docs/theory/shell-energy.md#tangent-plane-at-a-change-of-section) implemented. [Interior ring loads, supports and reactions](docs/user-guide/coupled.md#apply-a-load-between-the-ends) implemented. |
 | H. Sensitivities and design selection | B, D, E, F | [Drawing and mass derivatives](docs/user-guide/sensitivity.md) implemented. [Direct and adjoint fixed-station response Jacobians](docs/user-guide/sensitivity.md#differentiate-a-solved-shell) implemented for both Fourier equilibrium paths. [Isolated nonzero-order critical factor derivatives with preload](docs/user-guide/sensitivity.md#critical-load-on-a-single-mode-branch) implemented. [Shared head gauges, stock selection and continuous sizing](docs/user-guide/sizing.md) implemented. [Moving land boundaries and flush stock](docs/user-guide/lands.md#how-does-the-response-change-when-the-land-moves) implemented. [Coupled section and meridian derivatives](docs/user-guide/sensitivity.md#change-radius-at-fixed-volume) implemented with fixed-volume and moment-arm checks. |
 | I. Analyst and automation workflows | Each working slice | [Joined tank walkthrough](docs/getting-started/first-tank.md) and [executable README](README.md) implemented. [Study files, terminal runs and JSON results](docs/user-guide/studies.md) implemented. [Offline contour, inspector and mode shapes](docs/user-guide/inspection.md) implemented. |
-| J. Verification and performance | Every change | Baseline passed |
+| J. Verification and performance | Every change | Local integration checks passed. See [verification and remaining limits](#local-verification-24-december-2026-utc). |
 
 ## Ownership and model limits
 
@@ -240,6 +240,34 @@ slice. Run focused checks while developing. At integration run Ruff lint
 and format, ty, pytest, strict MkDocs, local link and anchor checks, and
 package smoke tests. Record numerical anchors and negative cases. Do not
 publish packages, deploy documentation or tag a release during this work.
+
+### Local verification, 24 December 2026 UTC
+
+Source tree `src/tensyl` at `03e45cb` is identical to the one tested at
+`a918500`. This is a development build. The package version remains 0.4.0.
+Use the checkout to run the [first tank](docs/getting-started/first-tank.md)
+and the [sizing study](docs/user-guide/sizing.md).
+
+- Python 3.12.13, Apple M5 Pro. With the locked solver, 729 tests passed.
+  Without the optional solver, 520 passed and 49 skipped. Ruff lint,
+  format, ty, strict MkDocs and local link and anchor checks passed.
+  Remote CI and other platforms remain unverified.
+- The source distribution and wheel passed Twine. Installed wheel checks
+  covered base imports, section reports, nonlinear equilibrium, the order
+  5 vacuum bracket and offline reports. With NumPy 2.3.5, SciPy 1.15.0,
+  JAX 0.8.0 and Polars 1.30.0, 63 focused tests passed with runtime
+  warnings promoted to errors. See [installation](docs/getting-started/installation.md)
+  for the earlier Apple Silicon warning.
+- [Assembly benchmark](benchmarks/assembly.py) measured 450 warm design
+  and load pairs per second at 160 elements, or 115 with sign checks
+  for orders 0 through 80. These checks evaluate the specified load.
+  Critical load searches require further solves. The 48-element screen
+  missed negative directions present on refined meshes.
+- Review the [STAGS comparisons](docs/validation/orthogrid-cylinders.md)
+  and the [pressure comparison](docs/validation/pressurized-cylinder.md)
+  before adopting a model. The six-land demonstration retains an unresolved
+  wider-order residual. Drawing 290 flags a nearby mode and drawing 274
+  still flags the joint strain gradient. None establishes local capacity.
 
 ### Starting references
 
