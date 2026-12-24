@@ -189,3 +189,24 @@ separately. Check for ties and peaks at the highest order. A peak tuple gives
 normalized displacement magnitude, part station and azimuth. Participation
 measures integrated squared displacement. Neither identifies a failed part.
 These ideal elastic results exclude material collapse and empirical knockdowns.
+
+## Keep the stiffness of the omitted hardware
+
+```python
+proof = ts.Case(name="proof", cavities={"aft": 1e5, "forward": 2e5})
+installed_state = model.solve(proof)
+supported = model.extract("dome", state=installed_state, orders=range(11))
+reference = supported.solve()
+print(reference.connection("common").reaction)
+print(supported.restraint.omitted, supported.restraint.cuts)
+test_result = supported.capability(test, orders=range(11))
+```
+
+Omit `state` to extract unloaded stiffness. A supplied equilibrium sets
+the reference actions, motion, pressure field and tangent. The fixture
+keeps that preload automatically. Cut actions and the motion at one
+cut can depend on another cut. Use the full assembly when the omitted
+parts may soften or become unstable. Re-extract after changing the
+installed geometry, supports, sections or coupled basis. A partial fill
+that crosses the selection requires a separate prescribed pressure
+preload. Tensyl refuses to redistribute its inventory.

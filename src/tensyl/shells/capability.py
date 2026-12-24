@@ -90,6 +90,10 @@ class Path:
     def __init__(self, model, test, preload, loads):
         self.model = model
         self.test = test
+        if model.restraint is not None:
+            preload = preload or model.restraint.case
+            if preload != model.restraint.case or loads:
+                raise ValueError("Incompatible preload. Use the extracted reference.")
         self.preload = preload or Case(name="unloaded")
         self.loads = tuple(loads)
         self.fixture = {}

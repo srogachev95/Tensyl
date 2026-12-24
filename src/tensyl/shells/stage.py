@@ -62,7 +62,15 @@ class PreparedStage:
         self.quadrature = quadrature
         self.boundary = Boundary(self)
 
+    def extract(self, *parts, state=None, orders=()):
+        """Keep an affine support at every cut, frozen at the specified equilibrium."""
+        from tensyl.shells._restraint import extract
+
+        return extract(self, *parts, state=state, orders=orders)
+
     def fourier(self, orders):
+        if self.restraint is not None:
+            raise ValueError("Extract again with the required Fourier basis.")
         return PreparedStage(
             self.assembly, self.supports, self.quadrature, orders, self.coordinates
         )
@@ -75,6 +83,8 @@ class PreparedStage:
         )
 
     def _parts(self, parts):
+        if self.restraint is not None:
+            raise ValueError("Rebuild the installed reference before extracting a new design.")
         return PreparedStage(
             replace(self.assembly, parts=parts), self.supports, self.quadrature, self.orders
         )
@@ -109,7 +119,9 @@ class PreparedStage:
         return f
 
     def _applied(self, case, loads):
-        applied = self._actions(loads)
+        applied = self._actions(
+            (*self.restraint.loads, *loads) if self.restraint is not None else loads
+        )
         if case.dry_inertia:
             for name, mass in case.masses.items():
                 applied[self.coordinates.rings[name][0], 0] -= (
@@ -182,6 +194,9 @@ class PreparedStage:
         internal = J.T @ raw.ravel()
         tangent = J.T @ stiffness @ J + mapping.second(H) + self.spring
         residual = internal + self.spring @ q.ravel() - applied.ravel()
+        if self.restraint is not None:
+            tangent = tangent + self.restraint.matrix()
+            residual = residual + self.restraint.residual(q)
         return Evaluation(mapping, raw, H, tangent.tocsc(), residual, applied, stiffness, work)
 
     def solve(
@@ -196,6 +211,11 @@ class PreparedStage:
         steps=1,
     ):
         """Solve on the configured harmonics. Positive axial loading acts forward."""
+        if self.restraint is not None:
+            if steps != 1 or geometry != "nonlinear":
+                raise ValueError("Use the frozen equilibrium for a nonlinear one-step restart.")
+            case = case or self.restraint.case
+            self.restraint.validate(case)
         case = case or Case(name="unloaded")
         if geometry not in ("linear", "nonlinear") or not isinstance(case, Case):
             raise ValueError("Supply a Case and choose linear or nonlinear geometry.")
@@ -223,6 +243,11 @@ class PreparedStage:
         if not T.shape[1]:
             raise ValueError("No free coordinates.")
         x = np.zeros(T.shape[1])
+        if self.restraint is not None:
+            x = (
+                np.asarray(T.T @ self.restraint.q.ravel())
+                / np.asarray(T.power(2).sum(axis=0)).ravel()
+            )
         if initial is not None and geometry != "linear":
             x = np.asarray(T.T @ initial.q.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
 
@@ -243,6 +268,7 @@ class PreparedStage:
             e, r = evaluate(x, scale)
             norm = max(
                 np.linalg.norm(applied) * scale,
+                np.linalg.norm(self.restraint.force) if self.restraint is not None else 0.0,
                 np.linalg.norm(r),
                 np.linalg.norm(e.work.force),
                 1.0e-8,
@@ -443,6 +469,11 @@ class Connection:
             self.reaction -= (state.model.spring @ state.q.ravel()).reshape(-1, w)[
                 ids
             ] / state.model.weights
+
+        if state.model.restraint is not None:
+            self.reaction -= (
+                state.model.restraint.residual(state.q).reshape(-1, w)[ids] / state.model.weights
+            )
 
     def resultant(self):
         """Cartesian forces and moments on the undeformed ring, about its center.

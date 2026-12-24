@@ -49,3 +49,17 @@ sensitivity to spacing. The nonlinear continuation adds a secant plane to the
 residual and solves the bordered sparse system through a turning point.
 See [static continuation](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-postbuckling.htm)
 and the [cap benchmark](../user-guide/continuation.md).
+
+## Frozen restraints
+
+For a [substructure](https://docs.software.vt.edu/abaqusv2026/English/SIMACAETHERefMap/simathe-c-superelements.htm),
+eliminate omitted coordinates at the installed equilibrium. Subtract
+the retained tangent on the same cut slots to avoid counting those
+shells twice. The resulting contribution to the residual is
+`f₀ + Kcut (q − q₀)`. Its negative is the external action on the
+retained hardware. Store the contribution in the common ring frame and
+retain any private end motions. Test the omitted block before reduction.
+The reference pressure continues to follow the selected shell. The
+omitted stiffness stays fixed. Tests compare the small response of a
+preloaded common dome with its installed response and check the coupling
+of two cuts against the axial stiffness of a parallel cylinder.
