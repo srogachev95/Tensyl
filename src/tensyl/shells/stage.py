@@ -118,6 +118,25 @@ class PreparedStage:
             replace(self.assembly, parts=parts), self.supports, self.quadrature, self.orders
         )
 
+    @property
+    def dimensions(self) -> dict[str, float]:
+        """Continuous section and region dimensions, with finite pad parameters on stages."""
+        from tensyl.shells._drawing import dimensions
+
+        return dimensions(self)
+
+    def resize(self, dimensions):
+        """Resize physical stock or pad dimensions at fixed mesh and orders."""
+        from tensyl.shells._drawing import resize
+
+        return resize(self, dimensions)
+
+    def mass_gradient(self) -> dict[str, float]:
+        """Reference mass derivative accounting for displaced acreage."""
+        from tensyl.shells._drawing import mass_gradient
+
+        return mass_gradient(self)
+
     def with_sections(self, sections):
         if not sections or not sections.keys() <= self.assembly.parts.keys():
             raise ValueError("Replace sections of existing parts.")
@@ -566,8 +585,18 @@ class StageSolution(FieldQueries):
     def linear_buckling(self, *args, **kwargs):
         raise ValueError("Use model.capability(test, method='linear', preload=case, orders=...).")
 
-    def linearize(self, *args, **kwargs):
-        raise NotImplementedError("Stage sensitivities are not available for this fixture.")
+    def linearize(self, probes, *, wrt=None, method="auto", step=1.0e-5):
+        """Direct equilibrium sensitivities at fixed harmonics and fixed probe stations.
+
+        The relative step controls centered perturbations of assembly work.
+        Use the installed model. Independently recheck harmonic resolution
+        after a design change.
+        """
+        from tensyl.shells._stage_gradient import linearize
+
+        if method not in ("auto", "direct"):
+            raise ValueError("Use direct sensitivity solves for a stage.")
+        return linearize(self, probes, wrt, step)
 
     def joints(self, *, angles=None):
         import polars as pl
@@ -582,7 +611,8 @@ class StageSolution(FieldQueries):
             [
                 self.connection(name).at(theta=t).with_columns(ring=pl.lit(name))
                 for name in self.model.layout.rings
-            ]
+            ],
+            how="diagonal_relaxed",
         )
 
     def connection(self, name):

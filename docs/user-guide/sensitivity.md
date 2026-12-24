@@ -321,3 +321,29 @@ step size again after refining the mesh. The 320-element result at
 supports, element layout, orders and quadrature fixed. Sweep integer
 counts, gauge lists and changes of topology separately. The solver
 cannot detect arbitrary discontinuities inside the drawing function.
+
+## Stage dimensions and pad laws
+
+Read `stage.dimensions` for the available names. A band has entries such
+as `lower.weld.width` and `lower.weld.thickness`. An attachment on the
+skirt end at the mount has `attachments.mount.skirt.end.axial` when the
+axial law has a positive independent stiffness. Pad extent and clocking
+remain adjustable with either an independent or a matrix law.
+Use `stage.resize(changes)` to build another drawing on the same mesh.
+The mass gradient subtracts the displaced acreage and assigns zero mass
+to the spring law.
+
+Call `state.linearize(probes, wrt=names)` on a stage for stationary probes.
+Tensyl centers differences of the assembled work at fixed motion, then
+solves all derivative right-hand sides with the same constrained tangent
+factorization. The relative increment defaults to 0.00001. For a zero
+angle use that increment in radians. For a zero section offset the reference
+scale is 0.001 times the largest radius. The result splits the effect at
+fixed motion from elastic redistribution.
+
+Keep the harmonic list fixed for the derivative and verify both neighboring
+drawings with independent solves. A probe crossing an edge, a change in
+connectivity or an unresolved automatic solve invalidates the derivative.
+Use the full installed model for these queries. The stage implementation
+supports the direct method and independent spring coefficients. It does
+not differentiate a coupled matrix entry, a critical mode or a discrete count.

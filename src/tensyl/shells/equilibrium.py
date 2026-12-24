@@ -172,42 +172,22 @@ class PreparedAssembly:
 
     @property
     def dimensions(self) -> dict[str, float]:
-        """Drawing variables keyed as in designs().candidates(), in assembly order."""
-        return {
-            f"{part}.{key}": value
-            for part, shell in self.assembly.parts.items()
-            for key, value in shell.section.dimensions.items()
-        }
+        """Continuous section and region dimensions, with finite pad parameters on stages."""
+        from tensyl.shells._drawing import dimensions
+
+        return dimensions(self)
 
     def resize(self, dimensions: Mapping[str, float]) -> PreparedAssembly:
-        """Replace one or many dimensions on the fixed mesh, retaining all supports."""
-        if not isinstance(dimensions, Mapping) or not dimensions:
-            raise ValueError("Supply a nonempty mapping from dimension names to scalar values.")
-        available = self.dimensions
-        updates: dict[str, dict[str, float]] = {}
-        for name, value in dimensions.items():
-            if name not in available:
-                raise ValueError(f"Unknown dimension {name!r}. Choose from {tuple(available)}.")
-            part, _, key = name.rpartition(".")
-            updates.setdefault(part, {})[key] = value
-        return self.with_sections(
-            {
-                part: self.assembly.parts[part].section.resize(**values)
-                for part, values in updates.items()
-            }
-        )
+        """Resize physical stock or pad dimensions at fixed mesh and orders."""
+        from tensyl.shells._drawing import resize
+
+        return resize(self, dimensions)
 
     def mass_gradient(self) -> dict[str, float]:
-        """Flat areal mass derivatives integrated on the fixed reference geometry."""
-        if self.assembly.mass is None:
-            raise ValueError("Assembly mass requires density on every section.")
-        result = {}
-        for part, shell in self.assembly.parts.items():
-            if shell.section.dimensions:
-                for key, d in shell.section.derivatives().items():
-                    assert d.areal_mass is not None
-                    result[f"{part}.{key}"] = shell.area * d.areal_mass
-        return result
+        """Reference mass derivative accounting for displaced acreage."""
+        from tensyl.shells._drawing import mass_gradient
+
+        return mass_gradient(self)
 
     def with_sections(self, sections: Mapping[str, PreparedSection]) -> PreparedAssembly:
         """Return an independent model on the same meridian, restraints and quadrature.

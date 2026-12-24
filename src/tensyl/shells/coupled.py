@@ -371,60 +371,16 @@ class HarmonicModel:
 
     @property
     def dimensions(self) -> dict[str, float]:
-        """Continuous drawing parameters. Use part.land.* for the replacing strip."""
-        values = self.base.dimensions
-        for (part, label), land in self.regions.items():
-            for name, x in land.dimensions.items():
-                values[f"{part}.{label}.{name}"] = x
-        return values
+        """Continuous drawing parameters, including part.region.dimension."""
+        return self.base.dimensions
 
     def resize(self, dimensions: Mapping[str, float]) -> HarmonicModel:
-        """Change one or more wall or land dimensions at fixed orders, mesh and supports."""
-        if not isinstance(dimensions, Mapping) or not dimensions:
-            raise ValueError("Supply a nonempty mapping from dimension names to scalar values.")
-        known = self.dimensions
-        changed = {}
-        updates: dict[str, dict[str, float]] = {}
-        for name, value in dimensions.items():
-            if name not in known:
-                raise ValueError(f"Unknown dimension {name!r}. Choose from {tuple(known)}.")
-            prefix, _, key = name.rpartition(".")
-            if prefix in self.base.assembly.parts:
-                changed[name] = value
-            else:
-                updates.setdefault(prefix, {})[key] = value
-        base = self.base.resize(changed) if changed else self.base
-        if updates:
-            parts = {}
-            for part, shell in base.assembly.parts.items():
-                parts[part] = tuple(
-                    b.resize(**updates[k]) if (k := f"{part}.{b.name}") in updates else b
-                    for b in shell.regions
-                )
-            base = base.with_regions(parts)
-        return base.fourier(orders=self.orders, angles=self.angles)
+        """Keep the original discretization for a comparison between drawings."""
+        return self.base.resize(dimensions).fourier(orders=self.orders, angles=self.angles)
 
     def mass_gradient(self) -> dict[str, float]:
-        """Reference-area mass derivative, subtracting the displaced acreage."""
-        if self.mass is None:
-            raise ValueError("Assembly mass requires density on every section and land.")
-        result = self.base.mass_gradient()
-        original = result.copy()
-        for (part, label), land in self.regions.items():
-            shell = self.base.assembly.parts[part]
-            area = land.area(shell)
-            for name in shell.section.dimensions:
-                result[f"{part}.{name}"] -= original[f"{part}.{name}"] * area / shell.area
-            key = "width" if land.width is not None else "span"
-            assert land.section.areal_mass is not None and shell.section.areal_mass is not None
-            contrast = land.section.areal_mass - shell.section.areal_mass
-            result[f"{part}.{label}.{key}"] = area * contrast / land.dimensions[key]
-            result[f"{part}.{label}.angle"] = 0.0
-            if land.section.dimensions:
-                for name, d in land.section.derivatives().items():
-                    assert d.areal_mass is not None
-                    result[f"{part}.{label}.{name}"] = d.areal_mass * area
-        return result
+        """Reference mass derivative accounting for displaced acreage."""
+        return self.base.mass_gradient()
 
     def _layout(self, case):
         key = (case.caps, bool(case.axial_force))
