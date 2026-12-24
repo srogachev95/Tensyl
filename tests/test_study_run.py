@@ -36,6 +36,10 @@ def test_section_response_buckling_and_replayable_rows():
     report = json.loads(run.json())
     assert report["status"] == "computed"
     assert report["assembly"]["axisymmetric_free_dofs"] == 962
+    other = study.validate(study.parse(study.example("patterned")))["assembly"]
+    assert len(other["source_sha256"]) == 64
+    for key in ("revision", "source_sha256"):
+        assert other[key] == report["assembly"][key]
     jobs = report["jobs"]
     service = jobs["service"]
     hoop = service["probes"]["hoop"]

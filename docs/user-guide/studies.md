@@ -100,6 +100,12 @@ An `order_limit` gives a partial result. Replay a fixed drawing before
 interpreting local peaks at a seam. A service job can request probe
 derivatives by naming dimensions in `wrt`.
 
+Both chains and stages record the normalized drawing digest in
+`input_sha256`. The assembly records the Python source digest in
+`source_sha256` and the local Git commit in `revision` when available.
+A wheel can report a null revision. Compare both hashes when checking
+a replay. The commit alone cannot identify uncommitted changes.
+
 ## Track the governing location
 
 Use `u` for a single reading or `criterion` for a search. For example

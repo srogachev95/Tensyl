@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
+import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
@@ -45,6 +47,23 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _source():
+    """Identify the executed Python source tree even outside a Git checkout."""
+    root = Path(__file__).resolve().parents[3]
+    revision = None
+    if (root / ".git").exists():
+        with contextlib.suppress(OSError, subprocess.CalledProcessError):
+            revision = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True
+            ).strip()
+    package = Path(__file__).resolve().parents[1]
+    digest = hashlib.sha256()
+    for f in sorted(package.rglob("*.py")):
+        digest.update(f.relative_to(package).as_posix().encode())
+        digest.update(f.read_bytes())
+    return dict(revision=revision, source_sha256=digest.hexdigest())
+
+
 def _description(bound):
     sections = {
         label: _values(
@@ -75,11 +94,12 @@ def _description(bound):
     if bound.study.stage is not None:
         from tensyl.study.stage import describe
 
-        data["assembly"] = describe(bound)
+        data["assembly"] = {**describe(bound), **_source()}
         return _plain(data)
     if bound.base is not None:
         assembly = bound.base.assembly
         data["assembly"] = dict(
+            **_source(),
             mass=bound.model.mass if bound.coupled else assembly.mass,
             **_values(
                 assembly, "area", "volume", "pressure_volume", "pressure_offset", "length", "closed"

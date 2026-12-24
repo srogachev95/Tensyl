@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
-import hashlib
-import subprocess
 from dataclasses import asdict
-from pathlib import Path
 
 import numpy as np
 
@@ -163,17 +159,6 @@ def bind(study, sections, model):
 
 def describe(bound):
     m = bound.model
-    root = Path(__file__).resolve().parents[3]
-    revision = None
-    if (root / ".git").exists():
-        with contextlib.suppress(OSError, subprocess.CalledProcessError):
-            revision = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=root, text=True
-            ).strip()
-    digest = hashlib.sha256()
-    for f in sorted(Path(ts.__file__).parent.rglob("*.py")):
-        digest.update(f.relative_to(Path(ts.__file__).parent).as_posix().encode())
-        digest.update(f.read_bytes())
     return dict(
         mass=m.assembly.mass,
         parts={
@@ -189,8 +174,6 @@ def describe(bound):
         cuts=m.layout.cuts,
         origins=m.layout.origins,
         points=m.layout.points,
-        revision=revision,
-        source_sha256=digest.hexdigest(),
         sign="Positive x forward. Positive differential along hoop cross meridian. Branch on ring.",
         moment_reference="Undeformed ring center",
         fixtures={
