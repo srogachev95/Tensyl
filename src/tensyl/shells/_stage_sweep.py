@@ -1,0 +1,160 @@
+"""Stream repeated stage studies in stable drawing coordinates."""
+
+from __future__ import annotations
+
+from itertools import batched
+from typing import Any
+
+import numpy as np
+
+from tensyl.shells.designs import DesignSweep
+from tensyl.shells.loads import Case
+from tensyl.shells.probe import readings
+from tensyl.walls.population import _check_index
+
+
+class StageDesigns:
+    """Broadcast part catalogs. Only the current solve retains a tangent and mode fields."""
+
+    def __init__(self, model: Any, parts):
+        self.catalog = DesignSweep(model, parts)
+        self.shape = self.catalog.shape
+
+    def __len__(self):
+        return len(self.catalog)
+
+    def design(self, candidate):
+        return self.catalog.design(candidate)
+
+    def candidates(self, **kwargs):
+        return self.catalog.candidates(**kwargs)
+
+    def chunks(
+        self,
+        cases=None,
+        *,
+        test=None,
+        probes=None,
+        loads=None,
+        size=32,
+        candidates=None,
+        start=0,
+        stop=None,
+        **options,
+    ):
+        """Run service cases or capability tests. The selected input order is preserved."""
+        import polars as pl
+
+        if type(size) is not int or size <= 0:
+            raise ValueError("Choose a positive integer chunk size.")
+        if candidates is None:
+            end = len(self) if stop is None else stop
+            self.catalog._interval(start, end)
+            ids = range(start, end)
+        else:
+            ids = tuple(candidates)
+            if not ids or len(set(ids)) != len(ids) or start or stop is not None:
+                raise ValueError("Choose unique candidates or an interval.")
+            for i in ids:
+                _check_index(i, len(self))
+        cases = (
+            (Case(name="unloaded"),)
+            if cases is None
+            else ((cases,) if isinstance(cases, Case) else tuple(cases))
+        )
+        if not cases or len({c.name for c in cases}) != len(cases):
+            raise ValueError("Specify unique case names.")
+        loads = loads or {}
+        if set(loads) - {c.name for c in cases}:
+            raise ValueError("Unknown case in loads.")
+        probes = probes or {}
+        if "orders" in options:
+            options["orders"] = tuple(options["orders"])
+        for group in batched(ids, size):
+            batch = self.catalog._batch(np.asarray(group))
+            columns = batch.columns()
+            out = []
+            for j, i in enumerate(group):
+                model = None
+                for case in cases:
+                    data = {key: v[j] for key, v in columns.items()}
+                    data.update(
+                        case=case.name,
+                        converged=False,
+                        status="invalid",
+                        iterations=None,
+                        residual=None,
+                        positive_definite=None,
+                    )
+                    if test is not None:
+                        data.update(
+                            critical=None,
+                            prediction=None,
+                            bound=None,
+                            stable=None,
+                            orders=[],
+                            findings=[],
+                            rejected=0,
+                            method=options.get("method", "nonlinear"),
+                        )
+                    if set(data) & probes.keys():
+                        raise ValueError("Probe name collides with a result column.")
+                    for name in probes:
+                        data[name] = None
+                    out.append(data)
+                    if not data["valid"]:
+                        continue
+                    try:
+                        if model is None:
+                            model = self.design(i)
+                        f = loads.get(case.name, ())
+                        if test is None:
+                            state = model.solve(case, loads=f, **options)
+                            data.update(status="computed", converged=True)
+                        else:
+                            run = model.capability(test, preload=case, preload_loads=f, **options)
+                            data.update(
+                                status=run.status,
+                                diagnostic=run.diagnostic,
+                                critical=run.critical,
+                                prediction=run.prediction,
+                                bound=run.bound,
+                                stable=run.last_stable.load if run.last_stable else None,
+                                orders=[m.order for m in run.modes],
+                                findings=run.findings,
+                                rejected=len(run.rejected),
+                                converged=run.status not in ("invalid_inventory", "unresolved"),
+                            )
+                            sample = run.event or run.last_stable
+                            if sample is None:
+                                continue
+                            state = sample.state
+                        data.update(
+                            iterations=state.iterations,
+                            residual=state.residual,
+                            positive_definite=state.positive_definite,
+                        )
+                        values, peaks = readings(probes, state)
+                        data.update(values)
+                        for key, location in peaks.items():
+                            for axis in ("u", "theta", "fiber", "member", "side"):
+                                data[f"{key}.{axis}"] = getattr(location, axis)
+                    except (
+                        ArithmeticError,
+                        RuntimeError,
+                        KeyError,
+                        ValueError,
+                        np.linalg.LinAlgError,
+                    ) as exc:
+                        data.update(status="error", diagnostic=str(exc), converged=False)
+            yield pl.DataFrame(out, infer_schema_length=None, nan_to_null=True)
+
+    def solve(self, cases, **kwargs):
+        import polars as pl
+
+        return pl.concat(self.chunks(cases, **kwargs), how="diagonal_relaxed")
+
+    def capability(self, test, *, preloads=None, **kwargs):
+        import polars as pl
+
+        return pl.concat(self.chunks(preloads, test=test, **kwargs), how="diagonal_relaxed")

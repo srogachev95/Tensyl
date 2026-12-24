@@ -82,12 +82,25 @@ def _linear(path, base, orders, result):
     Central differences at two spacings check convergence of the predicted
     multiplier. A pressure stiffness is retained at the reference equilibrium.
     """
+    from dataclasses import replace
+
     zero = Spectrum(base)
+    origin = zero.block(0)
+    T = origin.T
+    model = base.model
+
+    def trial(factor, q):
+        case, loads = path.at(factor)
+        e = model._evaluate(q, case, model._applied(case, loads))
+        return replace(base, case=case, loads=loads, q=q, evaluation=e)
+
+    force = base.evaluation.residual - trial(1.0, base.q).evaluation.residual
+    direction = (T @ full_solve(origin.K, T.T @ force)).reshape(base.q.shape)
     candidates = []
     previous = {}
     for h in (1e-3, 5e-4):
-        plus = Spectrum(path.solve(h, base))
-        minus = Spectrum(path.solve(-h, base))
+        plus = Spectrum(trial(h, base.q + h * direction))
+        minus = Spectrum(trial(-h, base.q - h * direction))
         for n in orders:
             block = zero.block(n)
             A = block.K

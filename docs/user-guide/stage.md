@@ -210,3 +210,25 @@ parts may soften or become unstable. Re-extract after changing the
 installed geometry, supports, sections or coupled basis. A partial fill
 that crosses the selection requires a separate prescribed pressure
 preload. Tensyl refuses to redistribute its inventory.
+
+## Compare drawings
+
+```python
+wall = ts.Skin(thickness=0.01, material=metal)
+population = model.designs({"dome": ts.SkinSweep(wall, thickness=[0.009, 0.010, 0.011])})
+rows = population.solve(case, probes={"hoop": ts.Probe("dome", "N22", u=0.5)})
+limits = population.capability(installed, orders=range(11), steps=3)
+replay = population.design(2).solve(case)
+print(rows, limits, replay.at("dome", u=0.5).membrane_force)
+```
+
+The population accepts the same sheet, grid and prepared section catalogs
+as a chain. Use `chunks` for a bounded stream of Polars tables and
+`candidates=[2, 0]` to replay original drawing IDs in a different order.
+The prepared interpolation, ring coordinates and reference pressure strips
+are shared. Each design gets fresh stiffnesses and solves its own nonlinear
+path. Invalid drawings keep their ID and diagnostic. For an event, probes
+read the event state. Otherwise they read the last stable state when one
+exists. Save the test, order range and preload with the table. A mode
+switch, moving wet boundary or change of connectivity needs independent
+perturbation checks. The stage interface does not offer analytic gradients.

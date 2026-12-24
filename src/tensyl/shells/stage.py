@@ -13,7 +13,7 @@ from tensyl.shells import _harmonics, _kernel
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
-from tensyl.shells._spans import Partition, scatter, symmetric
+from tensyl.shells._spans import Partition, full_solve, scatter, symmetric
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, _strain, station
@@ -92,12 +92,35 @@ class PreparedStage:
     def with_sections(self, sections):
         if not sections or not sections.keys() <= self.assembly.parts.keys():
             raise ValueError("Replace sections of existing parts.")
-        return self._parts(
-            {
+        from copy import copy
+
+        from tensyl.shells._mesh import section_data
+
+        if self.restraint is not None:
+            raise ValueError("Rebuild the installed stage before changing sections.")
+        other = copy(self)
+        other.assembly = replace(
+            self.assembly,
+            parts={
                 p: replace(s, section=sections[p]) if p in sections else s
                 for p, s in self.assembly.parts.items()
-            }
+            },
         )
+        abd, thermal, has_thermal = section_data(other.assembly)
+        other.coordinates = copy(self.coordinates)
+        other.coordinates.mesh = other._mesh = replace(
+            self._mesh, assembly=other.assembly, abd=abd, thermal=thermal, has_thermal=has_thermal
+        )
+        other.boundary = copy(self.boundary)
+        other.boundary.model = other
+        other.boundary.caps = dict(self.boundary.caps)
+        return other
+
+    def designs(self, parts):
+        """Vary sections using broadcast SkinSweep, OrthogridSweep or SectionSweep inputs."""
+        from tensyl.shells._stage_sweep import StageDesigns
+
+        return StageDesigns(self, parts)
 
     def _actions(self, loads):
         from tensyl.shells.topology import Action
@@ -278,7 +301,8 @@ class PreparedStage:
                 if np.linalg.norm(r) <= tolerance * norm:
                     break
                 try:
-                    update = partition.solve(K, -r)
+                    # benchmarks/stage.py: sparse LU beats per-span slicing at 40–320 elements.
+                    update = full_solve(K, -r) if K.shape[0] <= 2048 else partition.solve(K, -r)
                 except np.linalg.LinAlgError as exc:
                     raise ConvergenceError("Singular stage. Check supports and releases.") from exc
                 iterations += 1

@@ -120,6 +120,7 @@ class Coordinates:
             self.inside.append(np.arange(k, k + len(group)))
             k += len(group)
         self.raw = np.concatenate(inside)
+        self._restrictions = {}
         self.poles = [(int(np.flatnonzero(self.raw == i)[0]), s) for i, s in poles]
         layout = assembly.layout
         self.rings = {}
@@ -167,6 +168,10 @@ class Coordinates:
         )
 
     def restriction(self, orders, planar=(), *, modal=False):
+        # n >= 3 shares the same regularity constraints at a pole.
+        key = tuple(min(n, 3) for n in orders), tuple(planar), modal
+        if key in self._restrictions:
+            return self._restrictions[key]
         width = 1 if modal else 2 * len(orders) - 1
         mask = np.ones((self.size, width), bool)
         mask[self.fixed, :] = False
@@ -210,6 +215,7 @@ class Coordinates:
         partition = Partition(
             tuple(group(g) for g in self.inside), group(slice(self.boundary, None))
         )
+        self._restrictions[key] = T, partition
         return T, partition
 
     def map(self, q, phi, linear=False):
