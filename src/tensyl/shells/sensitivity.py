@@ -89,7 +89,7 @@ def linearize(state, probes, *, wrt, method):
     system = System(state)
     keys = system.keys()
     if wrt is None:
-        variables = tuple(system.base.dimensions)
+        variables = tuple(system.dimensions)
     else:
         variables = (wrt,) if isinstance(wrt, str) else tuple(wrt)
     if not variables or len(set(variables)) != len(variables) or not set(variables) <= keys.keys():
@@ -98,13 +98,15 @@ def linearize(state, probes, *, wrt, method):
         )
     if not probes:
         raise ValueError("Choose at least one named Probe.")
-    locations = locate(system.base, probes)
-    dims = system.base.dimensions
-    parts = {k.rpartition(".")[0] for k in variables if k in dims}
+    locations = locate(system.base, probes, lands=system.lands)
+    sections = {part: shell.section for part, shell in system.base.assembly.parts.items()}
+    sections.update({f"{part}.land": land.section for part, land in system.lands.items()})
+    parts = {k.rpartition(".")[0] for k in variables if k in system.dimensions}
     derivatives = {
         f"{part}.{key}": d
         for part in parts
-        for key, d in system.base.assembly.parts[part].section.derivatives().items()
+        if sections[part].dimensions
+        for key, d in sections[part].derivatives().items()
     }
     results = [reading(loc, system, variables, derivatives) for loc in locations.values()]
     values = np.array([r[0] for r in results], dtype=float)

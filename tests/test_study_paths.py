@@ -11,8 +11,7 @@ pytest.importorskip("jax")
 
 
 def test_land_drawing_reaction_grids_and_trial_orders():
-    source = study.parse(study.example("lands"))
-    b = study.prepare(source)
+    b = study.prepare(study.parse(study.example("lands")))
     run = study.run(b)
     r = json.loads(run.json())
     assert r["status"] == "computed"
@@ -24,6 +23,8 @@ def test_land_drawing_reaction_grids_and_trial_orders():
     assert part["mass"] == pytest.approx(expected, rel=5.0e-14)
     assert r["assembly"]["mass"] == part["mass"]
     solve = r["jobs"]["service"]
+    assert len(solve["derivatives"]) == 12
+    assert solve["derivatives"][0]["variable"] == "wall.land.width"
     pickup = solve["pickup"][2]
     assert pickup["u"] == 0.5 and 2.30 < pickup["pickup"] < 2.32
     assert pickup["land_mean"] * 24 == pytest.approx(pickup["land_force"], rel=1.0e-12)
@@ -66,7 +67,6 @@ def test_trace_with_probes_and_wider_stability():
         ("service", dict(pickup={"other": [0.5]}), "longitudinal"),
         ("service", dict(check_orders=[0]), "retained"),
         ("service", dict(linear_buckling=[0]), "linear geometry"),
-        ("service", dict(wrt=["wall.skin_thickness"]), "uniform"),
         ("proportional", dict(linear_buckling=[6]), "zero"),
         ("snap", dict(orders=[1]), "zero"),
         ("snap", dict(orders=None, mode_shapes=True), "orders"),

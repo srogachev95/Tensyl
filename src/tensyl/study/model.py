@@ -182,8 +182,6 @@ class PreparedStudy:
                 )
             if item.wrt is not None and (not self.probes or not item.wrt):
                 raise ValueError("Derivatives require named probes and at least one variable.")
-            if item.wrt is not None and getattr(self.model, "lands", None):
-                raise ValueError("Response derivatives require uniform circumferential sections.")
             for part in item.pickup:
                 _get(getattr(self.model, "lands", {}), part, "part with longitudinal lands")
             extra = orders(item.check_orders)

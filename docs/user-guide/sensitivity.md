@@ -169,6 +169,9 @@ coordinates. Complex steps differentiate the smooth local metric and
 curvature map. The force derivative at fixed coordinates uses the
 affine dependence of internal work on stiffness, thermal load and pressure.
 The field gradient includes both phases and pole constraints.
+For a [longitudinal land](lands.md#how-does-the-response-change-when-the-land-moves),
+the derivative includes the change in integration limits when the
+strip rotates or changes width.
 
 The symmetric tangent allows the same band factorization for every
 right hand side. With `method="direct"` solve \(Kq_x=-R_x\) and use

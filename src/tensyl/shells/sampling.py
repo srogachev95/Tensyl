@@ -104,8 +104,6 @@ class FieldQueries:
         """
         from tensyl.shells.sensitivity import linearize
 
-        if getattr(self.model, "lands", None):
-            raise ValueError("Use full re-solves for sensitivity of shells with lands.")
         return linearize(self, probes, wrt=wrt, method=method)
 
     def joints(self, *, angles: int | None = None) -> pl.DataFrame:

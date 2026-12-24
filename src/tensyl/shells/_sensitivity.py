@@ -20,6 +20,8 @@ class System:
         self.base = base_model(state)
         self.mesh = m = self.base._mesh
         self.coupled = self.model is not self.base
+        self.dimensions = self.model.dimensions
+        self.lands = getattr(self.model, "lands", {})
         self.width = self.model.width if self.coupled else 1
         self.layout = self.model._layout(state.case) if self.coupled else None
         self.band = self.layout.band if self.layout is not None else self.base._band
@@ -87,12 +89,57 @@ class System:
         prescribed = np.zeros(self.band.size)
         prescribed[-6 * self.width] = 1.0
         args = self.base._args(self.state.case, 0.0 if self.linear else 1.0)
+        if self.lands:
+            local = self.zero if self.linear else self.physical
+            dt = 0.0 if self.linear else self.state.case.delta_temperature
+            return self.scatter(
+                self.model._projection.product(local, prescribed[self.band.indices], args, dt)
+            )
         return self.scatter(self.action(prescribed[self.band.indices], args))
+
+    def _strip_force(self, strip, args):
+        """Vary only the contrast inside one strip, then pull through the joint."""
+        span = strip.indices
+        point = self.zero if self.linear else self.physical
+        force = np.zeros_like(point)
+        force[span] = _harmonics.residual(point[span], *args)
+        if self.linear and np.any(args[3]):
+            stiffness = (*args[:4], np.zeros_like(args[4]), *args[5:])
+            force[span] += _harmonics.product(point[span], self.physical[span], *stiffness)
+        return self.scatter(force)
+
+    def _contrast(self, key, derivative):
+        """Derivative of the regional correction, in addition to any full-circle work."""
+        prefix, _, name = key.rpartition(".")
+        dt = self.state.case.delta_temperature
+        result = np.zeros(self.band.size)
+        for strip in self.model._projection.strips:
+            zone = f"{strip.name}.land"
+            if key == "delta_temperature":
+                args = strip.args(1.0)
+                args = (*args[:3], np.zeros_like(strip.abd), *args[4:])
+            elif prefix == zone and derivative is None:
+                args = strip.boundary(self.model, name, dt)
+            elif derivative is not None and prefix in (strip.name, zone):
+                # A full-circle acreage derivative has already been
+                # included. Subtract it once over the replacement area.
+                sign = 1.0 if prefix == zone else -1.0
+                K = np.broadcast_to(sign * derivative.abd, strip.abd.shape)
+                T = np.zeros_like(strip.thermal)
+                if derivative.thermal is not None:
+                    T[:] = sign * dt * derivative.thermal
+                args = (*strip.args(0.0)[:3], K, T, np.zeros(len(K)), strip.phi)
+            else:
+                continue
+            result += self._strip_force(strip, args)
+        return result
 
     def partial(self, key, derivative):
         """Assemble one column of R_x with the free coordinates held fixed."""
         m = self.mesh
         case = self.state.case
+        if self.lands and key.rpartition(".")[0] not in m.spans and key in self.dimensions:
+            return self._contrast(key, derivative)
         p = 0.0
         K = np.zeros_like(m.abd)
         T = np.zeros_like(m.thermal)
@@ -120,13 +167,20 @@ class System:
             return -self.model._forces(Case(name="unit", caps=case.caps), [self.state.loads[i]])
         else:
             raise ValueError(f"Unknown input {key!r}.")
-        return self.forces(p, K, T)
+        result = self.forces(p, K, T)
+        if self.lands and (derivative is not None or key == "delta_temperature"):
+            result += self._contrast(key, derivative)
+        return result
 
     def keys(self):
         """Inputs that have a smooth local parameter at this equilibrium."""
-        result = self.base.dimensions
+        result = self.dimensions.copy()
         case = self.state.case
         for name in ("pressure", "axial_force", "extension", "delta_temperature"):
+            if name == "delta_temperature" and any(
+                land.section.thermal is None for land in self.lands.values()
+            ):
+                continue
             try:
                 trial = replace(case, **{name: 1.0})
                 self.base._check_case(trial)

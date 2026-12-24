@@ -112,6 +112,37 @@ The curvature terms are nonpolynomial. Tests compare closed-form angular
 moments on a cone, rotated load responses, differentiated residuals,
 and full-circle work for nonsymmetric perturbations.
 
+### How does the response change when the land moves?
+
+```python
+centre = ts.Probe("tube", "N11", u=0.5, theta=0, region="land")
+bay = ts.Probe("tube", "N11", u=0.5, theta=bands.period / 2, region="acreage")
+slopes = state.linearize(
+    {"centre": centre, "bay": bay},
+    wrt=("tube.land.width", "tube.land.thickness", "tube.land.offset", "tube.thickness"),
+)
+print(slopes.table())
+```
+
+Thickness and offset change the constitutive work only where the
+corresponding material is present. A width change moves both boundaries.
+Write \(g(\theta)\) for the land minus acreage internal force density
+at fixed displacement, evaluated with the same Fourier test function.
+For an angular interval \([a,b]\), the derivative of that correction
+with respect to `angle` is \(g(b)-g(a)\). For `span` use
+\((g(b)+g(a))/2\). For `width` divide the span derivative by the
+local radius. These are endpoint terms from differentiating the integral.
+They enter the [equilibrium sensitivity](sensitivity.md#what-is-differentiated)
+alongside temperature, joint rotation and the rest of the shell.
+
+The probe stays at its original angle. Width, span and angle derivatives
+of stress or section force are undefined when an edge moves through it.
+Choose a point inside a region. At the edge itself, vary only stock,
+loads or other quantities that keep the material at the probe fixed.
+Displacement and strain in the retained Fourier basis stay continuous.
+Refine both the angular expansion and land quadrature before using a
+slope for sizing. Recompute any buckling limit after changing the land.
+
 ### What the sector excludes
 
 Ten identical bands admit the displayed orders under uniform pressure.

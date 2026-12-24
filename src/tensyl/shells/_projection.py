@@ -22,6 +22,34 @@ class _Strip:
     thermal: np.ndarray
     phi: np.ndarray
 
+    def boundary(self, model, name, dt):
+        """Leibniz rule on each physical interval at fixed reference radius.
+
+        The right and left endpoints of the angular integral have opposite
+        signs. Under change of aperture they move in opposite directions.
+        A positive center rotation translates both by the same angle.
+        """
+        land = model.lands[self.name]
+        repeat = model.repeats
+        radius = self.reference[..., 0]
+        r = radius[0, 0] if land.span is not None or np.ptp(radius) == 0 else radius
+        angles = land._points(r, repeat, "land", np.array([-1.0, 1.0]))
+        phi = _harmonics.basis(model.orders, angles)
+        weights = model.base._mesh.weights[self.indices] * (repeat / (2 * np.pi))
+        if name == "width":
+            weights = weights / radius
+        pair = (-1.0, 1.0) if name == "angle" else (0.5, 0.5)
+        edges = weights[..., None] * np.tile(pair, land.count // repeat)
+        return (
+            self.shape,
+            self.reference,
+            edges,
+            self.abd,
+            self.thermal * dt,
+            np.zeros(len(edges)),
+            phi,
+        )
+
     def args(self, dt):
         # Integrate the constitutive difference only. All pressure work
         # already belongs to the uniform reference surface.

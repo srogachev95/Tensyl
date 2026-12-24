@@ -74,12 +74,13 @@ def _position(probe, wall, dimension):
 def _direct(probe, state, keys, derivatives, temperature, dz):
     """Response change before the free shell coordinates are re-equilibrated."""
     result = np.zeros(len(keys))
+    source = f"{probe.part}.land" if state.region == "land" else probe.part
     for i, key in enumerate(keys):
         if key == "delta_temperature":
             result[i] = temperature
         part, _, dimension = key.rpartition(".")
         d = derivatives.get(key)
-        if part != probe.part or d is None:
+        if part != source or d is None:
             continue
         if probe.quantity in _RESULTANT:
             j = _RESULTANT.index(probe.quantity)
@@ -127,7 +128,15 @@ def _pullback(location, system, gradient):
 
 def reading(location, system, keys, derivatives):
     p = location.probe
-    state = system.state.at(p.part, u=p.u, theta=p.theta, side=p.side)
+    state = system.state.at(p.part, u=p.u, theta=p.theta, side=p.side, region=p.region)
+    land = system.lands.get(p.part)
+    if land is not None and p.quantity not in (*_DISPLACEMENT, *_STRAIN):
+        moving = any(f"{p.part}.land.{x}" in keys for x in ("width", "span", "angle"))
+        if moving and abs(land._distance(state.radius, p.theta)) <= land._edge_tol(p.theta):
+            raise ValueError(
+                "A moving land edge crosses this fixed probe. Move it inside one region "
+                "or hold the land extent and angle fixed."
+            )
     value = float(p._read(state))
     g, dz = _section(p, state, value)
     direct = _direct(p, state, keys, derivatives, g[6], dz)

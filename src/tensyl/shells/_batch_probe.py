@@ -20,12 +20,12 @@ class Location:
     element: int
 
 
-def locate(model, probes):
+def locate(model, probes, *, lands=()):
     result = {}
     for name, probe in probes.items():
         if not isinstance(name, str) or not name.strip() or not isinstance(probe, Probe):
             raise TypeError("Supply a mapping of output names to Probe objects.")
-        if probe.region is not None:
+        if probe.region is not None and probe.part not in lands:
             raise ValueError("Choose a region only on a part with longitudinal lands.")
         _, _, _, ref, shape, element = station(model, probe.part, u=probe.u, side=probe.side)
         result[name] = Location(probe, ref[0, 0], shape[0, 0], int(element[0]))
