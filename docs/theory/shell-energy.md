@@ -40,6 +40,40 @@ get the volume. Planar end disks perpendicular to x have zero flux, yet a
 change in end position changes the enclosed volume. The resulting load
 includes pressure thrust. Adding that thrust again would double it.
 
+## Parallel pressure face
+
+Choose a single outward distance \(z\) from the reference surface.
+The moving pressure face is \(y+z n\), with \(y\) the current reference
+position and \(n\) its current normal. At an intermediate height \(h\)
+the ratio of parallel area to current area is
+\(\det(I-h a^{-1}b)=1-2hH+h^2G\). See the shape operator argument in
+[Dumas (2009), Theorem 1](https://www.dumas.io/teaching/2009/spring/math442/handouts/normal.pdf).
+Here \(H=\mathrm{tr}(a^{-1}b)/2\) is negative on a convex sphere and
+\(G=\det(a^{-1}b)\). Let \(J\) denote the area stretch on the shell datum.
+Integrate in \(h\) first to get
+
+\[
+\Delta V_z = \Delta V +
+\int_{A_0}\left[z(J-1)-z^2(JH-H_0)
++\frac{z^3}{3}(JG-G_0)\right]\,dA_0 .
+\]
+
+Evaluate the changes directly to retain small displacements. This formula
+uses the same first and second fundamental forms already in the strain
+energy. The last term integrates to zero for a smooth, closed surface
+of unchanged topology. Keeping the full expression also permits a check
+on an individual element. Both the equilibrium force and the pressure
+part of the loaded tangent follow from this single potential. The optional
+fifth reference coordinate selects this calculation only when \(z\ne0\).
+
+For an independent check, extrude \(r=R+a\cos(n\theta)\) to a length
+\(L\). The cross section has area \(A=\pi(R^2+a^2/2)\) and perimeter
+\(P=\int\sqrt{r^2+r_{,\theta}^2}\,d\theta\). Its parallel volume is
+\(L(A+zP+\pi z^2)\) before a cusp forms. The tests compare the change
+in this quantity with direct integration of the shell potential. Other
+checks use finite spherical dilation, sealed cylinder thrust and the
+pressure derivative of the radial displacement.
+
 ## Discretization and checks
 
 Use Hermite displacement fields on the exact reference geometry.

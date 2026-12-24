@@ -297,6 +297,7 @@ class Study(_Spec):
     materials: dict[Name, Metal] = Field(default_factory=dict)
     walls: Annotated[dict[Name, Wall], Field(min_length=1)]
     parts: list[Part] = Field(default_factory=list)
+    pressure_offset: float = 0.0
     supports: list[Support] = Field(default_factory=list)
     quadrature: Annotated[int, Field(ge=4, le=16)] = 5
     harmonics: Harmonics | None = None
@@ -307,7 +308,12 @@ class Study(_Spec):
     @model_validator(mode="after")
     def _structure(self) -> Self:
         if not self.parts and (
-            self.jobs or self.harmonics or self.cases or self.probes or self.supports
+            self.jobs
+            or self.harmonics
+            or self.cases
+            or self.probes
+            or self.supports
+            or self.pressure_offset
         ):
             raise ValueError("Add parts for a shell calculation, or keep only materials and walls.")
         if len({p.name for p in self.parts}) != len(self.parts):

@@ -43,6 +43,13 @@ def _restraints(mesh, start: Edge | None, end: Edge | None, supports):
             continue
         if not isinstance(edge, Edge):
             raise ValueError(f"Specify {name}=Edge(...) at the open cut. Edge() is free.")
+        if mesh.assembly.pressure_offset and not (
+            edge.radial and edge.circumferential and edge.rotation
+        ):
+            raise ValueError(
+                f"The offset pressure face needs radial, circumferential and rotation "
+                f"restraints at the {name} cut to keep the closure planar."
+            )
         for j, active in [
             (0, edge.axial),
             (2, edge.radial),
@@ -141,7 +148,7 @@ class PreparedAssembly:
             )
             for key, shell in self.assembly.parts.items()
         }
-        return Assembly(parts).prepare(
+        return replace(self.assembly, parts=parts).prepare(
             start=self.start, end=self.end, supports=self.supports, quadrature=self._mesh.quadrature
         )
 
@@ -215,7 +222,7 @@ class PreparedAssembly:
             if name not in parts:
                 raise KeyError(f"Unknown part {name!r}. Choose from {tuple(parts)}.")
             parts[name] = replace(parts[name], section=section)
-        assembly = Assembly(parts)
+        assembly = replace(self.assembly, parts=parts)
         abd, thermal, has_thermal = section_data(assembly)
         model = copy(self)
         model.assembly = assembly

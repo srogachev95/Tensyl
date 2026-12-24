@@ -105,7 +105,7 @@ def _assembly(study, sections):
         else:
             edge = ts.Edge(**item.model_dump())
         boundaries[key] = edge
-    return ts.Assembly(parts).prepare(
+    return ts.Assembly(parts, pressure_offset=study.pressure_offset).prepare(
         start=boundaries.pop("start", None),
         end=boundaries.pop("end", None),
         supports={key: value for key, value in boundaries.items()},

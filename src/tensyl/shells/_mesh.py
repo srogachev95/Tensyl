@@ -205,6 +205,11 @@ def discretize(assembly: Assembly, quadrature: int) -> Mesh:
         reference, shape, jac = interpolate(part, np.arange(n), (1 + g) / 2)
         # Work per radian. Resultant end loads are divided by 2 pi.
         weights.append(jac * reference[..., 0] * w / 2)
+        if assembly.pressure_offset:
+            # A fifth component selects the parallel-surface potential.
+            # Keep the ordinary 4-component kernel free of that cost.
+            z = np.full_like(reference[..., :1], assembly.pressure_offset)
+            reference = np.concatenate((reference, z), axis=-1)
         references.append(reference)
         shapes.append(shape)
         profile = assembly.at(name, u=part.stations)

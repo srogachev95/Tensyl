@@ -17,7 +17,9 @@ def measures(field, reference, *, xp=np):
     theta-theta) derivatives of (axial, radial, positive azimuthal)
     displacement components. s is reference arc length. Local direction 2
     runs against positive theta. Reference stores radius, the two axial
-    plane tangent components and signed meridional curvature.
+    plane tangent components and signed meridional curvature. With an
+    optional fifth component z, integrate the pressure volume at distance
+    z along the current normal. Use a regular parallel surface throughout.
 
     Use the same operations with NumPy for field queries and JAX for the
     derivatives of virtual work. Quadrature points must lie off the axis.
@@ -71,4 +73,19 @@ def measures(field, reference, *, xp=np):
     # div(0, y/2, z/2)=1 in Cartesian axes. Flat closure disks have
     # zero flux. Subtract the initial volume before integrating.
     dv = 0.5 * (r * delta_area[..., 1] + u[..., 1] * area[..., 1] + u[..., 2] * area[..., 2])
+    if reference.shape[-1] == 5:
+        # Integrate det(I - h S) from h=0 to z along the moving
+        # normal. See Dumas, Math 442 (2009), parallel surfaces,
+        # Theorem 1. k and -tx/r are negative on a convex sphere.
+        # Express both curvature densities as changes to avoid
+        # subtracting nearly equal reference and current curvatures.
+        z = reference[..., 4]
+        a, b, c, d, e, f = (strain[..., i] for i in range(6))
+        j = change / (1.0 + norm)  # current area ratio minus one
+        h1, h2 = -k, tx / r
+        mean = ((2 * b - j) * h1 + (2 * a - j) * h2 + (1 + 2 * b) * d + (1 + 2 * a) * e - c * f) / (
+            2 * norm
+        )
+        gaussian = (h1 * e + h2 * d + d * e - 0.25 * f * f - j * h1 * h2) / norm
+        dv = dv + z * (j + z * (mean + (z / 3.0) * gaussian))
     return strain, dv

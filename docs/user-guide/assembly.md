@@ -108,3 +108,38 @@ thick ribs and detailed joint masses belong in a more resolved mass model.
 The geometry tests check the sphere, cap, frustum and an oblate vessel
 against closed forms. Extreme aspect ratios merit a separate integration
 check.
+
+## Locate the pressure surface
+
+For a shell with a continuous liner 1.5 mm inside the structural datum,
+set a negative `pressure_offset` on the assembly.
+
+```python
+lined = ts.Assembly(tank.parts, pressure_offset=-0.0015)
+print(lined.volume, lined.pressure_volume)
+fill = lined.prepare().solve(ts.Case(name="fill", pressure=80_000))
+print(fill.volume_change(), lined.pressure_volume + fill.volume_change())
+```
+
+Use the same top-level field in a [study](studies.md). The default is zero.
+`volume` refers to the datum. `pressure_volume` is the initial volume
+inside the pressure face. A sealed solution returns the signed change
+on that face. With linear geometry this is the first variation only.
+A change to `Skin.offset` alone moves the material. It leaves the pressure
+face where you put it. Likewise a sweep of gauges holds the fluid boundary
+fixed. Specify the new distance explicitly if the fluid boundary moves
+with a gauge.
+
+The [parallel surface](../theory/shell-energy.md#parallel-pressure-face)
+must stay regular and free of intersections. Tensyl checks the two
+initial parallel stretches. The analyst must also check the deformed
+shape and clearance to other surfaces. One constant offset represents
+one continuous pressure face across all parts and lands. It cannot
+follow a step in liner height, a rib flank or a corrugation in the stock.
+
+At a cut, a nonzero offset needs an axial tangent and `radial`,
+`circumferential` and `rotation` restraints. This keeps the parallel
+rim on the same end plane. The rim can translate axially. Use
+`caps=True` to apply pressure on a sealed cut. The thrust already uses
+the pressure radius. The offset does not change the section reference,
+areal mass, cap stiffness or the moment arm of an applied ring action.

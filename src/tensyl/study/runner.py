@@ -76,7 +76,9 @@ def _description(bound):
         lands = getattr(bound.model, "lands", {})
         data["assembly"] = dict(
             mass=bound.model.mass if bound.coupled else assembly.mass,
-            **_values(assembly, "area", "volume", "length", "closed"),
+            **_values(
+                assembly, "area", "volume", "pressure_volume", "pressure_offset", "length", "closed"
+            ),
             axisymmetric_free_dofs=bound.base.free_dofs,
             equilibrium_orders=getattr(bound.model, "orders", (0,)),
             angles=getattr(bound.model, "angles", 1),
@@ -138,6 +140,9 @@ def _solution(bound, job, objects, checks, key, data):
     data.update(
         case=job.case,
         equilibrium_positive=solution.positive_definite,
+        volume_change=solution.volume_change()
+        if solution.case.caps or bound.base.assembly.closed
+        else None,
         support_reactions=[
             dict(joint=[loc.left, loc.right], **reaction._asdict())
             for loc, reaction in solution.support_reactions.items()

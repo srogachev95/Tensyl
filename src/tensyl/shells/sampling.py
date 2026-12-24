@@ -68,6 +68,36 @@ class FieldQueries:
         case: Case
         geometry: Literal["linear", "nonlinear"]
 
+    def volume_change(self) -> float:
+        """Signed volume change conjugate to pressure on the sealed assembly.
+
+        Uses the equilibrium quadrature and pressure offset. Linear geometry
+        returns the first variation at the original surface. Nonlinear geometry
+        includes the full finite change on the current normal.
+        """
+        from tensyl.shells import _harmonics
+        from tensyl.shells.kinematics import measures
+
+        base = base_model(self)
+        if not (base.assembly.closed or self.case.caps):
+            raise ValueError("Enclosed volume requires a sealed shell or caps=True.")
+        mesh = base._mesh
+        q = self._local().reshape(len(mesh.indices), 12, -1)
+        value = np.einsum("eqijk,ekw->eqijw", mesh.shape, q)
+        phi = _harmonics.basis((0,), [0.0]) if self.model is base else self.model._phi
+        # Bound temporary physical-field storage at large Fourier orders.
+        block = max(1, 65536 // mesh.weights.size)
+        total = 0.0
+        for i in range(0, len(phi), block):
+            field = _harmonics.fields(value[:, :, None], phi[i : i + block], np)
+            ref = mesh.reference[:, :, None, :]
+            if self.geometry == "linear":
+                dv = measures(1.0e-24j * field, ref)[1].imag / 1.0e-24
+            else:
+                dv = measures(field, ref)[1]
+            total += np.sum(mesh.weights * np.sum(dv, axis=-1))
+        return float(total * (2 * np.pi / len(phi)))
+
     def linear_buckling(
         self,
         *,

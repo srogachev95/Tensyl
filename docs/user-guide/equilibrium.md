@@ -24,8 +24,9 @@ between deformed normals at each section change.
 
 ## How the ends are loaded
 
-A pressure case uses internal minus external pressure at the reference
-surface. The volume potential supplies the end thrust of the two heads.
+A pressure case uses internal minus external pressure on the
+[pressure face](assembly.md#locate-the-pressure-surface), which defaults
+to the reference surface. The volume potential supplies the end thrust of the two heads.
 For a standalone cut cylinder, say explicitly whether it has sealed
 ends. The current pressure model requires planar closure disks at open
 cuts. The disks do pressure work and have no material stiffness.

@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from tensyl.geometry.meridian import Meridian, Profile, meridian
+from tensyl.core._validation import finite_number
+from tensyl.geometry.meridian import CircularArc, Meridian, Profile, meridian
 from tensyl.shells.loads import Edge, Joint
 from tensyl.walls import PreparedSection
 
@@ -92,16 +93,53 @@ class Shell:
         return None if density is None else density * self.area
 
 
+def _parallel_volume(parts: Mapping[str, Shell], z: float) -> float:
+    """Integrate π (r+z t_x)² (1-z k_s) dx on the offset meridian.
+
+    The normal derivative along the meridian is -k_s times the tangent.
+    Both parallel stretches must stay positive. On lines, spheres and
+    bounded ellipsoidal heads their extrema are at an end. A circular
+    transition can also have an interior horizontal tangent.
+    """
+    volume = 0.0
+    names = tuple(parts)
+    for name, part in parts.items():
+        s = part.surface
+        points = [0.0, 1.0]
+        if isinstance(s, CircularArc) and s.angle_start * s.angle_end < 0:
+            points.append(-s.angle_start / (s.angle_end - s.angle_start))
+        stations = meridian(s, points)
+        for i, edge in enumerate((names[0], names[-1])):
+            if name == edge and stations.radius[i] > 0 and abs(stations.tangent[i, 1]) > 1e-11:
+                raise ValueError("An offset pressure face requires an axial tangent at each cut.")
+        if np.any(1 - z * stations.curvature <= 1e-13):
+            raise ValueError(f"The pressure offset reaches a curvature center on {name!r}.")
+        p = meridian(s, (_POINTS + 1) / 2)
+        radius = p.radius + z * p.tangent[..., 0]
+        dx = p.x_u * (1 - z * p.curvature[..., 0])
+        volume += float(0.5 * np.pi * (_WEIGHTS @ (radius * radius * dx)))
+    if not np.isfinite(volume) or volume <= 0:
+        raise ValueError("An offset pressure face needs a finite positive volume.")
+    return volume
+
+
 @dataclass(frozen=True, slots=True)
 class Assembly:
     """Weld named shells together in mapping order, from smaller to larger x.
 
     An interface shares the radius, displacement and tangent plane.
     Section properties and reference curvature may change. Sharp corners,
-    offsets, branches and flexible joints need separate connection models.
+    datum steps, branches and flexible joints need separate connection models.
+
+    pressure_offset is the signed outward distance to a single smooth,
+    parallel pressure face in both the reference and loaded configurations.
+    volume is enclosed by the datum. pressure_volume is enclosed by this
+    face, with planar closures at cuts. The two agree by default.
     """
 
     parts: Mapping[str, Shell]
+    pressure_offset: float = field(default=0.0, kw_only=True)
+    pressure_volume: float = field(init=False)
     _origins: Mapping[str, float] = field(init=False, repr=False)
     length: float = field(init=False)
     area: float = field(init=False)
@@ -145,6 +183,11 @@ class Assembly:
         object.__setattr__(self, "length", x)
         object.__setattr__(self, "area", sum(p.area for p in parts.values()))
         object.__setattr__(self, "volume", sum(p.volume for p in parts.values()))
+        z = finite_number(self.pressure_offset, name="pressure_offset")
+        object.__setattr__(self, "pressure_offset", z)
+        object.__setattr__(
+            self, "pressure_volume", _parallel_volume(parts, z) if z else self.volume
+        )
         masses = [part.mass for part in parts.values()]
         mass = None if None in masses else sum(m for m in masses if m is not None)
         object.__setattr__(self, "mass", mass)

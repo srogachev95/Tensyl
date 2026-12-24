@@ -17,7 +17,7 @@ print(bands.area(tube), bands.mass(tube))
 ```
 
 The ten lands occupy 3 m². `mass(tube)` counts the complete shell with
-that much acreage **replaced** by the land section. Both the mass and
+that much acreage **replaced** by the land section. Here the mass and
 pressure geometry use the common reference radius. The negative
 [offset](prepared-wall.md#keep-a-plate-face-flush-at-a-thickness-step)
 keeps the outer surfaces flush.
@@ -97,7 +97,7 @@ Here \(\beta=w/r\) or the given span. This is exactly the piecewise
 integral before discretization. Integrate the first term on the ordinary
 [angular grid](coupled.md), and the differences with Gauss–Legendre
 quadrature. Count [pressure work](../theory/shell-energy.md) once on the
-common reference. The wall changes at the drawn edges regardless of the
+common [pressure face](assembly.md#locate-the-pressure-surface). The wall changes at the drawn edges regardless of the
 displacement orders. The same integrals enter equilibrium, Newton steps
 and the action of the loaded tangent. This construction implements the
 distinction between smeared acreage and a separate land used in
