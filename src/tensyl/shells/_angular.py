@@ -220,7 +220,11 @@ class Angular:
             self.low = np.linalg.lstsq(x * w, a * w, rcond=None)[0]
             q = (a - x @ self.low) * w
             r = np.linalg.qr(q, mode="r")
-            if np.linalg.cond(r) > 1e10:
+            # Dependence is a test of column directions. Raw Bernoulli
+            # amplitudes differ by orders of magnitude on a tapered strip.
+            # Keep the independent projection check on the actual basis.
+            norms = np.linalg.norm(r, axis=0)
+            if not np.all(norms > 0) or np.linalg.cond(r / norms) > 1e10:
                 raise ArithmeticError("Dependent angular enrichments. Check adjacent edges.")
             self.high = solve_triangular(r, np.eye(len(r))) / np.sqrt(2.0)
             self.drift = np.linalg.lstsq(x * w, q @ self.high, rcond=None)[0]
@@ -360,17 +364,19 @@ class Angular:
         )
         return scale * w @ self.at(a)[:, 0]
 
-    def arc(self, pattern, radius, minimum=0):
+    def arc(self, pattern, radius, minimum=0, *, individual=False):
         width = float(pattern.aperture(radius))
         points = []
         weights = []
-        for j in range(pattern.count // self.repeat):
+        if not individual and pattern.count % self.repeat:
+            raise ValueError("The selected sector excludes a load harmonic.")
+        for j in range(1 if individual else pattern.count // self.repeat):
             a = pattern.angle + j * pattern.period - width / 2
             inner = (np.asarray(self.breaks) - a) % self.period
             inner = np.sort(inner[(inner > 1e-13) & (inner < width - 1e-13)])
             x, w = quadrature([a, *(a + inner), a + width], self.cutoff, minimum)
             points.append(x)
-            weights.append(w * width / self.period)
+            weights.append(w * width / (TAU if individual else self.period))
         return np.concatenate(points), np.concatenate(weights)
 
 

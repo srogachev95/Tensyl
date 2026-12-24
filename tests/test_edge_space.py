@@ -51,12 +51,36 @@ def test_graph_and_chain_share_an_enriched_shell():
     opts = dict(orders=(0, 3, 6), enrichment="fixed")
     q = a.fourier(**opts).solve(ts.Case(name="pull", axial_force=1000))
     p = b.fourier(**opts).solve(loads=[ts.Action("b.end", axial=1000)])
-    assert len(q.model.space.knots) == 2 and len(p.model.space.knots) == 6
+    assert len(q.model.space.knots) == len(p.model.space.knots) == 2
+    assert p.model.repeats == q.model.repeats == 3
     for theta in (0.01, 0.2, 0.9):
         v, w = (s.at("b", u=0.5, theta=theta) for s in (p, q))
         np.testing.assert_allclose(v.strain, w.strain, rtol=2e-5, atol=2e-13)
         np.testing.assert_allclose(v.displacement, w.displacement, rtol=1e-6, atol=1e-14)
     np.testing.assert_allclose(p.connection("b.start").balance(), 0, atol=1e-5)
+
+
+def test_physical_strip_integrals_on_cut_frustum_elements():
+    from dataclasses import replace
+
+    base, _ = models(contrast=1.5)
+    shell = base.assembly.parts["b"]
+    strip = replace(shell.regions[0], start=0.17, end=0.79, angle=0.003)
+    cone = replace(shell, surface=ts.ConicalFrustum(1.0, 1.4, 2.0), regions=(strip,))
+    model = ts.Assembly({"b": cone}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    fixed = model.fourier(orders=(0, 3, 6), enrichment="fixed")
+    assert len(fixed.space.knots) == 6
+    (data,) = fixed._projection.strips
+    # The actual developed width stays fixed as the radius grows. Check
+    # area and a complex Fourier moment against analytic integrals, including
+    # the edge wrapping through zero and the two partial meridian elements.
+    length = np.hypot(2.0, 0.4) * (strip.end - strip.start)
+    assert data.weights.sum() * 2 * np.pi == pytest.approx(length * 0.1 * 3, rel=2e-12)
+    half = 0.05 / data.reference[..., 0]
+    expected = np.exp(6j * strip.angle) * np.sinc(6 * half / np.pi)
+    wave = data.phi[..., 0, 3] + 1j * data.phi[..., 0, 4]
+    measured = np.sum(data.weights * wave, axis=-1) / data.weights.sum(axis=-1)
+    np.testing.assert_allclose(measured, expected, rtol=2e-12)
 
 
 def test_enriched_action_matches_tangent_and_finite_difference():

@@ -59,11 +59,12 @@ def test_repeated_trace_and_direct_search_are_coupled():
     assert fixed.orders == result.orders
 
 
-def test_patterned_installed_restraint_can_widen_at_same_reference_load():
+@pytest.mark.parametrize("enrichment", ["off", "fixed"])
+def test_patterned_installed_restraint_can_widen_at_same_reference_load(enrichment):
     from tests.test_pads import sleeve
 
     model, action = sleeve(0.23)
-    narrow = model.fourier(range(3))
+    narrow = model.fourier(range(3), enrichment=enrichment, loads=[action])
     installed = narrow.solve(loads=[action])
     cut = narrow.extract("b", state=installed)
     wide = cut.fourier(range(5))

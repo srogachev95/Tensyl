@@ -124,6 +124,19 @@ def test_pads_and_concentrated_arc_with_offset():
     np.testing.assert_allclose(s.connection("joint").balance(), 0, atol=2e-5)
 
 
+def test_sector_reports_individual_pad_actions_on_the_full_ring():
+    from tests.test_pads import sleeve
+
+    stage, _ = sleeve(0.23)
+    model = stage.fourier((0, 4), enrichment="fixed")
+    assert model.repeats == 4 and len(model.space.knots) == 2
+    result = model.solve(loads=[ts.Action("b.end", axial=1000)], geometry="linear")
+    pads = result.connection("joint").pads()
+    assert pads.height == 4
+    np.testing.assert_allclose(abs(pads["axial"].to_numpy()), 250.0, rtol=2.0e-7)
+    np.testing.assert_allclose([pads[k].sum() for k in ("fy", "fz", "my", "mz")], 0.0, atol=1.0e-8)
+
+
 def test_wider_mode_equation_is_a_separate_check():
     m, _ = models(contrast=1.25)
     a = m.fourier(orders=(0, 3), enrichment="fixed").solve(

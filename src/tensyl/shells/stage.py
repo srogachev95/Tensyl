@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from math import gcd
 from types import MappingProxyType
 from typing import Any
 
@@ -15,7 +16,7 @@ from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
 from tensyl.shells._projection import Projection
 from tensyl.shells._spans import Partition, full_solve, scatter, symmetric
-from tensyl.shells.accuracy import Convergence, automatic
+from tensyl.shells.accuracy import Convergence, automatic, symmetry
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, _strain, station
@@ -58,18 +59,24 @@ class PreparedStage:
         self.orders = tuple(sorted(orders_tuple(orders)))
         if self.orders[0] != 0:
             raise ValueError("Include order zero in equilibrium.")
-        self.repeats = 1
         self.enrichment = _angular.policy(enrichment)
         self.pattern_loads = tuple(loads)
         if space is None:
+            # Use one periodic sector for identical repeats. Buckling
+            # searches include order one and restore the full circumference.
+            repeat = 1
+            if self.enrichment != "off" and len(self.orders) > 1:
+                repeat = gcd(*self.orders, symmetry(self, self.pattern_loads)[0])
             owners = []
             knots = (
                 ()
                 if self.enrichment == "off" or len(self.orders) == 1
-                else _angular.edges(self, 1, self.pattern_loads, owners=owners)
+                else _angular.edges(self, repeat, self.pattern_loads, owners=owners)
             )
-            space = _angular.Angular(self.orders, 1, 8 * max(self.orders) + 1, knots, owners=owners)
+            angle_count = 8 * (max(self.orders) // repeat) + 1
+            space = _angular.Angular(self.orders, repeat, angle_count, knots, owners=owners)
         self.space = space
+        self.repeats = space.repeat
         self.phi = space.phi
         self.width = self.phi.shape[-1]
         self._setup_regions()
@@ -381,7 +388,10 @@ class PreparedStage:
             and any(getattr(a, "pattern", None) for a in loads)
         ):
             union = (*self.pattern_loads, *loads)
-            if _angular.edges(self, 1, union) != self.space.knots:
+            if (
+                any(a.pattern and a.pattern.count % self.repeats for a in loads)
+                or _angular.edges(self, self.repeats, union) != self.space.knots
+            ):
                 prepared = self.fourier(self.orders, loads=union)
                 if initial is not None:
                     initial = replace(
@@ -857,7 +867,9 @@ class Connection:
             arm = self.state.model.layout.points[end][1]
             for i in range(pattern.count):
                 center = pattern.angle + i * pattern.period
-                a, w = space.arc(replace(pattern, count=1, angle=center), self.radius)
+                a, w = space.arc(
+                    replace(pattern, count=1, angle=center), self.radius, individual=True
+                )
                 weight = w * self.radius * 2 * np.pi
                 slip = space.at(a)[:, 0] @ self.relative[end].T
                 x, r, h, m = (slip @ law.stiffness.T).T

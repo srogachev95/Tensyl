@@ -431,3 +431,9 @@ and right displacements to more harmonics, applies the larger tangent
 or linear pencil and measures the residuals in the elastic work norm.
 The two errors agree for a symmetric pencil. Pressure can produce a
 nonsymmetric tangent, so the larger of the two errors governs.
+
+When the selected harmonics, walls, pads and actions all repeat, the
+enriched stage equilibrates one common sector. `state.model.repeats`
+gives its multiplicity. `connection.pads()` reports each physical pad
+around the complete ring. The automatic buckling search includes order
+one, restoring the whole circumference for symmetry-breaking modes.
