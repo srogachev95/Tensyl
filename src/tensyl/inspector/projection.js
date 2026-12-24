@@ -97,8 +97,10 @@ function project(s, interactive) {
     xMax = -Infinity,
     yMin = Infinity,
     yMax = -Infinity;
+  const focus = s.solo ? rows[s.row].part : null;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
+    if (focus !== null && row.part !== focus) continue;
     for (let j = 0; j < row.segments; j++) {
       const m = j % row.n;
       const k = 3 * (i * n + m);
@@ -189,7 +191,7 @@ function project(s, interactive) {
   }
 
   for (let i = 0; i < rows.length - 1; i++) {
-    if (rows[i].end) continue;
+    if (rows[i].end || (focus !== null && rows[i].part !== focus)) continue;
     const row = rows[i];
     for (let j = 0; j < row.segments; j++) {
       if (row.regions && row.regions[j % row.n] !== row.regions[(j + 1) % row.n]) continue;
@@ -220,6 +222,7 @@ function project(s, interactive) {
   if (!interactive) {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
+      if (focus !== null && row.part !== focus) continue;
       if (row.regions && !row.end) {
         for (let j = 0; j < row.segments; j++) {
           if (row.regions[j % row.n] !== row.regions[(j + 1) % row.n])
@@ -236,7 +239,7 @@ function project(s, interactive) {
       }
     }
   }
-  s.raster = { ctx, width, height, dpi, verts, pick, frame, depth };
+  s.raster = { ctx, width, height, dpi, verts, pick, frame, depth, focus };
   selection(s);
 }
 

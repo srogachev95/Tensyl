@@ -23,6 +23,7 @@ def check(solver: bool) -> None:
         if solver:
             result = study.run(stage, jobs=["service", "bound"])
             assert result.report["status"] == "computed"
+            assert sum(p["elements"] for p in result.report["assembly"]["parts"].values()) == 60
             assert result.report["jobs"]["bound"]["bound"] == -50000
             assert study.run(sleeve, jobs="joints").report["status"] == "computed"
             analysis = study.run(study.parse(study.example("tank")), jobs=["service", "vacuum"])

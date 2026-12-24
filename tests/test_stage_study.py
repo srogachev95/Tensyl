@@ -28,6 +28,12 @@ def test_full_stage_round_trip(tmp_path, capsys):
     assert result["assembly"]["faces"]["fuel"]["dome"] == -1
     assert len(result["assembly"]["source_sha256"]) == 64
     jobs = result["jobs"]
+    assert sum(s["elements"] for s in result["assembly"]["parts"].values()) == 60
+    text = run.write_html(tmp_path / "complete.html").read_text()
+    views = json.loads(text.split('id="data">', 1)[1].split("</script>", 1)[0])["views"]
+    assert len(views) == 11 and sum(v["kind"] == "mode" for v in views) == 4
+    isolated = next(v for v in views if v["name"] == "isolated" and v["kind"] == "mode")
+    assert len(isolated["parts"][0]["u"]) == 61
     assert jobs["service"]["strength"]
     # Integrate the two extreme skin stresses and return actual beam
     # resultants to the skin midplane using the dimensions of the drawing.

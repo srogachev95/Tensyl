@@ -144,6 +144,10 @@ def describe(bound):
         digest.update(f.read_bytes())
     return dict(
         mass=m.assembly.mass,
+        parts={
+            k: dict(elements=s.elements, area=s.area, length=s.length, mass=s.mass)
+            for k, s in m.assembly.parts.items()
+        },
         axisymmetric_free_dofs=m.coordinates.restriction((0,))[0].shape[1],
         equilibrium_orders=m.orders,
         faces=m.layout.faces,
@@ -225,7 +229,7 @@ def execute(bound, job, objects, checks, key, data):
             },
             pressure_stations=[0.25, 0.5, 0.75],
             probes=probes,
-            locations=locations,
+            peak_locations=locations,
             resolution=state.resolution(),
             findings=state.findings,
         )

@@ -320,6 +320,72 @@ def _save(path, title, units, views, report):
     return path
 
 
+def _stage_mode(name, run, point, mode):
+    """Expand the retained nodal displacement on each physical branch."""
+    from tensyl.shells._mesh import interpolate
+
+    model = point.state.model
+    mesh = model._mesh
+    orders = tuple(sorted(set(mode.orders) | {0}))
+    q = mode.amplitude
+    a = np.zeros((len(q), 2 * len(orders) - 1))
+    for j, n in enumerate(mode.orders):
+        i = orders.index(n)
+        if n:
+            a[:, 2 * i - 1] = q[:, j].real
+            a[:, 2 * i] = -q[:, j].imag
+        else:
+            a[:, 0] = q[:, j].real
+    samples = np.einsum("eqij,ejn->eqin", mesh.shape[:, :, 0], q[mesh.indices])
+    energy = np.einsum("eq,eqin->n", mesh.weights, abs(samples) ** 2)
+    energy *= np.where(np.array(mode.orders) == 0, 1.0, 0.5)
+    dominant = mode.orders[int(energy.argmax())]
+    view: dict = dict(
+        name=name,
+        fields={},
+        parts=[],
+        kind="mode",
+        coupled=len(mode.orders) > 1,
+        case=point.state.case,
+        method="frozen" if run.method == "linear" else "updated",
+        search=run.status,
+        order=dominant,
+        orders=orders,
+        trial=run.orders,
+        factor=point.factor if run.event else None,
+        equilibrium_residual=point.state.residual,
+        residual=mode.residual,
+        resolution=mode.participation,
+        repeats=1,
+        samples=0,
+        angles=max(96, 16 * max(orders)),
+    )
+    for key in ("radial", "axial", "circumferential", "magnitude"):
+        _field(view, key.capitalize(), "Relative motion", key, "relative")
+    for part, shell in model.assembly.parts.items():
+        span = mesh.spans[part]
+        # Evaluate the actual Hermite field between nodes. The independent
+        # end slopes matter even when both rings are almost stationary.
+        elements = np.arange(shell.elements)
+        local = np.broadcast_to(np.linspace(0.0, 1.0, 7), (shell.elements, 7))
+        _, shape, _ = interpolate(shell, elements, local)
+        values = np.einsum("eqij,ejn->eqin", shape[:, :, 0], a[mesh.indices[span]])
+        coeff = np.concatenate([values[:, :-1].reshape(-1, 3, a.shape[1]), values[-1, -1:]])
+        u = np.r_[shell._parameter(elements, local)[:, :-1].ravel(), 1.0]
+        points = model.assembly.at(part, u=u)
+        view["parts"].append(
+            dict(
+                name=part,
+                u=u,
+                x=points.x,
+                r=points.radius,
+                coefficients=_pack(coeff),
+                missing=[],
+            )
+        )
+    return view
+
+
 def _study(path, run):
     views = []
     for key, result in run.objects.items():
@@ -330,6 +396,7 @@ def _study(path, run):
             point = result.event or result.last_stable
             if point is not None:
                 views += _views(key, point.state)
+                views.extend(_stage_mode(key, result, point, m) for m in result.modes)
         elif job.kind == "solve":
             views += _views(key, result, job.samples_per_element, job.angles)
         elif job.kind == "buckling":

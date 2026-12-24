@@ -268,7 +268,11 @@ input, oriented faces, applied actions, reactions per radian, mode evidence
 and missing-result diagnostics. For a pressure test, see the three sampled
 stations in the event and stable point records. Reconstruct a full field
 with `study.run(study.parse(report["input"])).objects`. The HTML file displays
-service fields and the event or last stable equilibrium for each test.
+service fields, event or last stable equilibria and the recovered mode
+shapes. Choose **Part only** to inspect a hidden dome. The toggle changes
+the 3D view only. The meridian plot and calculated participation still
+cover the assembly. Expand a job table to see the per-part peak locations
+or the integrated branch actions.
 
 SI study files use m/s². In-lbf study files use lbm and in/s². The study
 reader divides acceleration by 9.80665/0.0254 in that system for force and

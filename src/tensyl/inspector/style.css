@@ -229,6 +229,7 @@ details {
   z-index: 1;
   pointer-events: none;
 }
+#solo,
 #end,
 #home {
   pointer-events: auto;

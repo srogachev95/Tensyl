@@ -48,6 +48,16 @@ function save(text, filename, type) {
 }
 
 // Expand real sine and cosine coefficients only for the mode under inspection.
+function capabilityValue(job) {
+  const f = job.fixture;
+  const value = job.critical ?? job.prediction ?? job.bound;
+  if (value == null || !f) return "—";
+  if (f.areas) return "Δp " + number(value * unitScales.pressure[0], 7) + " " + unitScales.pressure[1];
+  if (f.amplitudes.filter(Boolean).length !== 1) return "Factor " + number(value, 7);
+  const unit = f.amplitudes[3] ? unitScales.couple[1] : unitScales.force[1];
+  return number(value, 7) + " " + unit;
+}
+
 function readView(view) {
   const mode = view.kind === "mode";
   const rows = [];
@@ -195,6 +205,9 @@ function selectField(key, first = false) {
 function choose(index) {
   const view = source.views[index];
   s = readView(view);
+  $("solo").hidden = view.parts.length < 2;
+  s.solo = false;
+  $("solo").setAttribute("aria-pressed", "false");
   for (const [i, button] of [...$("cases").children].entries())
     button.setAttribute("aria-pressed", String(i === index));
   $("field").replaceChildren();
@@ -253,6 +266,14 @@ function choose(index) {
     if (c.delta_temperature) info.push("ΔT " + number(c.delta_temperature) + (si ? " K" : " °F"));
     info.push(view.orders.length === 1 ? "Axisymmetric" : "Orders " + view.orders.join(", "));
     $("sub").textContent = info.join("  ·  ");
+  }
+  const job = source.report?.jobs[view.name];
+  if (job?.outcome) {
+    label = (mode ? label : words(job.outcome)) + " · " + capabilityValue(job);
+    if (!mode) {
+      const state = job.event ? "event" : job.prediction != null ? "preload" : "last stable";
+      $("sub").textContent = words(job.preload ?? "unloaded") + " · " + state + " equilibrium";
+    }
   }
   $("caption").textContent = label;
   review();
@@ -420,6 +441,10 @@ function update() {
     part = view.parts[r.part],
     region = r.regions?.[angle % r.n],
     res = view.resolution.find((v) => v.part === part.name && (v.region ?? undefined) === region);
+  if (s.solo && s.raster?.focus !== r.part) {
+    Object.assign(s, { zoom: 1, panX: 0, panY: 0 });
+    project(s, false);
+  }
   const theta = angleAt(r, angle);
   $("angle").max = r.segments - 1;
   $("edges").hidden = !region;
@@ -460,7 +485,7 @@ function update() {
   detail("Parameter u", number(r.u, 7));
   detail("Radius", number(r.r, 6) + " " + length);
   if (mode) {
-    detail("Node", r.local);
+    detail(source.report?.input.stage ? "Sample" : "Node", r.local);
     if (view.method === "family") {
       detail("Work ratio", number(view.ratio, 6));
       detail("Sector family", String(view.family) + (view.governing ? " · governing" : ""));
@@ -494,8 +519,13 @@ function update() {
   }
   detail(mode ? "Mode residual" : "Relative residual", number(view.residual, 3));
   const flags = [];
+  const job = source.report?.jobs[view.name];
+  if (job?.findings?.includes("static_only"))
+    flags.push("Static test only. Earlier dynamic instability is possible.");
+  if (job?.outcome === "tested_bound") flags.push("No loss observed through the displayed bound.");
+  if (job?.diagnostic) flags.push(job.diagnostic);
   const search = source.report?.jobs[view.name]?.stability;
-  if (!mode && view.equilibrium_positive == null)
+  if (!mode && view.equilibrium_positive == null && !job?.outcome)
     flags.push("Check the retained tangent with a stability solve.");
   if (!mode && view.equilibrium_positive === false)
     flags.push("The retained tangent is not positive definite.");
@@ -513,7 +543,7 @@ function update() {
     flags.push("Unresolved equilibrium in the wider orders. Refine before sizing.");
   if (view.method === "family" && view.ratio <= 0)
     flags.push("This mode has nonpositive work at the applied load.");
-  if (mode && view.method !== "family" && view.factor == null)
+  if (mode && view.method !== "family" && view.factor == null && !job?.prediction)
     flags.push("Unresolved search. This trial shape carries no critical factor.");
 
   if (value == null) flags.push("Gray parts have no matching feature.");
@@ -634,6 +664,22 @@ function record() {
   for (const [name, job] of Object.entries(report.jobs)) {
     if (job.error) errors.push(name + " — " + job.error.message);
     else if (job.status !== "computed") errors.push(name + " — " + job.status);
+    if (job.connections) {
+      const rows = Object.entries(job.connections).flatMap(([ring, joint]) =>
+        joint.totals.map(row => ({ ring, ...row })),
+      );
+      records(name + " · Branch actions on each ring in model units", rows, false);
+      if (Object.keys(job.liquids).length) records(name + " · Liquid inventory in model units",
+        Object.entries(job.liquids).map(([tank, data]) => ({ tank, ...data })), false);
+    }
+    if (job.outcome && job.modes.length) {
+      records(name + " · " + words(job.outcome) + " · " + capabilityValue(job),
+        job.modes.flatMap(m => m.participation.map(p => ({
+          orders: m.orders, part: p.part, share: p.participation,
+          peak: m.peaks[p.part][0], u: m.peaks[p.part][1], theta: m.peaks[p.part][2],
+          findings: p.findings,
+        }))), false);
+    }
     if (job.probes && Object.keys(job.probes).length) {
       const readings = Object.entries(job.probes).map(([name, value]) => {
         const p = job.peak_locations?.[name] ?? report.input.probes[name];
@@ -745,6 +791,11 @@ function controls() {
   const fit = (yaw, pitch) => {
     Object.assign(s, { yaw, pitch, zoom: 1, panX: 0, panY: 0 });
     project(s, false);
+  };
+  $("solo").onclick = () => {
+    s.solo = !s.solo;
+    $("solo").setAttribute("aria-pressed", String(s.solo));
+    fit(s.yaw, s.pitch);
   };
   $("home").onclick = () => fit(0.54, 0.26);
   $("end").onclick = () => fit(Math.PI / 2, 0);
