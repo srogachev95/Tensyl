@@ -50,11 +50,14 @@ class LinearBuckling(HarmonicShape):
     _local: np.ndarray | None = field(repr=False)
     convergence: Convergence | None = None
     _space: Angular | None = field(default=None, repr=False)
+    _unresolved_preload: bool = field(default=False, repr=False)
 
     @property
     def status(self) -> str:
         if self.convergence and not self.convergence.resolved:
             return "unresolved_harmonics"
+        if self._unresolved_preload:
+            return "unresolved_equilibrium"
         balance = self.equilibrium_residual
         if self.convergence and self._space and self._space.knots:
             balance = self.convergence.history[-1]["equilibria"][-1]["balance"]
@@ -240,4 +243,7 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
         pencil._mesh,
         local,
         _space=pencil.space,
+        _unresolved_preload=bool(
+            getattr(state, "convergence", None) and not state.convergence.resolved
+        ),
     )

@@ -426,3 +426,8 @@ Explicit orders retain the wider residual test for a fixed replay.
 Use `run.convergence.quantity("factor")` after a chain search. On a
 stage use `"critical"`, `"bound"` or `"prediction"` according to the test.
 An absent quantity remains unchecked.
+
+A fixed set of perturbation orders can still be used to inspect the
+shape after an automatic equilibrium hits its limit. In this case a
+linear buckling result keeps the computed reciprocal and mode. Its
+`factor` stays empty and its status records the unresolved equilibrium.

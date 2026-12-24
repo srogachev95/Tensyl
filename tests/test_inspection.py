@@ -147,15 +147,22 @@ def test_enriched_mode_reconstructs_the_physical_displacement(tmp_path):
     from tests.test_accuracy import models
 
     chain, _ = models(contrast=1.25)
-    shell = chain.fourier(orders=(0, 3), enrichment="fixed")
     case = ts.Case(name="compression", axial_force=-1.0e6, caps=True)
-    job = dict(kind="solve", geometry="linear", case=case.name, linear_buckling={"through": 6})
-    source = study.capture(shell, id="edge", units="SI", cases=[case], jobs={"frozen": job})
+    job = dict(
+        kind="solve",
+        geometry="linear",
+        case=case.name,
+        accuracy={"max_pairs": 2},
+        linear_buckling={"through": 6},
+    )
+    source = study.capture(chain, id="edge", units="SI", cases=[case], jobs={"frozen": job})
     result = study.run(study.parse(source.yaml()))
     data = payload(result.write_html(tmp_path / "edge.html"))
     view = data["views"][-1]
     n, width = view["angles"], view["columns"]
     saved = data["report"]["jobs"]["frozen"]["linear_buckling"]
+    assert saved["status"] == "unresolved_equilibrium"
+    assert saved["factor"] is view["factor"] is None and saved["reciprocal"] > 0
     assert saved["basis"] == view["angular"]
     assert saved["basis"]["knots"] and saved["edge_fraction"] >= 0
     phi = array(view["basis"]).reshape(n, width)
