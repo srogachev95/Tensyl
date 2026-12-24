@@ -299,7 +299,7 @@ solution = model.solve(load, accuracy=ts.Accuracy(max_order=48, max_pairs=12))
 report = solution.convergence
 print(report.status, report.orders)
 print(report.table().select("orders", "checked", "force", "motion", "work"))
-replay = model.fourier(orders=report.orders).solve(load)
+replay = model.fourier(orders=report.orders, enrichment=report.limits.enrichment).solve(load)
 ```
 
 The initial period follows the greatest common divisor of the counts on

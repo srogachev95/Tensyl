@@ -191,6 +191,8 @@ class PreparedStage:
         other.coordinates.mesh = other._mesh = replace(
             self._mesh, assembly=other.assembly, abd=abd, thermal=thermal, has_thermal=has_thermal
         )
+        if other.enrichment != "off" and other.width > 1:
+            return other.fourier(other.orders)
         other._setup_regions()
         other.boundary = copy(self.boundary)
         other.boundary.model = other
@@ -258,6 +260,7 @@ class PreparedStage:
         tolerance=1e-5,
         method="nonlinear",
         continuation=0,
+        required=None,
     ):
         """Find a sampled first loss or a signed bound, with optional later steps."""
         from tensyl.shells._stage_path import search
@@ -276,6 +279,7 @@ class PreparedStage:
                     tolerance=tolerance,
                     method=method,
                     continuation=continuation,
+                    required=required,
                 ),
             )
         if accuracy is not None:
@@ -290,6 +294,7 @@ class PreparedStage:
             tolerance=tolerance,
             method=method,
             continuation=continuation,
+            required=required,
         )
 
     def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):

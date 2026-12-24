@@ -7,7 +7,7 @@ Use a displacement-weighted hyperplane and the full consistent tangent.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -75,6 +75,7 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
     tolerance: float
     max_iterations: int
     convergence: Convergence | None = None
+    _prior: EquilibriumPath | None = field(default=None, repr=False)
 
     def buckling(
         self,
@@ -99,11 +100,10 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
 
         if orders is None:
             control = limits(accuracy or (self.convergence.limits if self.convergence else None))
-            orders = range(control.max_order + 1)
-        return replace(
-            first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic),
-            convergence=self.convergence,
-        )
+            from tensyl.shells._refinement import traced_loss
+
+            return traced_loss(self, control, angles, rtol, equilibrium_tolerance, cyclic)
+        return first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic)
 
     def table(self, probes: Mapping[str, Probe | Peak] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""

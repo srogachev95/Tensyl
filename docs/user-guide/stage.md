@@ -371,7 +371,7 @@ retain their physical arc boundaries at every refinement.
 
 The search repeats the entire preload and test path on two nested spaces,
 including all intermediate load samples. The second space reaches the
-configured limit. The difference in their cutoffs is normally two orders.
+configured limit. The spacing is at least the guard width when the budget permits.
 Compare critical inputs, the weight at the upper edge of the spectrum
 and the force, motion and work checks at the governing state. A coincident
 cluster keeps its diagnostic. Inspect the mode participation, peak
@@ -396,3 +396,31 @@ equilibrium can use a sparse sequence of orders while buckling includes
 all phase families. A trace uses the same physical angular pattern
 throughout each replay. Check its convergence before interpreting
 `path.buckling()`. This is a finite spectral search on the supplied mesh.
+
+### Verify a minimum pressure
+
+For the isolated dome above, the signed test runs to −50,000 Pa. A
+minimum requirement can stop it earlier. The preload stays fixed and
+the target is the signed *additional* pressure.
+
+```python
+check = clamped.capability(test, required=-20000, accuracy=ts.Accuracy(max_order=12))
+print(check.requirement, check.bound, check.critical)
+```
+
+A verified stop gives `"pass"`, the tested bound and an empty critical
+load. An earlier verified instability gives `"fail"`. A bracket touching
+the target, missing angular evidence or a linear prediction leaves the
+decision `"unresolved"`. Explicit orders are for replay. They carry no
+automatic verdict. Omit `required` when comparing actual capacities.
+A request for continuation keeps the full path. On an assembly chain,
+use `buckling(increment, required_factor=0.6)` for a proportional test.
+The study file uses the same option names.
+
+Automatic capability repeats the preload, accepted nonlinear samples
+and bracket on both angular spaces. The finer search doubles the load
+interval count. Its history gives accepted and rejected steps, tested
+orders, the signed bracket or bound, and equilibrium checks. For
+cyclic shell chains the family ratios include symmetry-breaking modes.
+A mode can remain ambiguous at a resolved load. A sampled search can
+still miss a crossing between adjacent samples.

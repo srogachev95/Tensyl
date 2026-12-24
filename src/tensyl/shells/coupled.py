@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import gcd
 from typing import TYPE_CHECKING, Literal
 
@@ -159,7 +159,8 @@ class HarmonicSolution(FieldQueries):
         """Test each order for unsatisfied work, including the retained orders.
 
         cosine and sine are normalized free force maxima. residual is
-        the larger of the two. correction_energy is the full-circle
+        the largest co-located phase norm. A null order denotes the edge group.
+        correction_energy is the full-circle
         energy of a correction using the uniform unloaded wall, in
         force times length. This diagnostic cannot bound a local stress.
         """
@@ -653,12 +654,14 @@ class HarmonicModel:
         preload_loads: Iterable[RingAction] = (),
         angles: int | None = None,
         max_factor: float = 1.0,
+        required_factor: float | None = None,
         intervals: int = 8,
         rtol: float = 1.0e-4,
         tolerance: float = 1.0e-10,
         equilibrium_tolerance: float = 1.0e-5,
         solver: Literal["direct", "krylov"] = "direct",
         cyclic: bool = False,
+        _audit=None,
     ) -> CoupledBuckling:
         """Find a sampled loss of stiffness under combined axisymmetric and ring loads.
 
@@ -689,7 +692,13 @@ class HarmonicModel:
         if orders is None:
             from tensyl.shells._refinement import fixed_path
 
-            return fixed_path(self, increment, accuracy, options)
+            return fixed_path(self, increment, accuracy, options, required_factor)
         if accuracy is not None:
             raise ValueError("Choose automatic accuracy or explicit orders.")
-        return scan(self, increment, orders=orders, **options)
+        from tensyl.shells.capability import progress
+
+        progress(required_factor, max_factor)
+        return replace(
+            scan(self, increment, orders=orders, audit=_audit, **options),
+            required_factor=required_factor,
+        )

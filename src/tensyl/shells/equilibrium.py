@@ -495,6 +495,7 @@ class PreparedAssembly:
         accuracy=None,
         preload: Case | None = None,
         max_factor: float = 1.0,
+        required_factor: float | None = None,
         intervals: int = 8,
         rtol: float = 1.0e-4,
         tolerance: float = 1.0e-10,
@@ -525,4 +526,5 @@ class PreparedAssembly:
                 tolerance=tolerance,
             ),
             orders,
+            required_factor,
         )

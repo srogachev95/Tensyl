@@ -504,12 +504,16 @@ def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
     # Small, lightly loaded shells can have a cluster very near the
     # unloaded quotient. On the six-element arc test even 72 vectors
     # sometimes stalled. A final unrestarted subspace costs at most
-    # 256**2 doubles (512 KiB) for the basis, independent of larger runs.
+    # 768**2 doubles (4.5 MiB) for the basis, independent of larger runs.
     widths = [first]
     if first != subspace:
         widths.append(subspace)
-    if operator.shape[0] <= 256 and subspace != operator.shape[0]:
+    if operator.shape[0] <= 768 and subspace != operator.shape[0]:
         widths.append(operator.shape[0])
+    if operator.shape[0] <= 768 and operator.space and operator.space.knots:
+        # At unloaded and lightly loaded enriched states a dense cluster
+        # at one can otherwise waste thousands of restarted products.
+        widths = [operator.shape[0]]
     for width in widths:
         try:
             v = search(width)

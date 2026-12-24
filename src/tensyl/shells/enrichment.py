@@ -145,6 +145,8 @@ def enrich(
         selected = sorted((*state.model.orders, *added))
         model = shell.base.fourier(
             orders=selected,
+            enrichment=shell.enrichment,
+            loads=shell.pattern_loads,
             angles=max(shell.angles, 4 * (selected[-1] // repeat) + 1),
         )
         previous = values

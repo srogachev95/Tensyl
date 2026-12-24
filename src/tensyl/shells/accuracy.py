@@ -226,7 +226,11 @@ def evidence(state, orders, previous=None):
         for key, ids in values.items()
     }
     forces = {key: float(np.max(balance[ids], initial=0) / den) for key, ids in values.items()}
-    work = max(0.0, energy(d), energy(delta)) / max(tiny, energy(q))
+    ref = energy(q)
+    corrections = (energy(d), energy(delta))
+    if ref < 0 or any(v < 0 or not np.isfinite(v) for v in corrections):
+        raise ArithmeticError("Reference correction work is not positive.")
+    work = max(corrections) / max(tiny, ref)
     peak = int(np.argmax(waves.max(axis=0)))
     retained = np.isin(orders, state.model.orders)
     visible = float(np.max(waves[:, retained]) / den)

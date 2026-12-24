@@ -227,6 +227,8 @@ def search(
     tolerance=1e-5,
     method="nonlinear",
     continuation=0,
+    required=None,
+    audit=None,
 ):
     """Search to factor one. Subdivide every requested interval once for screening."""
     if (
@@ -256,10 +258,16 @@ def search(
     else:
         scan = requested
     path = Path(model, test, preload, preload_loads)
-    result = Capability(test, method, requested, fixture=path.fixture)
+    from tensyl.shells.capability import progress
+
+    target = progress(required, path.scale)
+    limit = target if audit and not continuation and method == "nonlinear" else 1.0
+    result = Capability(test, method, requested, fixture=path.fixture, required=required)
     failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
 
     def inspect(factor, state, *, selected=scan):
+        if audit and result.event is None:
+            audit(factor, state)
         spectrum = Spectrum(state)
         for finding in state.findings:
             if finding not in result.findings:
@@ -325,11 +333,11 @@ def search(
             return
         a = None
         b = start
-        step = 1 / (steps * 2)
+        step = min(1 / (steps * 2), limit / 2)
         remaining = continuation
         arc = False
         for _ in range(steps * 8 + continuation + 80):
-            if result.event is None and b.factor >= 1.0 - 1e-13:
+            if result.event is None and b.factor >= limit * (1.0 - 1e-13):
                 result.status = "tested_bound"
                 return
             if result.event is not None:
@@ -342,11 +350,11 @@ def search(
                 try:
                     if arc and a is not None:
                         f, s = branch.step(a, b, ratio)
-                        if result.event is None and f > 1:
-                            f = 1.0
+                        if result.event is None and f > limit:
+                            f = limit
                             s = path.solve(f, b.state)
                     else:
-                        f = 1.0 if b.factor + step >= 1.0 - 1.0e-13 else b.factor + step
+                        f = limit if b.factor + step >= limit * (1.0 - 1.0e-13) else b.factor + step
                         s = path.solve(f, b.state)
                     break
                 except failures as exc:

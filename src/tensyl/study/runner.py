@@ -292,6 +292,7 @@ def _buckling(bound, job, objects, checks, key, data):
         orders=orders(job.orders),
         preload=bound.cases.get(job.preload),
         max_factor=job.max_factor,
+        required_factor=None if (job.wrt or job.relative_gap) else job.required_factor,
         intervals=job.intervals,
         rtol=job.rtol,
         tolerance=job.tolerance,
@@ -322,6 +323,9 @@ def _buckling(bound, job, objects, checks, key, data):
         search=result.status,
         orders=result.orders,
         convergence=result.convergence,
+        required_factor=result.required_factor,
+        requirement=result.requirement,
+        bound=result.bound,
         increment=job.increment,
         preload=job.preload,
     )

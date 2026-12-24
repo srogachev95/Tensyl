@@ -63,6 +63,16 @@ class Capability:
     findings: list = field(default_factory=list)
     fixture: dict = field(default_factory=dict)
     convergence: Any = None
+    required: float | None = None
+
+    @property
+    def requirement(self):
+        """Verdict on the supplied increment. A prediction is never a verified test."""
+        if self.required is None:
+            return None
+        if self.method != "nonlinear" or not self.convergence or not self.convergence.resolved:
+            return "unresolved"
+        return verdict(self.required, self.bound, self.bracket, self.convergence.history)
 
     @property
     def critical(self):
@@ -84,6 +94,31 @@ class Capability:
         import polars as pl
 
         return pl.DataFrame(self.history)
+
+
+def verdict(target, bound, bracket, history):
+    """Compare signed progress from a fixed preload, including both refinement levels."""
+    if bound is not None and abs(bound) >= abs(target) * (1 - 1e-13):
+        return "pass"
+    if bracket:
+        intervals = [*filter(None, (r.get("bracket") for r in history)), bracket]
+        if all(max(map(abs, b)) < abs(target) for b in intervals):
+            return "fail"
+        if all(min(map(abs, b)) > abs(target) for b in intervals):
+            return "pass"
+    return "unresolved"
+
+
+def progress(required, limit):
+    if not np.isfinite(limit) or not limit:
+        raise ValueError("Choose a finite nonzero search limit.")
+    if required is None:
+        return 1.0
+    if isinstance(required, bool) or not np.isfinite(required) or not 0 < required / limit <= 1:
+        raise ValueError(
+            "Specify a nonzero requirement in the test direction within the search limit."
+        )
+    return required / limit
 
 
 class Path:

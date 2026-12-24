@@ -156,6 +156,8 @@ class StageDesigns:
                                 critical=run.critical,
                                 prediction=run.prediction,
                                 bound=run.bound,
+                                requirement=run.requirement,
+                                required=run.required,
                                 stable=run.last_stable.load if run.last_stable else None,
                                 orders=[m.order for m in run.modes],
                                 findings=run.findings,

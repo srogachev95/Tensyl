@@ -55,6 +55,23 @@ class CoupledBuckling:
     equilibrium_tolerance: float
     tolerance: float
     convergence: Convergence | None = None
+    required_factor: float | None = None
+
+    @property
+    def bound(self):
+        """Largest tested factor when the search found no loss."""
+        return self.lower if self.status == "no_loss_sampled" else None
+
+    @property
+    def requirement(self):
+        from tensyl.shells.capability import verdict
+
+        if self.required_factor is None:
+            return None
+        if not self.convergence or not self.convergence.resolved:
+            return "unresolved"
+        bracket = (self.lower, self.upper) if self.factor is not None else None
+        return verdict(self.required_factor, self.bound, bracket, self.convergence.history)
 
     @property
     def max_residual(self) -> float:
@@ -112,6 +129,7 @@ def scan(
     equilibrium_tolerance,
     solver,
     cyclic,
+    audit=None,
 ):
     preload = Case(name="unloaded") if preload is None else preload
     if not isinstance(preload, Case) or not isinstance(increment, Case):
@@ -146,6 +164,8 @@ def scan(
         solution = model.solve(
             case, loads=actions, initial=initial, tolerance=tolerance, solver=solver
         )
+        if audit:
+            audit(factor, solution)
         tangent = operator(solution, orders, angles, metric=metric)
         metric = tangent.metric
         check = tangent.minimum(tolerance=1.0e-8)

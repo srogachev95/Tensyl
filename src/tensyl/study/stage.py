@@ -282,6 +282,7 @@ def execute(bound, job, objects, checks, key, data):
         steps=job.steps,
         tolerance=job.tolerance,
         continuation=job.continuation,
+        required=job.required,
         preload=case,
         preload_loads=loads,
     )
@@ -312,6 +313,8 @@ def execute(bound, job, objects, checks, key, data):
         critical=run.critical,
         prediction=run.prediction,
         bound=run.bound,
+        required=run.required,
+        requirement=run.requirement,
         bracket=run.bracket,
         findings=run.findings,
         fixture=run.fixture,

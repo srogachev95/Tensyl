@@ -95,7 +95,9 @@ class _Trial:
     check: CoupledStability | None
 
 
-def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance, cyclic):
+def first_loss(
+    path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance, cyclic, *, audit=None
+):
     if type(cyclic) is not bool:
         raise TypeError("Use True or False for cyclic.")
     operator = CyclicTangent if cyclic else CoupledTangent
@@ -112,6 +114,8 @@ def first_loss(path: EquilibriumPath, orders, angles, rtol, equilibrium_toleranc
     def evaluate(point, distance):
         nonlocal metric
         state = point.solution()
+        if audit:
+            audit(point.factor, state)
         if isinstance(state, Solution):
             if cyclic:
                 raise ValueError("Cyclic families need a repeated Fourier equilibrium.")

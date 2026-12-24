@@ -342,6 +342,7 @@ class Buckling(AutomaticJob):
     preload: Name | None = None
     orders: Orders | None = None
     max_factor: PositiveFloat = 1.0
+    required_factor: PositiveFloat | None = None
     intervals: PositiveInt = 8
     rtol: Annotated[float, Field(ge=1.0e-10, lt=1)] = 1.0e-4
     tolerance: Ratio = 1.0e-10
@@ -487,6 +488,7 @@ class Service(AutomaticJob):
 
 class Capability(AutomaticJob):
     kind: Literal["capability"]
+    required: float | None = None
     test: Differential | RingAction
     parts: list[Name] | None = None
     supports: Mounts | None = None

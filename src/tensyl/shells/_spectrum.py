@@ -6,7 +6,7 @@ same virtual motions as the equilibrium solve, including follower forces.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -259,6 +259,7 @@ class StageStability:
     blocks: tuple[tuple[int, ...], ...]
     positive: tuple[bool | None, ...]
     residual: float
+    convergence: Any = None
 
     @property
     def positive_definite(self):
@@ -275,9 +276,27 @@ def screen(state, orders, accuracy):
     model = state.model
     coupled = model.width != 1 or model.patterned
     if orders is None:
-        controls = limits(accuracy)
-        end = min(controls.max_order, controls.max_pairs) if coupled else controls.max_order
-        orders = range(end + 1)
+        from tensyl.shells._refinement import _cutoffs, _report, _row, _state_check
+
+        report = state.convergence
+        controls = limits(accuracy or (report.limits if report else None))
+        history = []
+        for n in _cutoffs(controls, coupled=coupled):
+            trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
+            sample = state
+            if coupled and trial != model.orders:
+                sample = model.fourier(trial).solve(state.case, loads=state.loads)
+            result = screen(sample, trial, None)
+            status = {True: "positive", False: "nonpositive", None: "unresolved_follower"}[
+                result.positive_definite
+            ]
+            row = _row(trial, None, history[-1] if history else None, status, False)
+            row["equilibria"] = _state_check(sample, controls)
+            history.append(row)
+        proof = _report(history, controls)
+        if report and not report.resolved:
+            proof = replace(proof, status="unresolved_equilibrium")
+        return replace(result, convergence=proof)
     elif accuracy is not None:
         raise ValueError("Choose automatic accuracy or explicit orders.")
     trial = tuple(sorted(set(orders_tuple(orders)) | {0}))
