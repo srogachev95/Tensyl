@@ -60,6 +60,7 @@ nav:
       - Rib Sections: user-guide/beam-sections-and-cells.md
       - Rib Patterns: user-guide/rib-patterns.md
       - Surfaces and Fields: user-guide/geometry-and-fields.md
+      - Longitudinal Lands: user-guide/lands.md
       - Assemble a Vessel: user-guide/assembly.md
   - Using the Results:
       - Inspect a Shell: user-guide/inspection.md

@@ -111,6 +111,7 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
+from tensyl.shells.lands import Land
 from tensyl.shells.loads import (
     BendingMoment,
     Case,
@@ -142,6 +143,7 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "Land",
     "write_html",
     "SkinSweep",
     "SectionSweep",
