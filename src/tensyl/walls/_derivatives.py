@@ -27,7 +27,7 @@ class SectionDerivative(NamedTuple):
 
 def dimensions(wall) -> dict[str, float]:
     if isinstance(wall, Skin):
-        return {"thickness": wall.thickness}
+        return {"thickness": wall.thickness, "offset": wall.offset}
     if isinstance(wall, Orthogrid):
         return dict(zip(_DIMENSIONS, _nominal(wall), strict=True))
     return {}
@@ -36,7 +36,9 @@ def dimensions(wall) -> dict[str, float]:
 def derivatives(wall) -> dict[str, SectionDerivative]:
     """Differentiate the same orthogonal strip energy used in the sweep.
 
-    Hold the skin midplane fixed. Evaluate the rational functions in the
+    Hold the shell datum fixed. A sheet with signed offset z contributes
+    B=zA and D=(z²+t²/12)A by direct integration of plane stress.
+    Evaluate the rational functions in the
     interior of the drawing domain. Simultaneous complex steps give one
     direction per row with no subtraction. See Squire and Trapp (1998),
     SIAM Review 40, pp. 110-112, doi:10.1137/S003614459631241X.
@@ -48,12 +50,15 @@ def derivatives(wall) -> dict[str, SectionDerivative]:
     count = len(dims)
     if isinstance(wall, Skin):
         stiffness = material.plane_stress_stiffness()
-        gradient = np.zeros((1, 6, 6))
+        gradient = np.zeros((count, 6, 6))
         gradient[0, :3, :3] = stiffness
         gradient[0, :3, 3:] = gradient[0, 3:, :3] = wall.offset * stiffness
         gradient[0, 3:, 3:] = stiffness * (wall.thickness**2 / 4 + wall.offset**2)
-        shear = np.eye(2)[None, :, :] * material.G * (5.0 / 6.0)
-        mass = [material.density]
+        gradient[1, :3, 3:] = gradient[1, 3:, :3] = wall.thickness * stiffness
+        gradient[1, 3:, 3:] = 2 * wall.offset * wall.thickness * stiffness
+        shear = np.zeros((count, 2, 2))
+        shear[0] = np.eye(2) * material.G * (5.0 / 6.0)
+        mass = [material.density, 0.0 if material.density is not None else None]
     else:
         step = 1.0e-24
         values = np.array(list(dims.values())) + 1j * step * np.eye(count)

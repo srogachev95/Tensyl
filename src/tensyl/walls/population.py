@@ -31,15 +31,25 @@ def _check_index(i: int, count: int):
 
 
 class SkinSweep:
-    """Vary a single physical skin thickness over a design population."""
+    """Broadcast gauge and signed midplane offset on a fixed reference surface.
 
-    __slots__ = ("_wall", "_thickness")
+    Unspecified dimensions retain the nominal drawing value. To keep the
+    outer face at z, pass thickness=t and offset=z-t/2 together.
+    """
 
-    def __init__(self, wall: Skin, *, thickness: ArrayLike):
+    __slots__ = ("_wall", "_thickness", "_offset")
+
+    def __init__(
+        self, wall: Skin, *, thickness: ArrayLike | None = None, offset: ArrayLike | None = None
+    ):
         if not isinstance(wall, Skin):
             raise TypeError("Use a Skin as the sweep baseline.")
         self._wall = wall
-        self._thickness = _axis(thickness, wall.thickness, "thickness")
+        t = _axis(thickness, wall.thickness, "thickness")
+        z = _axis(offset, wall.offset, "offset")
+        shape = np.broadcast_shapes(t.shape, z.shape)
+        self._thickness = np.broadcast_to(t, shape)
+        self._offset = np.broadcast_to(z, shape)
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -51,7 +61,11 @@ class SkinSweep:
     def design(self, candidate: int) -> Skin:
         """Reconstruct a physical sheet at the zero-based local index."""
         _check_index(candidate, len(self))
-        return replace(self._wall, thickness=float(self._thickness.flat[candidate]))
+        return replace(
+            self._wall,
+            thickness=float(self._thickness.flat[candidate]),
+            offset=float(self._offset.flat[candidate]),
+        )
 
 
 class SectionSweep:
@@ -149,11 +163,13 @@ def rows(source: Population, shape: tuple[int, ...], ids: np.ndarray) -> Rows:
             reason = np.full(count, "", object)
             reason[t <= 0] = "thickness_nonpositive"
             reason[~np.isfinite(t)] = "thickness_nonfinite"
-            dimensions = {"thickness": t}
+            z = source._offset.flat[index]
+            reason[~np.isfinite(z)] = "offset_nonfinite"
+            dimensions = {"thickness": t, "offset": z}
             layer = t[:, None, None] * material.plane_stress_stiffness()
             abd = np.zeros((count, 6, 6))
             abd[:, :3, :3] = layer
-            offset = source._wall.offset
+            offset = z[:, None, None]
             abd[:, :3, 3:] = abd[:, 3:, :3] = offset * layer
             abd[:, 3:, 3:] = layer * (t[:, None, None] ** 2 / 12 + offset**2)
             area = np.full(count, np.nan) if material.density is None else material.density * t

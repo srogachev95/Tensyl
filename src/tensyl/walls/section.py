@@ -101,15 +101,18 @@ class PreparedSection:
 
     def resize(self, **dimensions: float) -> PreparedSection:
         """Change scalar drawing dimensions and prepare a fully independent section."""
-        from tensyl.core._validation import positive_number
+        from tensyl.core._validation import finite_number, positive_number
         from tensyl.walls.sweep import OrthogridSweep
 
         available = self.dimensions
         if not dimensions or not dimensions.keys() <= available.keys():
             raise ValueError(f"Choose at least one dimension from {tuple(available)}.")
-        values = {k: positive_number(v, name=k) for k, v in dimensions.items()}
+        values = {
+            k: (finite_number if k == "offset" else positive_number)(v, name=k)
+            for k, v in dimensions.items()
+        }
         if isinstance(self.wall, Skin):
-            wall = replace(self.wall, thickness=values["thickness"])
+            wall = replace(self.wall, **values)
         else:
             assert isinstance(self.wall, Orthogrid)
             wall = OrthogridSweep(self.wall, **values).design(0)

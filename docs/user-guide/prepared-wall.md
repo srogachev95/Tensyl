@@ -195,8 +195,8 @@ The two faces now lie at −3 and +1 mm. For midplane offset \(e\),
 integrating the linear strain through a homogeneous sheet gives
 \(B=eA\), \(D=(t^2/12+e^2)A\) and \(M_T=eN_T\).
 See [the reference transformation](../theory/conventions.md).
-The optional `offset` in a study uses this same sign. Thickness sweeps,
-`resize` and derivatives hold the offset fixed. To keep a face flush as
-thickness changes, rebuild each drawing with the corresponding offset.
+The optional `offset` in a study uses this same sign. Thickness and offset
+are independent dimensions. [Vary both](sensitivity.md) to keep a face
+flush as the gauge changes, in a sweep or in a local derivative.
 Pressure work and the surface area for mass remain on the specified shell
 reference. Local eccentricity enters through section energy and recovery.

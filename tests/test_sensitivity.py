@@ -64,12 +64,14 @@ def test_all_drawing_and_load_directions_against_complete_resolves(coupled):
     assert g.residual < 1.0e-9 and other.residual < 1.0e-9
     np.testing.assert_allclose(g.values, [p(r) for p in P.values()], rtol=1.0e-14)
     assert g.direct[0, 0] == 0.0 and g.redistribution[0, 0] != 0.0
-    assert g.direct[0, 1] != 0.0 and g.direct[1, 1] != 0.0
-    assert g.gradient("tip")[keys[1]] == g.jacobian[0, 1]
+    skin = keys.index("tube.skin_thickness")
+    assert g.direct[0, skin] != 0.0 and g.direct[1, skin] != 0.0
+    assert g.gradient("tip")[keys[skin]] == g.jacobian[0, skin]
     assert isinstance(g.table(), pl.DataFrame)
     assert g.table().height == len(keys) * len(P)
     assert not g.jacobian.flags.writeable and not g.inputs.flags.writeable
-    scale = g.inputs[None, :] / g.values[:, None]
+    reference = np.where(g.inputs == 0, SKIN.thickness, g.inputs)
+    scale = reference[None, :] / g.values[:, None]
     np.testing.assert_allclose(other.jacobian * scale, g.jacobian * scale, rtol=1e-8, atol=1.0e-8)
 
     def perturbed(k, x, h):
@@ -83,7 +85,7 @@ def test_all_drawing_and_load_directions_against_complete_resolves(coupled):
 
     for j, k in enumerate(keys):
         x = g.inputs[j]
-        h = abs(x) * 1e-4
+        h = abs(reference[j]) * 1e-4
         a = (perturbed(k, x, h) - perturbed(k, x, -h)) / (2 * h)
         # A dimensionless comparison remains useful for strains and stresses
         # over very different scales. The finite difference has O(h²) error.

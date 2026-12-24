@@ -26,7 +26,7 @@ def test_partial_derivatives_against_rebuilt_general_sections(wall):
     assert all_derivatives.keys() == section.dimensions.keys()
     for name, x in section.dimensions.items():
         d = all_derivatives[name]
-        h = x * 1.0e-4
+        h = (x or SHEET.thickness) * 1.0e-4
         plus = section.resize(**{name: x + h})
         minus = section.resize(**{name: x - h})
 
@@ -90,7 +90,7 @@ def test_fixed_meridian_replacement_and_mass():
         }
     ).prepare(start=ts.Edge(), end=ts.Edge(), supports={joint: ts.Edge.clamped()})
     dims = model.dimensions
-    assert len(dims) == 7
+    assert len(dims) == 8
     gradient = model.mass_gradient()
     assert list(gradient) == list(dims)
     assert gradient["b.1.thickness"] == pytest.approx(2.0 * np.pi * 2.0 * 1.5 * 2700.0)

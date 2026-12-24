@@ -31,12 +31,23 @@ See the [orthogonal strip energy](design-sweeps.md).
 `section.dimensions` gives the dimensional inputs. Each
 `section.derivatives()` entry contains the derivative of `abd`, `As`,
 `areal_mass` and the six thermal resultants per unit temperature change
-in `thermal`. Unknown mass or expansion gives `None`. For the sheet,
+in `thermal`. Unknown mass or expansion gives `None`. For a centered sheet,
 \(A\) scales with gauge and \(D\) with its cube. For orthogrids the
 solver evaluates the analytic strip expressions with independent
 [complex steps](https://epubs.siam.org/doi/10.1137/S003614459631241X)
 and compares the results with centered differences of rebuilt general
-energy sections in tests. The reference stays at the skin midplane.
+energy sections in tests. The reference stays at the orthogrid skin midplane.
+
+For a sheet with signed outward midplane offset `z`, moving the sheet
+changes the coupling and bending stiffnesses at the reference. The
+derivatives with respect to offset are `dB = A` and `dD = 2 B`. The
+outer and inner stress readings move with the sheet. To keep the outer
+face flush at a fixed height `face`, use
+`ts.SkinSweep(sheet, thickness=t, offset=face - t/2)`. For a response
+`f`, combine the two partial derivatives as
+`df/dthickness - 0.5 * df/doffset`. The outer fiber then stays in place
+and the equilibrium still changes. The shell reference, pressure surface
+and mass per reference area for a given gauge stay fixed.
 
 ## Use the same dimensions across an assembly
 

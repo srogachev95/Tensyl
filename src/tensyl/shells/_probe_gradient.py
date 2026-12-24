@@ -66,6 +66,8 @@ def _position(probe, wall, dimension):
         if dimension == "skin_thickness":
             return -0.5 * sense
         return 0.0
+    if dimension == "offset":
+        return 1.0
     return 0.5 * sense if dimension in ("skin_thickness", "thickness") else 0.0
 
 
