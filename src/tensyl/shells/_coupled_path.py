@@ -10,7 +10,7 @@ import numpy as np
 from tensyl.core._validation import positive_number
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
-from tensyl.shells.loads import Case, EndLoad, RingLoad
+from tensyl.shells.loads import Case, RingAction, RingLoad
 from tensyl.shells.stability import _bracket, _combine
 
 if TYPE_CHECKING:
@@ -36,8 +36,8 @@ class CoupledBuckling:
 
     preload: Case
     increment: Case
-    preload_loads: tuple[EndLoad, ...]
-    loads: tuple[EndLoad, ...]
+    preload_loads: tuple[RingAction, ...]
+    loads: tuple[RingAction, ...]
     lower: float
     upper: float | None
     lower_state: HarmonicSolution = field(repr=False)
@@ -114,8 +114,7 @@ def scan(
         or np.any(action - model._forces(_combine(preload, increment, 1.0), ()))
     ):
         raise ValueError("Specify a nonzero load increment.")
-    radii = model.base._mesh.nodes[:, 1]
-    rings = tuple(load._ring(float(radii[0 if load.at == "start" else -1])) for load in loads)
+    rings = tuple(model._ring(load)[2] for load in loads)
     samples = []
     metric = None
 

@@ -33,18 +33,66 @@ order. Give the solve a `Case` for the axisymmetric actions and use
 | `RingLoad(order=n, cosine=c, sine=s)` | \(c\cos(n\theta)+s\sin(n\theta)\) in axial, radial and positive azimuthal components, force per reference radian. |
 
 Angles are in radians. The default location is `at="end"`. Select
-`at="start"` for the other cut. Loads are fixed in the reference frame.
+`at="start"` for the other cut or `at=ts.Joint("aft", "barrel")` for
+the common circle of two adjacent parts. Loads are fixed in the reference frame.
 A pole cannot carry a ring load. The transverse force and bending moment
 require supports against lateral rigid motion and tilt. A torque needs
 a circumferential restraint. `caps=True` keeps the cut ends in planes
 normal to the reference axis for pressure work. An imposed axial force
 wave cannot do work there. Use a lateral force, or model an actual closure
-and introduce the load at a suitable cut.
+and introduce the load at an interior joint.
 
 Use `initial=tube.solve(pressure_case)` to start from a pressure equilibrium
 on the same preparation. Supply the full target case and all target loads.
 With `steps` and no initial state the loads scale together from zero.
 `geometry="linear"` uses the tangent at the unloaded reference.
+
+## Apply a load between the ends
+
+An engine mount or a test fixture often meets the shell away from an
+end. Give each change of section a part name. Use the same joint for
+an action or support under mesh refinement. Only restrained coordinates
+carry support reactions. These are ideal continuous ring restraints.
+The model does not infer the stiffness or dimensions of a frame.
+
+```python
+import tensyl as ts
+
+law = ts.prepare(ts.Skin(
+    thickness=0.006, material=ts.IsotropicMaterial(E=70e9, nu=0.3)
+))
+tank = ts.Assembly({
+    "aft": ts.Shell(surface=ts.EllipsoidalHead(
+        radius=1.2, depth=1.2, end="start"), section=law, elements=8),
+    "barrel": ts.Shell(surface=ts.Cylinder(1.2, 3), section=law, elements=12),
+    "front": ts.Shell(surface=ts.EllipsoidalHead(
+        radius=1.2, depth=1.2, end="end"), section=law, elements=8),
+})
+mount, transfer = tank.joints
+supported = tank.prepare(supports={mount: ts.Edge.clamped()})
+model = supported.fourier(orders=range(3))
+result = model.solve(
+    ts.Case(name="line"),
+    loads=[ts.LateralForce(at=transfer, force=20000),
+           ts.BendingMoment(at=transfer, moment=75000),
+           ts.Torque(at=transfer, torque=2400)],
+    geometry="linear",
+)
+r = result.support_reactions[mount]
+print(r.radial[1] - r.circumferential[2])
+print(1.2 * r.axial[1] - r.rotation[1])
+print(1.2 * r.circumferential[0])
+```
+
+Expect −20,000 N transverse, 20,000 × 3 − 75,000 = −15,000 N·m bending
+and −2,400 N·m torque. These identities follow from rigid translation
+and rotation of the reference cylinder in the linear model. The axial
+arm and the normal rotation both enter moment balance. In a nonlinear
+solve use the current geometry and the work conjugate to the
+[joint rotation parameter](../theory/shell-energy.md#tangent-plane-at-a-change-of-section).
+A support on a joint constrains the same degrees of freedom in
+equilibrium, buckling, refinement and population studies. An order-zero
+solution returns a scalar in each field of `support_reactions[mount]`.
 
 ## Read a station or an entire surface
 

@@ -115,8 +115,10 @@ from tensyl.shells.loads import (
     Case,
     ConvergenceError,
     Edge,
+    Joint,
     LateralForce,
     RingLoad,
+    RingReaction,
     Torque,
 )
 from tensyl.shells.probe import Probe
@@ -149,7 +151,9 @@ __all__ = [
     "BendingMoment",
     "LateralForce",
     "Torque",
+    "Joint",
     "RingLoad",
+    "RingReaction",
     "ConvergenceError",
     "Case",
     "Edge",

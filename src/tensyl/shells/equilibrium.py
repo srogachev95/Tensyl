@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from copy import copy
 from dataclasses import replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -14,7 +15,7 @@ from tensyl.shells._band import Band
 from tensyl.shells._mesh import discretize, section_data
 from tensyl.shells._newton import iterate
 from tensyl.shells.assembly import Assembly
-from tensyl.shells.loads import Case, Edge
+from tensyl.shells.loads import Case, Edge, Joint
 from tensyl.shells.solution import Solution
 from tensyl.walls.section import PreparedSection
 from tensyl.walls.state import _readonly
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     from tensyl.walls.population import Population
 
 
-def _restraints(mesh, start: Edge | None, end: Edge | None):
+def _restraints(mesh, start: Edge | None, end: Edge | None, supports):
     nodes = mesh.nodes
     fixed = []
     spin = False
@@ -50,6 +51,12 @@ def _restraints(mesh, start: Edge | None, end: Edge | None):
                 fixed.append(base + j)
         spin |= edge.circumferential
         axial |= edge.axial
+    for at, edge in supports.items():
+        if not isinstance(at, Joint) or not isinstance(edge, Edge):
+            raise TypeError("Use a mapping of Joint to Edge for interior supports.")
+        fixed.extend(at._held(mesh, edge))
+        spin |= edge.circumferential
+        axial |= edge.axial
     if not axial:
         fixed.append(0)
     if not spin:
@@ -64,14 +71,23 @@ class PreparedAssembly:
     """Reusable mesh and constraints for an assembly. Build with Assembly.prepare()."""
 
     def __init__(
-        self, assembly: Assembly, *, start: Edge | None, end: Edge | None, quadrature: int
+        self,
+        assembly: Assembly,
+        *,
+        start: Edge | None,
+        end: Edge | None,
+        quadrature: int,
+        supports: Mapping[Joint, Edge] | None = None,
     ):
         self.assembly = assembly
         self.start = start
         self.end = end
         mesh = discretize(assembly, quadrature)
         self._mesh = mesh
-        fixed = _restraints(mesh, start, end)
+        if supports is not None and not isinstance(supports, Mapping):
+            raise TypeError("Use a mapping of Joint to Edge for interior supports.")
+        self.supports: Mapping[Joint, Edge] = MappingProxyType(dict(supports or {}))
+        fixed = _restraints(mesh, start, end, self.supports)
         self._band = Band(mesh.indices, mesh.size, fixed)
         self._length = max(assembly.length, float(mesh.nodes[:, 1].max()))
         self._scale = np.full(mesh.size, self._length)
@@ -98,8 +114,19 @@ class PreparedAssembly:
             for key, shell in self.assembly.parts.items()
         }
         return Assembly(parts).prepare(
-            start=self.start, end=self.end, quadrature=self._mesh.quadrature
+            start=self.start, end=self.end, supports=self.supports, quadrature=self._mesh.quadrature
         )
+
+    def _joint_reactions(self, constrained):
+        from tensyl.shells.loads import RingReaction
+
+        out = {}
+        for at in self.supports:
+            x, r, h = self._mesh.translations[at._node(self._mesh)]
+            q = 2 * np.pi * constrained[[x, r, h, r + 1]]
+            q.setflags(write=False)
+            out[at] = RingReaction(*q)
+        return MappingProxyType(out)
 
     def designs(self, parts: Mapping[str, Population]) -> DesignSweep:
         """Broadcast design axes across named parts while retaining this meridian."""
@@ -246,6 +273,7 @@ class PreparedAssembly:
             result.correction,
             result.positive,
             _readonly(reactions),
+            self._joint_reactions(result.constrained),
             _readonly(result.q),
             _readonly(result.tangent),
         )

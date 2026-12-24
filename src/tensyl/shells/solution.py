@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -18,6 +18,7 @@ from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.loads import Joint, RingReaction
     from tensyl.shells.stability import StabilityCheck
 
 
@@ -111,6 +112,7 @@ class Solution(FieldQueries):
     correction: float
     positive_definite: bool
     reactions: FloatArray
+    support_reactions: Mapping[Joint, RingReaction] = field(repr=False)
     _q: FloatArray = field(repr=False)
     _tangent: FloatArray = field(repr=False)
 

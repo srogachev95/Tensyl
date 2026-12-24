@@ -102,6 +102,11 @@ def restriction(model: PreparedAssembly, case: Case, n: int) -> Restriction:
             tilt_held = True
         if edge.radial or edge.circumferential:
             pin_translation.append(j)
+    for at, edge in model.supports.items():
+        fixed.extend(at._held(mesh, edge))
+        tilt_held |= edge.axial or edge.rotation
+        if edge.radial or edge.circumferential:
+            pin_translation.append(mesh.translations[at._node(mesh), 0])
     if n == 1:
         # Remove only rigid motions left by the support choice. A freely
         # tilting dead-loaded column needs a physical lateral support.

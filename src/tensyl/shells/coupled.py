@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from math import gcd
 from typing import TYPE_CHECKING, Literal
@@ -16,7 +16,7 @@ from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
 from tensyl.shells.kinematics import measures
-from tensyl.shells.loads import Case, EndLoad
+from tensyl.shells.loads import Case, Joint, RingAction
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.loads import Joint, RingReaction
 
 
 class _Layout:
@@ -90,13 +91,14 @@ class HarmonicSolution(FieldQueries):
 
     model: HarmonicModel = field(repr=False)
     case: Case
-    loads: tuple[EndLoad, ...]
+    loads: tuple[RingAction, ...]
     geometry: Literal["linear", "nonlinear"]
     iterations: int
     residual: float
     correction: float
     positive_definite: bool
     reactions: FloatArray = field(repr=False)
+    support_reactions: Mapping[Joint, RingReaction] = field(repr=False)
     _q: FloatArray = field(repr=False)
     _tangent: FloatArray = field(repr=False)
 
@@ -216,31 +218,45 @@ class HarmonicModel:
             self._layouts[key] = _Layout(self.base, case, self.orders)
         return self._layouts[key]
 
+    def _ring(self, load):
+        base = self.base
+        if not isinstance(load, RingAction):
+            raise TypeError("Use BendingMoment, LateralForce, Torque or RingLoad.")
+        at = load.at
+        if isinstance(at, Joint):
+            idx = at._node(base._mesh)
+            edge = base.supports.get(at)
+        else:
+            idx = 0 if at == "start" else -1
+            edge = base.start if idx == 0 else base.end
+            if edge is None:
+                raise ValueError(f"The {at} is a pole. Apply ring loads at an open cut or joint.")
+        return idx, edge, load._ring(float(base._mesh.nodes[idx, 1]))
+
     def _forces(self, case, loads):
         base = self.base
         force = np.zeros((base._mesh.size, self.width))
         force[0, 0] = -case.axial_force / (2 * np.pi)
         force[-6, 0] = case.axial_force / (2 * np.pi)
-        cuts = [e for e in (base.start, base.end) if e is not None]
+        cuts = [e for e in (base.start, base.end, *base.supports.values()) if e is not None]
         lateral = sum(e.radial or e.circumferential for e in cuts)
         tilt = case.caps or any(e.axial or e.rotation for e in cuts)
         for load in loads:
-            if not isinstance(load, EndLoad):
-                raise TypeError("Use BendingMoment, LateralForce, Torque or RingLoad.")
-            at = load.at
-            idx = 0 if at == "start" else -1
-            edge = base.start if idx == 0 else base.end
-            if edge is None:
-                raise ValueError(f"The {at} is a pole. Apply ring loads at an open cut.")
-            action = load._ring(float(base._mesh.nodes[idx, 1]))
+            idx, edge, action = self._ring(load)
+            at = action.at
             n = action.order
             if n not in self.orders:
                 raise ValueError(f"Include order {n} to represent this load.")
             if n == 1 and (not lateral or (lateral < 2 and not tilt)):
-                raise ValueError("Order one end loads need physical lateral and tilt restraints.")
+                raise ValueError("Order one ring loads need physical lateral and tilt restraints.")
             if n == 0 and action.cosine[2] and not any(e.circumferential for e in cuts):
                 raise ValueError("A torque needs a circumferential support.")
-            held = (edge.axial or (case.caps and n > 0), edge.radial, edge.circumferential)
+            planar = case.caps and n > 0 and not isinstance(at, Joint)
+            held = (
+                (edge.axial or planar, edge.radial, edge.circumferential)
+                if edge
+                else (False, False, False)
+            )
             if any(
                 h and (c or s) for h, c, s in zip(held, action.cosine, action.sine, strict=True)
             ):
@@ -259,7 +275,7 @@ class HarmonicModel:
         self,
         case: Case,
         *,
-        loads: Iterable[EndLoad] = (),
+        loads: Iterable[RingAction] = (),
         geometry: Literal["linear", "nonlinear"] = "nonlinear",
         steps: int = 1,
         max_iterations: int = 24,
@@ -268,7 +284,7 @@ class HarmonicModel:
     ) -> HarmonicSolution:
         """Solve simultaneous Fourier equilibrium from zero or a compatible equilibrium.
 
-        Supply the axisymmetric case and reference end loads. An axisymmetric
+        Supply the axisymmetric case and reference ring loads. An axisymmetric
         initial solution can seed pressure before applying nonuniform actions.
         """
         base = self.base
@@ -337,6 +353,7 @@ class HarmonicModel:
             result.correction,
             result.positive,
             _readonly(reactions),
+            base._joint_reactions(support),
             _readonly(layout.expand(result.q)),
             _readonly(result.tangent),
         )
@@ -346,9 +363,9 @@ class HarmonicModel:
         increment: Case,
         *,
         orders: Iterable[int],
-        loads: Iterable[EndLoad] = (),
+        loads: Iterable[RingAction] = (),
         preload: Case | None = None,
-        preload_loads: Iterable[EndLoad] = (),
+        preload_loads: Iterable[RingAction] = (),
         angles: int | None = None,
         max_factor: float = 1.0,
         intervals: int = 8,

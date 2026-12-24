@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.geometry.meridian import Meridian, Profile, meridian
-from tensyl.shells.loads import Edge
+from tensyl.shells.loads import Edge, Joint
 from tensyl.walls import PreparedSection
 
 if TYPE_CHECKING:
@@ -127,12 +127,24 @@ class Assembly:
         local = meridian(self.parts[part].surface, u)
         return replace(local, x=local.x + self._origins[part])
 
+    @property
+    def joints(self) -> tuple[Joint, ...]:
+        """Interior circles in the same order as the parts."""
+        names = tuple(self.parts)
+        return tuple(Joint(a, b) for a, b in zip(names[:-1], names[1:], strict=True))
+
     def prepare(
-        self, *, start: Edge | None = None, end: Edge | None = None, quadrature: int = 5
+        self,
+        *,
+        start: Edge | None = None,
+        end: Edge | None = None,
+        supports: Mapping[Joint, Edge] | None = None,
+        quadrature: int = 5,
     ) -> PreparedAssembly:
         """Prepare a reusable nonlinear solver with explicit cut restraints.
 
         Omit a restraint at a pole. Use Edge() for a free cut end.
+        Use supports={Joint(left,right): Edge(...)} to restrain an interior ring.
         The optional solver dependencies load only when called.
         """
         try:
@@ -144,4 +156,6 @@ class Assembly:
                 "Shell analysis requires the solver extra. "
                 "Run uv sync --extra solver in the checkout."
             ) from exc
-        return PreparedAssembly(self, start=start, end=end, quadrature=quadrature)
+        return PreparedAssembly(
+            self, start=start, end=end, supports=supports, quadrature=quadrature
+        )

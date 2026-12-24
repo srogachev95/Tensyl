@@ -4,17 +4,60 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import cos, pi, sin
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from tensyl.core._validation import finite_number
+from tensyl.core.typing import FloatArray
+
+
+@dataclass(frozen=True, slots=True)
+class Joint:
+    """The common circle of two consecutive parts, named in assembly order."""
+
+    left: str
+    right: str
+
+    def __post_init__(self):
+        if (
+            any(not isinstance(n, str) or not n.strip() for n in (self.left, self.right))
+            or self.left == self.right
+        ):
+            raise ValueError("A joint needs two distinct part names in assembly order.")
+
+    def _node(self, mesh):
+        a, b = mesh.spans.get(self.left), mesh.spans.get(self.right)
+        if a is None or b is None or a.stop != b.start:
+            raise ValueError(f"{self!r} needs two neighboring parts in assembly order.")
+        return b.start
+
+    def _held(self, mesh, edge):
+        x, r, h = mesh.translations[self._node(mesh)]
+        for j, active in (
+            (x, edge.axial),
+            (r, edge.radial),
+            (h, edge.circumferential),
+            (r + 1, edge.rotation),
+        ):
+            if active:
+                yield int(j)
+
+
+class RingReaction(NamedTuple):
+    """Integrated generalized actions in the coordinates restrained by Edge."""
+
+    axial: float | FloatArray
+    radial: float | FloatArray
+    circumferential: float | FloatArray
+    rotation: float | FloatArray
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Edge:
-    """Restrain selected components at an open circular edge.
+    """Restrain selected components at an open cut or an interior joint.
 
     Each True holds that displacement at zero. Rotation holds the outward
-    component of the meridional displacement slope. Tangential extension
+    component of the meridional displacement slope at a cut, or the
+    common rotation parameter at a joint. Tangential extension
     of the wall remains free at a clamped edge. Omit restraints at a pole.
     """
 
@@ -67,18 +110,18 @@ class ConvergenceError(RuntimeError):
     """A failed numerical equilibrium solve. No buckling conclusion follows."""
 
 
-type Cut = Literal["start", "end"]
+type Location = Literal["start", "end"] | Joint
 type Triple = tuple[float, float, float]
 
 
-def _end(value):
-    if value not in ("start", "end"):
-        raise ValueError("Choose an open cut at 'start' or 'end'.")
+def _location(value):
+    if not isinstance(value, Joint) and value not in ("start", "end"):
+        raise ValueError("Choose an open cut at 'start' or 'end', or a Joint.")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RingLoad:
-    """Dead force per reference radian at a cut, in axial, radial, azimuthal order.
+    """Dead force per reference radian at a cut or joint, in axial, radial, azimuthal order.
 
     The density is cosine*cos(order*theta) + sine*sin(order*theta).
     Use Case.axial_force for balanced uniform axial loading.
@@ -87,10 +130,10 @@ class RingLoad:
     order: int
     cosine: Triple = (0.0, 0.0, 0.0)
     sine: Triple = (0.0, 0.0, 0.0)
-    at: Cut = "end"
+    at: Location = "end"
 
     def __post_init__(self):
-        _end(self.at)
+        _location(self.at)
         if type(self.order) is not int or self.order < 0:
             raise ValueError("RingLoad order must be a nonnegative integer.")
         for name in ("cosine", "sine"):
@@ -109,14 +152,14 @@ class RingLoad:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BendingMoment:
-    """End moment from axial traction, with positive axial force at angle (radians)."""
+    """Ring moment from axial traction, with positive axial force at angle (radians)."""
 
     moment: float
     angle: float = 0.0
-    at: Cut = "end"
+    at: Location = "end"
 
     def __post_init__(self):
-        _end(self.at)
+        _location(self.at)
         for name in ("moment", "angle"):
             object.__setattr__(self, name, finite_number(getattr(self, name), name=name))
 
@@ -137,10 +180,10 @@ class LateralForce:
 
     force: float
     angle: float = 0.0
-    at: Cut = "end"
+    at: Location = "end"
 
     def __post_init__(self):
-        _end(self.at)
+        _location(self.at)
         for name in ("force", "angle"):
             object.__setattr__(self, name, finite_number(getattr(self, name), name=name))
 
@@ -155,14 +198,14 @@ class Torque:
     """Total reference torque about the axis, positive toward increasing azimuth."""
 
     torque: float
-    at: Cut = "end"
+    at: Location = "end"
 
     def __post_init__(self):
-        _end(self.at)
+        _location(self.at)
         object.__setattr__(self, "torque", finite_number(self.torque, name="torque"))
 
     def _ring(self, radius: float) -> RingLoad:
         return RingLoad(at=self.at, order=0, cosine=(0.0, 0.0, self.torque / (2 * pi * radius)))
 
 
-EndLoad = RingLoad | BendingMoment | LateralForce | Torque
+RingAction = RingLoad | BendingMoment | LateralForce | Torque

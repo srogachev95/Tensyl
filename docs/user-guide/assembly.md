@@ -50,6 +50,15 @@ arcs use the tangent angle from the positive axis toward increasing
 radius, in radians. A circular ogive attached to a barrel starts at angle
 zero and turns toward negative angles. Stop before a sharp tip.
 
+## Connect an interior ring
+
+`tank.joints` lists the adjacent part pairs. For example,
+`tank.prepare(supports={ts.Joint("aft", "barrel"): ts.Edge.clamped()})`
+holds the translations and rotation at the first joint. Leave the mapping
+empty for a continuous shell without interior attachments. The
+[load transfer example](coupled.md#apply-a-load-between-the-ends) shows
+how to apply a load to another ring and read the reactions.
+
 ## Geometry checks
 
 A smooth joint needs equal radii and tangent directions. Tensyl rejects
