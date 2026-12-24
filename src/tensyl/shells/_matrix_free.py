@@ -340,7 +340,10 @@ class TrialSpace(ModalCoordinates):
         if self.joint:
             raw = self.joint.adjoint(raw)
         imbalance = self.metric.constrain(self._scatter(raw) - applied)
-        scale = max(base._load_scale(state.case), pair_peak(applied, self.space.core))
+        scale = max(
+            base._load_scale(state.case), pair_peak(applied / base._scale[:, None], self.space.core)
+        )
+        self.force_scale = scale
         self._imbalance = imbalance
         self._retained = retained
         self._phase_error = np.max(abs(imbalance / base._scale[:, None]), axis=0) / (scale or 1.0)

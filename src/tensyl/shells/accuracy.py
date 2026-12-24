@@ -140,11 +140,7 @@ def _chain(state, trial, q):
         return float(np.sum(f * local))
 
     groups = {key: np.unique(m.indices[span]) for key, span in m.spans.items()}
-    force = max(
-        base._load_scale(state.case),
-        float(np.linalg.norm(state.model._forces(state.case, state.loads))),
-    )
-    return residual, correction, work, base._scale, groups, force
+    return residual, correction, work, base._scale, groups, trial.force_scale
 
 
 def _stage(state, model, q):
@@ -179,9 +175,11 @@ def _stage(state, model, q):
     for name, span in model._mesh.spans.items():
         groups[name] = np.flatnonzero(np.isin(c.raw, model._mesh.indices[span]))
     force = max(
-        np.max(abs(model.restraint.force) / scale[:, None]) if model.restraint else 0.0,
+        np.linalg.norm(model.restraint.force / scale[:, None], axis=1).max()
+        if model.restraint
+        else 0.0,
         np.linalg.norm(imposed / scale[:, None]),
-        np.max(abs(trial.work.force[::2])),
+        np.linalg.norm(trial.work.force[::2], axis=1).max(),
         abs(case.delta_temperature) * np.max(abs(model._mesh.thermal[:, :3])) * length,
     )
     return residual, correction, work, scale, groups, force

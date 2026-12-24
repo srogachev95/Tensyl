@@ -23,14 +23,17 @@ def _audit(rows, control):
 
 def _record_path(row, result, checks):
     row["equilibria"] = checks
-    row["rejected"] = list(result.rejected)
+    row["rejected"] = [dict(factor=f, diagnostic=msg) for f, msg in result.rejected]
     row["bracket"] = None if result.upper is None else (result.lower, result.upper)
     row["bound"] = result.bound
     row["sample_count"] = len(result.samples)
     if hasattr(result, "upper_check"):
         mode = result.upper_check or result.lower_check
         row["mode_residual"] = mode.residual
-        row["families"] = [dict(factor=s.factor, ratios=s.family_ratios) for s in result.samples]
+        row["families"] = [
+            dict(factor=s.factor, ratios=[dict(family=k, ratio=r) for k, r in s.family_ratios])
+            for s in result.samples
+        ]
         row["mode_order"] = mode.dominant_order
 
 
@@ -172,6 +175,54 @@ def _state_check(state, control):
     return [evidence(state, expanded)]
 
 
+def _stage_guard(row, state, result, options, control):
+    """Check both sides of a graph eigenpair in a wider constrained work norm.
+
+    Transfer the ring and interior motions before rebuilding the compatible
+    endpoint slopes. Keep the same signed test direction for a frozen pencil.
+    """
+    from tensyl.shells._spans import full_solve
+    from tensyl.shells._spectrum import Spectrum
+    from tensyl.shells._stage_path import _linearization
+    from tensyl.shells.capability import Path
+    from tensyl.shells.loads import Case
+
+    old = state.model
+    stop = old.orders[-1]
+    trial = tuple(range(stop + max(control.guard, stop // 3) + 1))
+    wide = old.fourier(trial)
+    before = Spectrum(state).block(0)
+    T, _ = wide.coordinates.restriction(wide.space.constraints, wide.boundary.check(state.case))
+    if result.method == "linear":
+        path = Path(wide, result.test, options["preload"], options["preload_loads"])
+        zero, pair = _linearization(path, path.solve(0.0))
+        h = 5.0e-4
+        plus, minus = pair(h)
+        K = zero.block(0).K + (result.prediction / path.scale) * (
+            plus.block(0).K - minus.block(0).K
+        ) / (2 * h)
+    else:
+        q = wide.space.transfer(old.space, state.q)
+        e = wide._evaluate(q, state.case, wide._applied(state.case, state.loads))
+        K = T.T @ e.tangent @ T
+    zeros = np.zeros((wide.coordinates.size, wide.width))
+    ref = wide._evaluate(zeros, Case(name="elastic"), zeros, linear=True)
+    A = (T.T @ ref.tangent @ T).tocsc()
+    errors = []
+    for mode in result.modes:
+        for motion, operator in ((mode.right, K), (mode.left, K.getH())):
+            full = (before.T @ motion).reshape(state.q.shape)
+            lifted = wide.space.transfer(old.space, full)
+            x = (T.T @ lifted.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
+            residual = operator @ x
+            energy = float(np.vdot(x, A @ x).real)
+            work = float(np.vdot(residual, full_solve(A, residual)).real)
+            if not (energy > 0 and work >= 0):
+                raise ArithmeticError("Invalid reference work on a transferred mode.")
+            errors.append(float(np.sqrt(work / energy)))
+    row.update(mode_residual=max(errors), mode_tests=list(trial), mode_errors=errors)
+
+
 def capability(model, test, control, options):
     """Recheck the preload, all intervening samples and the bracket on each space."""
     from tensyl.shells._stage_path import search
@@ -206,7 +257,7 @@ def capability(model, test, control, options):
             bracket=result.bracket,
             bound=result.bound,
             sample_count=len(result.history),
-            rejected=list(result.rejected),
+            rejected=[dict(factor=f, diagnostic=msg) for f, msg in result.rejected],
             mode_orders=[m.order for m in result.modes],
             mode_residual=max((m.residual for m in result.modes), default=0.0),
             mode_unique=len(result.modes) == 1 and not result.modes[0].clustered,
@@ -218,6 +269,16 @@ def capability(model, test, control, options):
             row["equilibrium_orders"] = list(state.model.orders)
             if coupled:
                 row["equilibria"] = checks
+                if current.space.knots and len(history) > 1:
+                    stride = symmetry(model, actions)[0] or 1
+                    added = orders[len(history[-2]["orders"]) :]
+                    families = {min(n % stride, (-n) % stride) for n in added}
+                    row["growth"] = len(families) == stride // 2 + 1
+                    if result.modes:
+                        try:
+                            _stage_guard(row, state, result, options, control)
+                        except (ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
+                            row.update(edge=True, mode_diagnostic=str(exc))
                 if result.method == "linear" and state.model.restraint is None:
                     from tensyl.shells.capability import Path
 

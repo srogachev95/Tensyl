@@ -166,14 +166,17 @@ def test_automatic_window_replays_the_published_drawing_and_preserves_edge_failu
     monkeypatch.syspath_prepend(str(root))
     suite = runpy.run_path(str(root / "weld_lands.py"))
     model = suite["drawing"]("inward", elements=24, order=48)
-    controls = ts.Accuracy(max_order=48, max_pairs=8)
+    controls = ts.Accuracy(max_order=48, max_pairs=8, enrichment="off")
     fixed = model.solve(CHECK["INCREMENT"], geometry="linear")
     auto = model.base.solve(CHECK["INCREMENT"], geometry="linear", accuracy=controls)
     assert auto.convergence.status == "order_limit"
     assert auto.model.orders == model.orders
     row = auto.convergence.history[-1]
-    assert row["checked"][-2:] == [54, 60]
-    assert row["force"] == pytest.approx(fixed.equilibrium_error(orders=range(0, 61, 6)), rel=1e-8)
+    # A proportional guard adds four pairs at this cutoff. Keep the
+    # original two-pair test as a separate lower bound on the imbalance.
+    assert row["checked"][-4:] == [54, 60, 66, 72]
+    assert fixed.equilibrium_error(orders=range(0, 61, 6)) > 0.01
+    assert row["force"] == pytest.approx(fixed.equilibrium_error(orders=range(0, 73, 6)), rel=1e-8)
     np.testing.assert_allclose(auto._q, fixed._q, rtol=1e-7, atol=1e-12)
     # Automatic stability must also check outside a manually prescribed
     # equilibrium, even if that space contains the dominant mode.

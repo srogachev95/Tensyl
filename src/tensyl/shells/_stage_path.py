@@ -76,12 +76,8 @@ class Branch:
         raise ConvergenceError("Arc corrector failed.")
 
 
-def _linear(path, base, orders, result):
-    """Tangent derivative along the equilibrated path, with fixed preloads.
-
-    Central differences at two spacings check convergence of the predicted
-    multiplier. A pressure stiffness is retained at the reference equilibrium.
-    """
+def _linearization(path, base):
+    """Reference spectrum and centered changes along the equilibrated test direction."""
     from dataclasses import replace
 
     zero = Spectrum(base)
@@ -96,11 +92,29 @@ def _linear(path, base, orders, result):
 
     force = base.evaluation.residual - trial(1.0, base.q).evaluation.residual
     direction = (T @ full_solve(origin.K, T.T @ force)).reshape(base.q.shape)
+
+    def pair(h):
+        return (
+            Spectrum(trial(h, base.q + h * direction)),
+            Spectrum(trial(-h, base.q - h * direction)),
+        )
+
+    return zero, pair
+
+
+def _linear(path, base, orders, result):
+    """Tangent derivative along the equilibrated path, with fixed preloads.
+
+    Central differences at two spacings check convergence of the predicted
+    multiplier. A pressure stiffness is retained at the reference equilibrium.
+    """
+    from dataclasses import replace
+
+    zero, pair = _linearization(path, base)
     candidates = []
     previous = {}
     for h in (1e-3, 5e-4):
-        plus = Spectrum(trial(h, base.q + h * direction))
-        minus = Spectrum(trial(-h, base.q - h * direction))
+        plus, minus = pair(h)
         for n in orders:
             block = zero.block(n)
             A = block.K

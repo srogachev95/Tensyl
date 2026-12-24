@@ -424,3 +424,10 @@ orders, the signed bracket or bound, and equilibrium checks. For
 cyclic shell chains the family ratios include symmetry-breaking modes.
 A mode can remain ambiguous at a resolved load. A sampled search can
 still miss a crossing between adjacent samples.
+
+For a patterned stage with a detected mode, inspect
+`run.convergence.history[-1]["mode_errors"]`. Tensyl transfers the left
+and right displacements to more harmonics, applies the larger tangent
+or linear pencil and measures the residuals in the elastic work norm.
+The two errors agree for a symmetric pencil. Pressure can produce a
+nonsymmetric tangent, so the larger of the two errors governs.

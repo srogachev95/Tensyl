@@ -42,6 +42,7 @@ def test_bounded_compression_and_unresolved_threshold():
     result = m.buckling(load, required_factor=0.25, accuracy=opts, tolerance=1e-8, intervals=2)
     assert result.requirement == "pass", result.convergence.history[-1]
     assert result.bound == 0.25 and result.factor is None
+    assert result.convergence.table().height == 2
     for level in result.convergence.history:
         assert len(level["equilibria"]) == level["sample_count"]
         assert level["equilibria"][0]["factor"] == 0.0
@@ -63,6 +64,24 @@ def test_enriched_stage_path_with_unpressurized_shell():
         assert len(row["equilibria"]) == row["sample_count"]
         assert row["bound"] == -1e5
         assert len(row["equilibria"][0]["basis"]["knots"]) == 6
+
+
+def test_linear_stage_checks_left_and_right_modes_in_a_larger_basis():
+    _, model = models(contrast=1.2)
+    run = model.capability(
+        ts.Action("b.end", axial=-1e9),
+        accuracy=ts.Accuracy(max_order=6, motion=0.1, work=0.01),
+        method="linear",
+    )
+    report = run.convergence
+    row = report.history[-1]
+    assert report.table().height == 2
+    assert row["growth"] and max(row["mode_tests"]) > 6
+    # The unloaded axial pencil is symmetric. Both witnesses should
+    # give the same wider-space error even if they differ in sign.
+    left, right = row["mode_errors"]
+    assert left > 0 and left == pytest.approx(right, rel=1e-7)
+    assert run.prediction < 0 and run.critical is None
 
 
 def test_enriched_pressure_on_common_dome_with_fixed_inventory():
