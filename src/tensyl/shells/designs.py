@@ -315,6 +315,16 @@ class DesignSweep:
             how="diagonal_relaxed",
         )
 
+    def progressive(self, cases=None, **options):
+        """Screen the entire population, then refine unsettled decisions and close pairs.
+
+        Supply Accuracy levels, service probes with (lower, upper) constraints
+        or a hardware test and its signed requirement. See design-sweeps.md.
+        """
+        from tensyl.shells._progressive import progressive
+
+        return progressive(self, cases, **options)
+
     def refinement(
         self,
         cases: Case | Iterable[Case],

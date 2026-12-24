@@ -330,3 +330,49 @@ A tie selects the first sample. Check mesh and sample convergence. A
 derivative evaluated with `station` holds that station fixed. Check for
 near ties and switch of the controlling location before using it to size
 the structure.
+
+## Refine a shortlist
+
+Use `progressive` on a prepared assembly or stage population. The first
+level evaluates every drawing. Later levels spend the remaining budget
+on pending candidates, close competitors and designs near a limit.
+
+```python
+levels = [ts.Accuracy(max_pairs=k, max_order=6*k) for k in (2, 4, 8)]
+selection = population.progressive(
+    service,
+    levels=levels,
+    probes={"rim": ts.Probe("barrel", "radial", u=0.95)},
+    constraints={"rim": (-0.002, 0.002)},
+)
+print(selection.summary, selection.best, selection.winner)
+```
+
+Here `population` comes from `model.designs(...)` and `service` is one
+case or a sequence. A pair of limits applies to every case. Use `None`
+for an open side. The default objective is minimum mass. For a response
+objective, set `objective` to a probe name. Minimization compares each
+drawing's largest value over the cases. Maximization compares the smallest.
+
+For a stage requirement use `population.progressive(test=test, required=-20000)`.
+Supply cases as preloads. The sign follows the test direction. A chain
+takes a Case as its test and a positive proportional factor as the requirement.
+For actual capacity comparisons set `objective="capacity", maximize=True`.
+The magnitude of a resolved critical input fills this column. Reaching
+a stable limit leaves capacity empty. Separate cases and tests retain
+their signed physical values.
+
+- `history` holds the candidate ID, load case, level, reason for the
+  solve, estimates and diagnostics. A budget counts drawings at each level.
+- `summary` keeps the input order, including invalid stock, verified
+  failures and pending evidence.
+- `comparisons` records the signed difference from the current leading
+  design and the change from the preceding matched comparison.
+  `comparison_atol` is an absolute separation tolerance in objective units.
+- `best` is a provisional verified candidate. `winner` stays empty when
+  another candidate could take the lead or the difference is unresolved.
+  Verified mass differences depend only on the drawing and density.
+
+Only named objectives and required constraints affect acceptance.
+A wide angular search does not establish the adequacy of the meridian
+mesh, wall homogenization, load sampling or design allowables.

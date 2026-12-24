@@ -29,6 +29,16 @@ class StageDesigns:
     def candidates(self, **kwargs):
         return self.catalog.candidates(**kwargs)
 
+    def progressive(self, cases=None, **options):
+        """Screen the entire population, then refine unsettled decisions and close pairs.
+
+        Supply Accuracy levels, service probes with (lower, upper) constraints
+        or a hardware test and its signed requirement. See design-sweeps.md.
+        """
+        from tensyl.shells._progressive import progressive
+
+        return progressive(self, cases, **options)
+
     def refinement(self, cases, **kwargs):
         """Replay selected drawings on each requested meridional mesh."""
         return self.catalog.refinement(cases, **kwargs)
@@ -131,6 +141,13 @@ class StageDesigns:
                                 harmonic_status=report.status if report else "fixed",
                             )
                             if report:
+                                basis = report.history[-1]["basis"]
+                                data.update(
+                                    columns=basis["columns"],
+                                    knots=basis["knots"],
+                                    angular_levels=len(report.history),
+                                    checked=report.history[-1]["checked"],
+                                )
                                 for name in probes:
                                     evidence = report.quantity(name)
                                     data[name + ".status"] = evidence["status"]
@@ -156,6 +173,11 @@ class StageDesigns:
                                 critical=run.critical,
                                 prediction=run.prediction,
                                 bound=run.bound,
+                                bracket=run.bracket,
+                                samples=len(run.history),
+                                angular_levels=len(run.convergence.history)
+                                if run.convergence
+                                else 0,
                                 requirement=run.requirement,
                                 required=run.required,
                                 stable=run.last_stable.load if run.last_stable else None,

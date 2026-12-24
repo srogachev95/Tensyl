@@ -25,6 +25,7 @@ class Accuracy:
     output: float = 0.005
     max_order: int = 48
     max_pairs: int = 12
+    min_pairs: int = 1
     guard: int = 2
     force: float = 1e-3
     motion: float = 1e-3
@@ -34,10 +35,12 @@ class Accuracy:
     def __post_init__(self):
         if self.enrichment not in ("auto", "off", "fixed"):
             raise ValueError("Choose auto, fixed or off for enrichment.")
-        for name in ("max_order", "max_pairs", "guard"):
+        for name in ("max_order", "max_pairs", "min_pairs", "guard"):
             n = getattr(self, name)
             if type(n) is not int or n < 1:
                 raise ValueError(f"Choose a positive integer for {name}.")
+        if self.min_pairs > self.max_pairs:
+            raise ValueError("Set min_pairs at or below max_pairs.")
         for name in ("force", "motion", "work", "stability", "output"):
             if positive_number(getattr(self, name), name=name) >= 1:
                 raise ValueError(f"Use {name} below one.")
@@ -397,7 +400,11 @@ def automatic(base, case, loads, accuracy, **options):
         prior = {r["name"]: r["estimate"] for r in row["outputs"]}
         history.append(row)
         status = "resolved_on_mesh" if ok else "order_limit"
-        if ok and all(r["status"] in ("resolved", "edge_transition") for r in row["outputs"]):
+        if (
+            ok
+            and size >= min(cap, control.min_pairs)
+            and all(r["status"] in ("resolved", "edge_transition") for r in row["outputs"])
+        ):
             break
         if size >= cap:
             break

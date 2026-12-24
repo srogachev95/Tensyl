@@ -292,6 +292,7 @@ class Accuracy(_Spec):
     output: Ratio = 0.005
     max_order: PositiveInt = 48
     max_pairs: PositiveInt = 12
+    min_pairs: PositiveInt = 1
     guard: PositiveInt = 2
     force: Ratio = 0.001
     motion: Ratio = 0.001

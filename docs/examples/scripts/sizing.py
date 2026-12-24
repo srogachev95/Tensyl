@@ -86,6 +86,7 @@ def screen(trade, drawing, *, size=32):
         maximum = pl.max_horizontal([pl.col(k).abs() for k in probes])
         complete = (
             pl.col("converged")
+            & pl.all_horizontal([pl.col(k).is_finite().fill_null(False) for k in probes])
             & pl.col("orders_positive").is_not_null()
             & (pl.col("diagnostic") == "")
         )
@@ -105,7 +106,10 @@ def screen(trade, drawing, *, size=32):
     if len(ids) == 0:
         raise ArithmeticError("No stock candidate passed proof. Inspect the shop and load limits.")
     ranked = stock.join(stage(check_load, ids), on="candidate", how="left", validate="1:1")
-    return ranked.sort("mass", "candidate")
+    pending = pl.col("buildable") & (
+        pl.col("proof").is_null() | (pl.col("proof") & pl.col("factored").is_null())
+    )
+    return ranked.with_columns(pending.alias("pending")).sort("mass", "candidate")
 
 
 def replay(model, *, samples=10, verbose=True):
@@ -326,6 +330,9 @@ def main():
     trade, stock = population(24)
     rows = screen(trade, stock)
     shortlist = rows.filter("factored")
+    pending = rows.filter("pending")
+    if len(pending):
+        print(f"{len(pending)} candidates still need evidence. The shortlist is provisional.")
     print(
         "Drawn / buildable / proof / factored",
         len(rows),
