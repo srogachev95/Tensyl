@@ -52,7 +52,7 @@ def test_invalid_faces_and_tilted_closures():
 def test_lobed_extrusion_against_independent_area_and_perimeter():
     # A lobed extrusion r=R+a cos(nθ). Its outer parallel cross section
     # has area A+z*perimeter+πz² for offsets before any cusp.
-    from scipy.integrate import quad
+    quad = pytest.importorskip("scipy.integrate").quad
 
     a, n, z, e = 0.02, 5, -0.01, 0.001
     x = np.linspace(0, 2 * np.pi, 257, endpoint=False)

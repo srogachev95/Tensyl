@@ -22,6 +22,17 @@ uv run mkdocs build --strict
 uv run python scripts/check_docs_links.py site
 ```
 
+The package job runs the suite a second time with only development
+dependencies. Use a separate environment to check this locally.
+
+```bash
+UV_PROJECT_ENVIRONMENT=/tmp/tensyl-base uv sync --dev --locked
+/tmp/tensyl-base/bin/python -m pytest -q
+```
+
+Tests that use JAX, SciPy or Polars must declare that requirement.
+The section calculator and its CLI remain usable in the base installation.
+
 Documentation is part of the product. Changes that alter behavior, public APIs,
 mechanics assumptions, examples, or release workflows should update the relevant
 documentation in the same change.
@@ -80,7 +91,9 @@ built wheel:
 ```bash
 uv venv /tmp/tensyl-wheel-smoke
 uv pip install --python /tmp/tensyl-wheel-smoke/bin/python dist/tensyl-*.whl
-/tmp/tensyl-wheel-smoke/bin/python -c "import tensyl; print(tensyl.__version__)"
+/tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py
+uv pip install --python /tmp/tensyl-wheel-smoke/bin/python "$(realpath dist/tensyl-*.whl)[solver]"
+/tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py --solver
 ```
 
 ## Release Process
