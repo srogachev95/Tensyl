@@ -246,3 +246,27 @@ can include a known unresolved angular check.
 uv run --locked --extra solver python benchmarks/weld_lands.py --trends --check
 uv run --locked --extra solver python benchmarks/weld_lands.py --tables --elements 48 --order 240 --check
 ```
+
+## Does increasing the land gauge help?
+
+The six gauges in `benchmarks/land_gauges.csv` vary only the flush land
+thickness (in) and its resulting offset in inward Design 1. The 24-element
+mesh, restraints and 1,000 kip compressive increment match the comparison
+above. Critical load is in kip, shortening in inches and the signed jump
+in midspan hoop moment (land minus panel) in lbf in/in. Pickup is the
+ratio of mean axial forces. Family is the cyclic phase index.
+
+The initial experiment used Tensyl at `daee39a`. The independent angular
+check split one 60 degree sector at the edges, with polynomial degrees 8
+on the land and 20 on the panel. Cubic Hermite traces share radial slope.
+In-plane slopes may differ. Jacobi bubbles complete the polynomials. The
+enriched prototype added periodic Bernoulli terms of degrees 2 through 4,
+omitting degree 2 in radial motion. Both used the same shell energy and
+examined all four independent cyclic families. These are numerical reference
+values on the same meridional mesh. NASA's section 4 describes the physical
+trade. The six rows per method were calculated here.
+
+At order 48 ordinary Fourier gives the 0.300 in land an 18.25 kip advantage
+over 0.325 in. The polynomial check favors 0.325 in by 20.49 kip. Test the
+direction of this change alongside the load on the nominal drawing. The
+outward discrepancy in the smeared comparison remains open.
