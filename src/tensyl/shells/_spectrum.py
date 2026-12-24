@@ -230,3 +230,52 @@ class Spectrum:
             if e.work.updates:
                 partition = Partition((np.arange(T.shape[1]),), np.array([], int))
         return Block((T.getH() @ K @ T).tocsc(), partition, T, J, orders, m, c)
+
+
+@dataclass(frozen=True, slots=True)
+class StageStability:
+    """Static tangent screen. None denotes an unsymmetric follower load.
+
+    Each block lists its full set of orders. A coupled loss cannot be
+    attributed to a single wave. The check concerns the sampled state,
+    without any assertion about the preceding load path.
+    """
+
+    orders: tuple[int, ...]
+    blocks: tuple[tuple[int, ...], ...]
+    positive: tuple[bool | None, ...]
+    residual: float
+
+    @property
+    def positive_definite(self):
+        return None if None in self.positive else all(self.positive)
+
+
+def screen(state, orders, accuracy):
+    """Check independent modes or the complete coupled tangent at fixed loads."""
+    from tensyl.shells._fourier import orders_tuple
+    from tensyl.shells.accuracy import limits
+
+    if state.geometry != "nonlinear":
+        raise ValueError("Check stability at a nonlinear equilibrium.")
+    model = state.model
+    coupled = model.width != 1 or model.patterned
+    if orders is None:
+        controls = limits(accuracy)
+        end = min(controls.max_order, controls.max_pairs) if coupled else controls.max_order
+        orders = range(end + 1)
+    elif accuracy is not None:
+        raise ValueError("Choose automatic accuracy or explicit orders.")
+    trial = tuple(sorted(set(orders_tuple(orders)) | {0}))
+    if coupled:
+        if len(trial) == 1 or not set(model.orders) <= set(trial):
+            raise ValueError("Include all equilibrium orders and at least one positive order.")
+        if trial != model.orders:
+            state = model.fourier(trial).solve(state.case, loads=state.loads)
+    spectrum = Spectrum(state)
+    groups, positive = [], []
+    for n in (0,) if coupled else trial:
+        block = spectrum.block(n)
+        groups.append(block.orders)
+        positive.append(bool(block.positive()) if symmetric(block.K) else None)
+    return StageStability(trial, tuple(groups), tuple(positive), state.residual)

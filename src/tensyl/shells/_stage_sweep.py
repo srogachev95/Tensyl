@@ -131,7 +131,7 @@ class StageDesigns:
                             if trial is not None:
                                 check = state.stability(orders=trial)
                                 data.update(
-                                    checked_orders=list(trial),
+                                    checked_orders=list(check.orders),
                                     orders_positive=bool(check.ratio > 0)
                                     if hasattr(check, "ratio")
                                     else check.positive_definite,

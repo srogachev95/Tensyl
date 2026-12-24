@@ -347,6 +347,18 @@ for automatic refinement and inspect the service job's convergence history.
 
 ## Choose a stability window
 
+For an existing nonlinear equilibrium, `state.stability(orders=range(13))`
+checks the static tangent at that load. The result lists the order groups
+in `blocks` and their corresponding entries in `positive`. An axisymmetric
+drawing tests each order independently. A coupled check re-equilibrates
+on the wider space and tests it as a single block. Omitting `orders`
+screens the configured window once. Use a capability path to locate an
+earlier crossing or compare nested windows. An unsymmetric pressure
+tangent returns `positive_definite=None`. Only a path can apply the
+static divergence check. Pass `orders` to `population.solve` for
+`checked_orders` and `orders_positive` in every service row. Inspect
+the equilibrium convergence flag separately.
+
 Omit `orders` in a capability query to test the whole angular window.
 For example, run `stage.capability(test, accuracy=ts.Accuracy(max_order=24,
 max_pairs=12))`. An axisymmetric stage can check independent perturbations

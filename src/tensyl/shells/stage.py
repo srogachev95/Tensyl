@@ -598,6 +598,12 @@ class StageSolution(FieldQueries):
             raise ValueError("Use direct sensitivity solves for a stage.")
         return linearize(self, probes, wrt, step)
 
+    def stability(self, *, orders=None, accuracy=None):
+        """Screen the nonlinear tangent, re-equilibrating any new coupled orders."""
+        from tensyl.shells._spectrum import screen
+
+        return screen(self, orders, accuracy)
+
     def joints(self, *, angles=None):
         import polars as pl
 
