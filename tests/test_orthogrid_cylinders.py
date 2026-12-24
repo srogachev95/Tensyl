@@ -57,3 +57,20 @@ def test_shifted_end_band_keeps_common_skin_datum():
         state = CHECK["updated"](model)
         assert state.order == 10
         assert max(state.upper_state.joints()["normal_gap"]) < 1e-13
+
+
+def test_smeared_acreage_and_explicit_angular_lands(monkeypatch):
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    suite = runpy.run_path(str(root / "weld_lands.py"))
+    for side in ("inward", "outward"):
+        state, check = suite["analysis"](side, elements=24, order=48)
+        # Coarse regression level in the convergence study. At order 48
+        # the inward model lies 3.5% above the published Table 2.1 value.
+        # Further refinement lowers both answers. Keep the measured
+        # higher-order residual to prevent taking a coarse match as proof.
+        assert check.dominant_order == 12 and check.residual < 1e-5
+        assert 1000 * check.factor == pytest.approx(suite["REFERENCE"][side], rel=0.04)
+        assert 1000 * check.factor < CHECK["STAGS"][side][0]
+        assert state.equilibrium_error(orders=range(0, 61, 6)) > 0.01
+        assert state.pickup("wall", u=0.5)["pickup"][0] > 2.0

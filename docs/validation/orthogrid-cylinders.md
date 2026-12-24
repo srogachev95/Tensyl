@@ -89,3 +89,61 @@ wave. Sections 5.1 and 5.2 of the report show why individual rib placement
 and inter-ring buckling at a land require separate evidence. A uniform
 stiffness cannot distinguish these details. Check local strength,
 crippling, imperfections and discrete load transfer before design use.
+
+## Add six longitudinal weld lands
+
+Use the same drawing and boundary conditions for Design 1. Replace the
+acreage at the six seams with **4 in wide, 0.325 in thick** strips, flush
+with the smooth skin face. Reflect the land offset along with the ribs.
+This is the second, smeared comparison in [Tables 2.1 and 6.2 of
+NASA/TM-2010-216876](https://ntrs.nasa.gov/citations/20110004012).
+Individual stiffener positions belong to the third, detailed comparison.
+
+```bash
+uv run --extra solver python benchmarks/weld_lands.py --study
+```
+
+Use [the actual strip boundaries](../user-guide/lands.md), retain
+multiples of six for linear equilibrium and admit every perturbation order
+through the cutoff. The leading order is 12 in all the cases below. The
+shape contains many other orders. Only 45% of the reference work is at
+order 12 for the outward case at the highest resolution.
+
+| Elements | Highest order | Inward (kip) | Outward (kip) | Inward pickup | Outward pickup |
+|---:|---:|---:|---:|---:|---:|
+| 24 | 24 | 2840.8 | 4201.4 | 2.316 | 2.307 |
+| 24 | 48 | 2788.5 | 4067.9 | 2.308 | 2.297 |
+| 24 | 96 | 2735.8 | 3959.6 | 2.304 | 2.291 |
+| 24 | 120 | 2720.3 | 3942.8 | 2.304 | 2.290 |
+| 24 | 180 | 2708.2 | 3932.9 | 2.305 | 2.290 |
+| 24 | 240 | 2707.1 | 3924.7 | 2.304 | 2.289 |
+| 48 | 240 | 2706.8 | 3923.2 | 2.304 | 2.289 |
+| 72 | 180 | 2707.9 | 3931.3 | 2.305 | 2.290 |
+| Published smeared with lands | | 2693 | 4077 | | |
+| Published detailed, including end bands | | 2487 | 3329 | | |
+
+Pickup is the [ratio of mean meridional line forces](../user-guide/lands.md#how-much-force-does-the-land-pick-up)
+at midspan. The land carries more than twice the force per unit width
+despite its much lower bending stiffness. The inward and outward results
+at 48 elements and order 240 differ from the published smeared values by
++0.51% and −3.77%, respectively. The outward result at order 48 looks
+closer to the published load but drops a further 3.5% under refinement.
+
+### Check what remains unresolved
+
+In the listed trial spaces the largest eigenpair residual is below
+\(2\times10^{-6}\). The linear equilibrium under the sixfold load also
+balances all tested symmetry-breaking orders to within \(2\times10^{-12}\).
+That result alone could be misleading. Test the next two **multiples of
+six** separately. With 24 elements, the inward imbalance reaches 0.0063 at
+order 120 and rises to 0.0199 at order 240. More harmonics can resolve
+a shorter wave while still leaving local residual forces near a sharp
+edge. The table records predictions within specific finite spaces.
+It leaves the sharp transition unresolved.
+
+Run with `--ends` to add plain end lands separately. At 24 acreage
+elements and order 48 the predictions change to 2760.7 and 4067.6 kip.
+This check keeps the smeared acreage and cannot measure the effect of
+individual stiffener placement. Keep that difference in view when
+comparing with the last row of the table. The published detailed results
+are lower than the Fourier predictions for both placements.
