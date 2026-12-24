@@ -77,12 +77,17 @@ class Projection:
         self.phi = phi
         self.strips = tuple(_strip(mesh, name, land, orders) for name, land in lands.items())
 
-    def residual(self, local, args, dt):
+    def residual(self, local, args, dt, *, loads_only=False):
         force = _harmonics.residual(local, *args, phi=self.phi)
         if self.strips:
             force = force.copy()
             for p in self.strips:
-                force[p.indices] += _harmonics.residual(local[p.indices], *p.args(dt))
+                data = p.args(dt)
+                if loads_only:
+                    if not dt:
+                        continue
+                    data = (*data[:3], np.zeros_like(p.abd), *data[4:])
+                force[p.indices] += _harmonics.residual(local[p.indices], *data)
         return force
 
     def derivatives(self, local, args, dt):

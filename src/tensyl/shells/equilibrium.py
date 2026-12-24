@@ -21,6 +21,7 @@ from tensyl.walls.section import PreparedSection
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
+    from tensyl.shells.continuation import EquilibriumPath
     from tensyl.shells.coupled import HarmonicModel
     from tensyl.shells.designs import DesignSweep
     from tensyl.shells.lands import Land
@@ -280,6 +281,37 @@ class PreparedAssembly:
             self._linear = k
         return self._linear
 
+    def _assemble(self, q, case, fraction, geometry):
+        m = self._mesh
+        args = self._args(case, fraction)
+        if geometry == "linear":
+            k = self._initial_stiffness()
+            load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
+            local = load + np.einsum("eij,ej->ei", k, q[m.indices])
+        else:
+            coords = q[m.indices]
+            joint = m.joints.axis(coords) if m.joints else None
+            local, k = _kernel.derivatives(coords if joint is None else joint.local, *args)
+            if joint is not None:
+                local, k = joint.pull(local, k)
+        return self._balance(local, case, fraction), k
+
+    def _solution(self, case, result, geometry):
+        reactions = 2 * np.pi * np.stack([result.constrained[:6], result.constrained[-6:]])
+        return Solution(
+            self,
+            case,
+            geometry,
+            result.iterations,
+            result.residual,
+            result.correction,
+            result.positive,
+            _readonly(reactions),
+            self._joint_reactions(result.constrained),
+            _readonly(result.q),
+            _readonly(result.tangent),
+        )
+
     def solve(
         self,
         case: Case,
@@ -299,21 +331,9 @@ class PreparedAssembly:
         self._check_case(case)
         if initial is not None and (not isinstance(initial, Solution) or initial.model is not self):
             raise ValueError("Warm starts need the same prepared model.")
-        m = self._mesh
 
         def assemble(q, fraction):
-            args = self._args(case, fraction)
-            if geometry == "linear":
-                k = self._initial_stiffness()
-                load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
-                local = load + np.einsum("eij,ej->ei", k, q[m.indices])
-            else:
-                coords = q[m.indices]
-                joint = m.joints.axis(coords) if m.joints else None
-                local, k = _kernel.derivatives(coords if joint is None else joint.local, *args)
-                if joint is not None:
-                    local, k = joint.pull(local, k)
-            return self._balance(local, case, fraction), k
+            return self._assemble(q, case, fraction, geometry)
 
         result = iterate(
             assemble,
@@ -329,20 +349,7 @@ class PreparedAssembly:
             extension_index=-6,
             initial=None if initial is None else initial._q,
         )
-        reactions = 2 * np.pi * np.stack([result.constrained[:6], result.constrained[-6:]])
-        return Solution(
-            self,
-            case,
-            geometry,
-            result.iterations,
-            result.residual,
-            result.correction,
-            result.positive,
-            _readonly(reactions),
-            self._joint_reactions(result.constrained),
-            _readonly(result.q),
-            _readonly(result.tangent),
-        )
+        return self._solution(case, result, geometry)
 
     def fourier(
         self,
@@ -385,6 +392,44 @@ class PreparedAssembly:
                 previous = result
             results[case.name] = result
         return results
+
+    def trace(
+        self,
+        increment: Case,
+        *,
+        preload: Case | None = None,
+        step: float = 0.05,
+        steps: int = 40,
+        min_step: float | None = None,
+        displacement_scale: float | None = None,
+        tolerance: float = 1.0e-8,
+        max_iterations: int = 16,
+        stop_after_turns: int | None = None,
+    ) -> EquilibriumPath[Solution]:
+        """Follow a proportional nonlinear equilibrium path through simple folds.
+
+        step bounds the dimensionless distance along the load-displacement
+        path. The default displacement scale is the RMS nodal translation
+        from the starting tangent at unit increment. Supply a physical
+        displacement_scale to fix this norm across meshes. Turning points
+        on this branch do not exclude earlier symmetry-breaking modes.
+        """
+        from tensyl.shells.continuation import trace
+
+        return trace(
+            self,
+            increment,
+            preload=preload,
+            loads=(),
+            preload_loads=(),
+            step=step,
+            steps=steps,
+            min_step=min_step,
+            displacement_scale=displacement_scale,
+            tolerance=tolerance,
+            max_iterations=max_iterations,
+            stop_after_turns=stop_after_turns,
+        )
 
     def buckling(
         self,

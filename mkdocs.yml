@@ -67,6 +67,7 @@ nav:
       - Share a Study: user-guide/studies.md
       - Tank Equilibrium: user-guide/equilibrium.md
       - Fourier Buckling: user-guide/stability.md
+      - Trace a Limit Point: user-guide/continuation.md
       - Grid Spacing and Wavelength: user-guide/resolution.md
       - Strength Envelopes: user-guide/strength.md
       - Design Sensitivities: user-guide/sensitivity.md

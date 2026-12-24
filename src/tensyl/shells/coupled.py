@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
+    from tensyl.shells.continuation import EquilibriumPath
     from tensyl.shells.equilibrium import PreparedAssembly
     from tensyl.shells.loads import Joint, RingReaction
 
@@ -347,6 +348,47 @@ class HarmonicModel:
                 force[position, k + 1] += 0.5 * np.asarray(action.sine)
         return force.reshape(-1)
 
+    def _assemble(self, q, case, fraction, geometry, layout, applied):
+        base = self.base
+        projection = self._projection
+        band = layout.band
+        dt = fraction * case.delta_temperature
+        local = layout.expand(q)[band.indices]
+        args = base._args(case, fraction)
+        if geometry == "linear":
+            zero = np.zeros_like(local)
+            if self._linear is None:
+                self._linear = projection.derivatives(zero, base._args(case, 0.0), 0.0)[1]
+            K = self._linear
+            F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
+        else:
+            joints = base._mesh.joints
+            joint = joints.harmonic(local, self._phi) if joints else None
+            F, K = projection.derivatives(local if joint is None else joint.local, args, dt)
+            if joint is not None:
+                F, K = joint.pull(F, K)
+        forces, K = layout.reduce(F, K)
+        return band.scatter(forces) - fraction * applied, K
+
+    def _solution(self, case, result, geometry, loads, layout):
+        base = self.base
+        support = result.constrained.reshape(-1, self.width)
+        reactions = 2 * np.pi * np.stack([support[:6], support[-6:]])
+        return HarmonicSolution(
+            self,
+            case,
+            loads,
+            geometry,
+            result.iterations,
+            result.residual,
+            result.correction,
+            result.positive,
+            _readonly(reactions),
+            base._joint_reactions(support),
+            _readonly(layout.expand(result.q)),
+            _readonly(result.tangent),
+        )
+
     def solve(
         self,
         case: Case,
@@ -381,26 +423,8 @@ class HarmonicModel:
             else:
                 raise ValueError("Start from this model or its original axisymmetric preparation.")
 
-        projection = self._projection
-
         def assemble(q, fraction):
-            dt = fraction * case.delta_temperature
-            local = layout.expand(q)[band.indices]
-            args = base._args(case, fraction)
-            if geometry == "linear":
-                zero = np.zeros_like(local)
-                if self._linear is None:
-                    self._linear = projection.derivatives(zero, base._args(case, 0.0), 0.0)[1]
-                K = self._linear
-                F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
-            else:
-                joints = base._mesh.joints
-                joint = joints.harmonic(local, self._phi) if joints else None
-                F, K = projection.derivatives(local if joint is None else joint.local, args, dt)
-                if joint is not None:
-                    F, K = joint.pull(F, K)
-            forces, K = layout.reduce(F, K)
-            return band.scatter(forces) - fraction * applied, K
+            return self._assemble(q, case, fraction, geometry, layout, applied)
 
         result = iterate(
             assemble,
@@ -416,21 +440,46 @@ class HarmonicModel:
             extension_index=-6 * self.width,
             initial=q0,
         )
-        support = result.constrained.reshape(-1, self.width)
-        reactions = 2 * np.pi * np.stack([support[:6], support[-6:]])
-        return HarmonicSolution(
+        return self._solution(case, result, geometry, loads, layout)
+
+    def trace(
+        self,
+        increment: Case,
+        *,
+        preload: Case | None = None,
+        loads: Iterable[RingAction] = (),
+        preload_loads: Iterable[RingAction] = (),
+        step: float = 0.05,
+        steps: int = 40,
+        min_step: float | None = None,
+        displacement_scale: float | None = None,
+        tolerance: float = 1.0e-8,
+        max_iterations: int = 16,
+        stop_after_turns: int | None = None,
+    ) -> EquilibriumPath[HarmonicSolution]:
+        """Follow a proportional nonlinear equilibrium path through simple folds.
+
+        step bounds the dimensionless distance along the load-displacement
+        path. The default displacement scale is the RMS nodal translation
+        from the starting tangent at unit increment. Supply a physical
+        displacement_scale to fix this norm across meshes. Turning points
+        on this branch do not exclude earlier symmetry-breaking modes.
+        """
+        from tensyl.shells.continuation import trace
+
+        return trace(
             self,
-            case,
-            loads,
-            geometry,
-            result.iterations,
-            result.residual,
-            result.correction,
-            result.positive,
-            _readonly(reactions),
-            base._joint_reactions(support),
-            _readonly(layout.expand(result.q)),
-            _readonly(result.tangent),
+            increment,
+            preload=preload,
+            loads=loads,
+            preload_loads=preload_loads,
+            step=step,
+            steps=steps,
+            min_step=min_step,
+            displacement_scale=displacement_scale,
+            tolerance=tolerance,
+            max_iterations=max_iterations,
+            stop_after_turns=stop_after_turns,
         )
 
     def buckling(

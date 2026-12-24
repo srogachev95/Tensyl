@@ -271,7 +271,8 @@ positive work at the lower end and negative work at the upper end.
 scale together. All end forces are dead loads. The first sampled interval
 with a change of sign is refined by bisection. Check `samples`, including
 the two residuals, and `rejected` for failed equilibrium trials. A coarse
-scan can skip a crossing. Force control can fail at a limit point.
+scan can skip a crossing. Force control can fail at a limit point. Use [continuation](continuation.md)
+to trace a load reversal.
 
 The default `equilibrium_tolerance=1e-5` is a numerical reporting threshold.
 If any accepted equilibrium exceeds this relative imbalance on the wider

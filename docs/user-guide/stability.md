@@ -89,8 +89,8 @@ signs. They set no engineering tolerance on the load.
 
 The result is an ideal elastic stability calculation along the followed
 equilibrium branch. Check material strain, imperfections, load control,
-discretization and applicability independently. The solver does not
-continue through limit points or assign empirical design factors.
+discretization and applicability independently. For simple turning points, use [continuation](continuation.md).
+Apply empirical design factors outside the solver.
 
 Check [the number of grid bays in a half wave](resolution.md) with
 `candidate.resolution()`. The same check works with the coupled stability
