@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import subprocess
 from dataclasses import replace
+from pathlib import Path
 from time import perf_counter
 
 from orthogrid_cylinders import DIMENSIONS, INCREMENT, STAGS, land, model
@@ -118,10 +121,52 @@ def specimens(trends=False):
                 yield design, "inward", 4.0, 0.325, position, None
 
 
+def baseline(elements, order):
+    """Retain a numerical regression for each mesh separately from the source."""
+    path = Path(__file__).with_name("weld_lands.jsonl")
+    result = {}
+    for line in path.read_text().splitlines():
+        row = json.loads(line)
+        if row["elements"] == elements and row["order"] == (order if row["width"] else 60):
+            result[identity(row)] = row
+    return result
+
+
+def identity(row):
+    return tuple(row[k] for k in ("design", "side", "width", "thickness", "eccentricity"))
+
+
+def matches(row, ref):
+    """Detect solver drift, irrespective of agreement with the NASA model.
+
+    The eigenvalue tolerance permits changes in iteration order near a
+    cluster. Wider residuals must survive, including the known failures.
+    """
+    if row["prediction"] is None or row["status"] != ref["status"]:
+        return False
+    return (
+        row["reference"] == ref["reference"]
+        and row["residual"] < 1.0e-5
+        and math.isclose(row["prediction"], ref["prediction"], rel_tol=2.0e-5)
+        and all(
+            math.isclose(row[k], ref[k], rel_tol=2.0e-6, abs_tol=1.0e-10)
+            for k in ("wider", "pickup")
+            if k in ref
+        )
+    )
+
+
 def comparisons(elements, order, trends):
     """Stream every requested prediction. Missing mode or failed solve retains its input."""
     if elements < 1 or order < 6 or order % 6:
         raise ValueError("Supply positive elements and a positive multiple of six.")
+    revision = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=Path(__file__).parent,
+        text=True,
+        capture_output=True,
+        check=False,
+    ).stdout.strip()
     for design, side, width, t, ecc, ref in specimens(trends):
         record = dict(
             design=design,
@@ -133,6 +178,11 @@ def comparisons(elements, order, trends):
             elements=elements,
             order=order if width else 60,
             source="NASA/TM-2010-216876",
+            revision=revision,
+            table=("2.1" if side == "inward" else "6.2") if ref else None,
+            equilibrium_orders=list(range(0, order + 1, 6)) if width else [0],
+            trial_orders=list(range((order if width else 60) + 1)),
+            sign="compression magnitude in kip",
             prediction=None,
         )
         start = perf_counter()
@@ -147,6 +197,11 @@ def comparisons(elements, order, trends):
                     thickness=t,
                     eccentricity=ecc,
                 )
+                record.update(
+                    angles=wall.angles,
+                    quadrature=wall.base._mesh.quadrature,
+                    strip_points=wall._projection.strips[0].weights.shape[-1],
+                )
                 state = wall.solve(INCREMENT, geometry="linear")
                 check = state.linear_buckling(orders=range(order + 1), max_iterations=6000)
                 record.update(
@@ -160,6 +215,13 @@ def comparisons(elements, order, trends):
                 check = base.solve(INCREMENT, geometry="linear").linear_buckling(orders=range(61))
                 record.update(dominant=check.dominant_order, residual=check.residual)
             record["status"] = check.status
+            record["angular_check"] = (
+                "unresolved"
+                if record.get("wider", 0.0) > ts.Accuracy().force
+                else "force_only"
+                if width
+                else "uniform"
+            )
             if check.factor is not None:
                 record["prediction"] = float(-INCREMENT.axial_force * check.factor / 1000)
                 if ref:
@@ -174,17 +236,28 @@ if __name__ == "__main__":
     parser.add_argument("--study", action="store_true")
     parser.add_argument("--ends", action="store_true")
     parser.add_argument("--trace", action="store_true")
+    parser.add_argument(
+        "--check", action="store_true", help="Compare each row with a fixed mesh replay."
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--tables", action="store_true")
     group.add_argument("--trends", action="store_true")
     parser.add_argument("--elements", type=int, default=24)
     parser.add_argument("--order", type=int, default=96)
     args = parser.parse_args()
+    if args.check and not (args.tables or args.trends):
+        parser.error("Use --check with --tables or --trends.")
     if args.tables or args.trends:
         if args.trace or args.ends or args.study:
             parser.error("Use --tables or --trends on the published drawing alone.")
         failed = False
+        stored = baseline(args.elements, args.order) if args.check else {}
+        if args.check and not {r[:-1] for r in specimens(args.trends)} <= stored.keys():
+            parser.error("Use 24/96 for --trends or 24/96 or 48/240 for --tables.")
         for row in comparisons(args.elements, args.order, args.trends):
+            if args.check:
+                row["regression_ok"] = matches(row, stored[identity(row)])
+                failed |= not row["regression_ok"]
             print(json.dumps(row, allow_nan=False, default=float), flush=True)
             failed |= row["prediction"] is None
         raise SystemExit(int(failed))

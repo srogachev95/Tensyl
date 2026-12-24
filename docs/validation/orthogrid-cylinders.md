@@ -201,3 +201,48 @@ For a 4 in wide strip of 0.325 in stock, move the center from outer faces
 flush (0) through coincident midsurfaces (0.5) to inner faces flush (1).
 These last comparisons use inward ribs. Check the direction of the change
 and where the trend reverses. The plots give no precise pointwise targets.
+
+### Twelve comparisons at 48 elements
+
+The uniform shell uses every trial order through 60. The landed shell
+uses equilibrium orders 0, 6, …, 240 and every trial order through 240.
+The final column is the relative free force imbalance after adding 246
+and 252 to the equilibrium test. Compression magnitudes are in kip.
+Error is the landed prediction divided by its STAGS counterpart minus one.
+
+| Design | Ribs | Uniform STAGS | Uniform Tensyl | Landed STAGS | Landed Tensyl | Error | Wider imbalance |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Inward | 3034 | 3024.71 | 2693 | 2706.76 | +0.51% | 1.32% |
+| 1 | Outward | 4429 | 4418.65 | 4077 | 3923.17 | −3.77% | 1.34% |
+| 2 | Inward | 4898 | 4886.05 | 4326 | 4363.77 | +0.87% | 1.14% |
+| 2 | Outward | 7079 | 7062.85 | 6532 | 6272.85 | −3.97% | 1.19% |
+| 3 | Inward | 698 | 690.66 | 599 | 607.27 | +1.38% | 0.65% |
+| 3 | Outward | 932 | 921.95 | 888 | 895.95 | +0.90% | 0.66% |
+
+All six landed cases fail the default 0.1% wider force check. The
+eigenpair residuals are below 0.00001 in the tested spaces. This is
+why a small eigenpair residual cannot establish the accuracy of the
+prestress field. Use the loads as numerical comparisons pending further
+refinement. No knockdowns or measured imperfections enter these results.
+
+The selected variations also show why a single land penalty is difficult
+to transfer. With a six-inch strip at 24 elements and order 96, Design 1
+falls from 2582 to 2457 kip as gauge increases from 0.15 to 0.325 in,
+then rises to 2489 kip at 0.4 in. Design 3 rises from 525 to 631 kip over
+the same interval. With four-inch strips, moving the 0.325 in stock from
+outer faces flush to inner faces flush increases the predicted load for
+each inward design. These are exploratory trends. All 30 extra drawings
+also exceed the default wider force tolerance.
+
+The repository stores 54 numerical baselines in
+`benchmarks/weld_lands.jsonl`. Each line identifies the solver revision,
+drawing, mesh, result and elapsed seconds. The NASA PDF used for the
+transcription has SHA-256
+`ee1bf984619e5182f13c7f484e21d013e937ab0fb0ef361c117387a21e2c51ea`.
+Use the following commands to check solver drift. A successful regression
+can include a known unresolved angular check.
+
+```sh
+uv run --locked --extra solver python benchmarks/weld_lands.py --trends --check
+uv run --locked --extra solver python benchmarks/weld_lands.py --tables --elements 48 --order 240 --check
+```

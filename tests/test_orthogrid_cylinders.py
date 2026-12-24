@@ -129,3 +129,24 @@ def test_selected_nasa_drawings_and_reflection(monkeypatch):
             panel.area * panel.section.areal_mass
             + 6 * w * 162 * (0.098 * t - panel.section.areal_mass)
         )
+
+
+def test_stored_benchmarks_retain_unresolved_edges_and_support_drift_checks(monkeypatch):
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    suite = runpy.run_path(str(root / "weld_lands.py"))
+    for elements, order, trends in ((24, 96, True), (48, 240, False)):
+        stored = suite["baseline"](elements, order)
+        table = list(suite["specimens"](trends))
+        assert set(stored) == {r[:-1] for r in table}
+        for *params, nasa in table:
+            row = stored[tuple(params)]
+            assert row["reference"] == nasa
+            assert suite["matches"](row, row)
+            assert not suite["matches"](dict(row, prediction=row["prediction"] * 1.01), row)
+            if row["width"]:
+                assert row["wider"] > 1.0e-3
+                assert not suite["matches"](dict(row, wider=0.0), row)
+    # Execute an independent fresh drawing and compare its signed error.
+    first = next(suite["comparisons"](24, 96, False))
+    assert first["difference"] == pytest.approx(first["prediction"] / 3034 - 1)
