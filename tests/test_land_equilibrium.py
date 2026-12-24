@@ -287,3 +287,38 @@ def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
     op.prepare()
     assert op._action is None
     np.testing.assert_allclose(op @ v, direct, atol=1e-12)
+
+
+@pytest.mark.parametrize("band", [BANDS, replace(BANDS, width=None, span=0.05)])
+def test_size_angular_coverage_and_stock_together(band):
+    base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4))
+    model = base.fourier(orders=[0, 10, 20], lands={"wall": band}, angles=17)
+    dims = model.dimensions
+    gradient = model.mass_gradient()
+    assert list(gradient) == list(dims)
+    assert gradient["wall.land.angle"] == gradient["wall.land.offset"] == 0
+    area = np.pi * 2.5 * np.hypot(4, 0.5)
+    coverage = 10 * (0.075 * np.hypot(4, 0.5) if band.width else 0.05 * area / (2 * np.pi))
+    assert gradient["wall.thickness"] == pytest.approx(2700 * (area - coverage))
+    assert gradient["wall.land.thickness"] == pytest.approx(2700 * coverage)
+    for name, x in dims.items():
+        change = 1.0e-4
+        resized = model.resize({name: x + change})
+        assert resized.mass - model.mass == pytest.approx(change * gradient[name], abs=1e-12)
+        assert resized.orders == model.orders and resized.angles == 17
+        assert resized.base._mesh.shape is base._mesh.shape
+    resized = model.resize(
+        {
+            "wall.thickness": 0.0022,
+            "wall.land.thickness": 0.0044,
+            "wall.land.offset": -0.0011,
+            "wall.land.angle": -0.1,
+        }
+    )
+    assert resized.lands["wall"].angle == pytest.approx(band.period - 0.1)
+    assert resized.mass == pytest.approx(1.1 * model.mass)
+    assert model.dimensions == dims
+    with pytest.raises(ValueError, match="Unknown dimension"):
+        model.resize({"wall.land.count": 12})
+    with pytest.raises(ValueError, match="overlap|positive acreage"):
+        model.resize({"wall.land." + ("width" if band.width else "span"): 2})

@@ -22,6 +22,29 @@ pressure geometry use the common reference radius. The negative
 [offset](prepared-wall.md#keep-a-plate-face-flush-at-a-thickness-step)
 keeps the outer surfaces flush.
 
+### Size a land alongside its panel
+
+```python
+base = ts.Assembly({"wall": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+model = base.fourier(orders=range(0, 81, 10), lands={"wall": bands})
+print(model.dimensions, model.mass_gradient())
+changed = model.resize({
+    "wall.thickness": 0.0022,
+    "wall.land.width": 0.068,
+    "wall.land.thickness": 0.0044,
+    "wall.land.offset": -0.0011,
+})
+print(model.mass, changed.mass)
+```
+
+Here an extra millimeter **of width** on all ten strips replaces
+0.04 m² of sheet. It adds 0.216 kg, the difference in thickness times
+the displaced area and the density. An extra millimeter **of gauge**
+on the original lands adds 8.1 kg. The angle changes neither mass nor
+replaced area. The meridian, supports, count and Fourier orders stay
+fixed in `resize`. Change the count with a new `Land` and check that
+the selected orders can resolve the new layout.
+
 Place the first center at `angle` in radians. The others follow at
 \(2\pi/\mathrm{count}\). Choose either a fixed arc `width`, with included
 angle \(w/r\) on every ring, or a fixed `span` in radians. The distinction

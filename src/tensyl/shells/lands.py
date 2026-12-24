@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -63,6 +63,24 @@ class Land:
     def period(self) -> float:
         """Angular spacing of neighboring band centers, in radians."""
         return 2 * np.pi / self.count
+
+    @property
+    def dimensions(self) -> dict[str, float]:
+        """Continuous dimensions at fixed count, including the land stock."""
+        if self.width is not None:
+            extent = {"width": self.width}
+        else:
+            assert self.span is not None
+            extent = {"span": self.span}
+        return {**extent, "angle": self.angle, **self.section.dimensions}
+
+    def resize(self, **dimensions: float) -> Land:
+        """Update the strip on the same datum, preserving count and extent convention."""
+        if not dimensions or not dimensions.keys() <= self.dimensions.keys():
+            raise ValueError(f"Choose at least one dimension from {tuple(self.dimensions)}.")
+        drawing = {k: dimensions.pop(k) for k in self.section.dimensions if k in dimensions}
+        section = self.section.resize(**drawing) if drawing else self.section
+        return replace(self, section=section, **dimensions)
 
     def aperture(self, radius: ArrayLike) -> FloatArray:
         """Included angle of one band at each radius. Angles are in radians."""

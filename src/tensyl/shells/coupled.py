@@ -274,6 +274,8 @@ class HarmonicModel:
         for name, land in self.lands.items():
             if name not in parts or not isinstance(land, Land):
                 raise ValueError(f"Expected a Land on a part in {tuple(parts)}.")
+            if f"{name}.land" in parts:
+                raise ValueError(f"Part name {name}.land conflicts with the land on {name}.")
             if land.count % self.repeats:
                 raise ValueError(f"Part {name!r} does not repeat on the selected angular sector.")
             masses[name] = land.mass(parts[name])
@@ -288,6 +290,57 @@ class HarmonicModel:
 
     def __repr__(self):
         return f"HarmonicModel(orders={self.orders}, angles={self.angles}, repeats={self.repeats})"
+
+    @property
+    def dimensions(self) -> dict[str, float]:
+        """Continuous drawing parameters. Use part.land.* for the replacing strip."""
+        values = self.base.dimensions
+        for part, land in self.lands.items():
+            for name, x in land.dimensions.items():
+                values[f"{part}.land.{name}"] = x
+        return values
+
+    def resize(self, dimensions: Mapping[str, float]) -> HarmonicModel:
+        """Change one or more wall or land dimensions at fixed orders, mesh and supports."""
+        if not isinstance(dimensions, Mapping) or not dimensions:
+            raise ValueError("Supply a nonempty mapping from dimension names to scalar values.")
+        known = self.dimensions
+        changed = {}
+        updates: dict[str, dict[str, float]] = {}
+        for name, value in dimensions.items():
+            if name not in known:
+                raise ValueError(f"Unknown dimension {name!r}. Choose from {tuple(known)}.")
+            prefix, _, key = name.rpartition(".")
+            if prefix in self.base.assembly.parts:
+                changed[name] = value
+            else:
+                updates.setdefault(prefix.removesuffix(".land"), {})[key] = value
+        base = self.base.resize(changed) if changed else self.base
+        lands = dict(self.lands)
+        for part, fields in updates.items():
+            lands[part] = lands[part].resize(**fields)
+        return base.fourier(orders=self.orders, angles=self.angles, lands=lands)
+
+    def mass_gradient(self) -> dict[str, float]:
+        """Reference-area mass derivative, subtracting the displaced acreage."""
+        if self.mass is None:
+            raise ValueError("Assembly mass requires density on every section and land.")
+        result = self.base.mass_gradient()
+        for part, land in self.lands.items():
+            shell = self.base.assembly.parts[part]
+            area = land.area(shell)
+            for name in shell.section.dimensions:
+                result[f"{part}.{name}"] *= 1 - area / shell.area
+            key = "width" if land.width is not None else "span"
+            assert land.section.areal_mass is not None and shell.section.areal_mass is not None
+            contrast = land.section.areal_mass - shell.section.areal_mass
+            result[f"{part}.land.{key}"] = area * contrast / land.dimensions[key]
+            result[f"{part}.land.angle"] = 0.0
+            if land.section.dimensions:
+                for name, d in land.section.derivatives().items():
+                    assert d.areal_mass is not None
+                    result[f"{part}.land.{name}"] = d.areal_mass * area
+        return result
 
     def _layout(self, case):
         key = (case.caps, bool(case.axial_force))
