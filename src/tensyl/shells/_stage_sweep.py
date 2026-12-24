@@ -136,34 +136,6 @@ class StageDesigns:
                                 )
                                 if not report.resolved:
                                     data["diagnostic"] = report.diagnostic or report.status
-                            if trial is not None:
-                                check = state.stability(orders=trial)
-                                data.update(
-                                    checked_orders=list(check.orders),
-                                    orders_positive=bool(check.ratio > 0)
-                                    if hasattr(check, "ratio")
-                                    else check.positive_definite,
-                                )
-                                if hasattr(check, "nonpositive"):
-                                    data["nonpositive_orders"] = list(check.nonpositive)
-                                elif (
-                                    hasattr(check, "blocks")
-                                    and all(len(group) == 1 for group in check.blocks)
-                                    and check.positive_definite is not None
-                                ):
-                                    data["nonpositive_orders"] = [
-                                        group[0]
-                                        for group, ok in zip(
-                                            check.blocks, check.positive, strict=True
-                                        )
-                                        if not ok
-                                    ]
-                                if getattr(check, "equilibrium_residual", 0) > 1e-5:
-                                    data.update(
-                                        converged=False,
-                                        status="unresolved_equilibrium",
-                                        diagnostic="unresolved_equilibrium",
-                                    )
                         else:
                             run = model.capability(test, preload=case, preload_loads=f, **options)
                             data.update(
@@ -196,6 +168,32 @@ class StageDesigns:
                         for key, location in peaks.items():
                             for axis in ("u", "theta", "fiber", "member", "side"):
                                 data[f"{key}.{axis}"] = getattr(location, axis)
+                        if trial is not None:
+                            check = state.stability(orders=trial)
+                            data.update(
+                                checked_orders=list(check.orders),
+                                orders_positive=bool(check.ratio > 0)
+                                if hasattr(check, "ratio")
+                                else check.positive_definite,
+                            )
+                            if hasattr(check, "nonpositive"):
+                                data["nonpositive_orders"] = list(check.nonpositive)
+                            elif (
+                                hasattr(check, "blocks")
+                                and all(len(group) == 1 for group in check.blocks)
+                                and check.positive_definite is not None
+                            ):
+                                data["nonpositive_orders"] = [
+                                    group[0]
+                                    for group, ok in zip(check.blocks, check.positive, strict=True)
+                                    if not ok
+                                ]
+                            if getattr(check, "equilibrium_residual", 0) > 1e-5:
+                                data.update(
+                                    converged=False,
+                                    status="unresolved_equilibrium",
+                                    diagnostic="unresolved_equilibrium",
+                                )
                     except (
                         ArithmeticError,
                         RuntimeError,

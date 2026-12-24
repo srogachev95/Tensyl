@@ -365,6 +365,14 @@ reciprocal linear problem adds twice its sampled operator scale when
 searching for the largest eigenvalue without a land correction.
 Always evaluate the final work and residual on the original operator.
 
+The spectrum of a lightly loaded panel can be tightly grouped near
+the unloaded ratio of one. If a restarted iteration stalls with at
+most 256 free coordinates, Tensyl retries with space for the entire
+basis. A six-element barrel with one loaded arc checks this result
+against a dense symmetric eigensolve. When a stability check still
+fails, a sweep retains the service probes and marks that row as
+unconverged.
+
 ## Separate the sector phases
 
 An equilibrium with six identical sectors can lose stiffness in a mode

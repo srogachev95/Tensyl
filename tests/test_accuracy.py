@@ -141,6 +141,7 @@ def test_selected_levels_keep_the_physical_arc_and_angular_budget():
         assert not any(rows["converged"])
         assert rows["seam.change"].null_count() == 2
         assert rows["elements"].to_list() == [3, 6]
+        assert rows["orders_positive"].to_list() == [True, True], rows["diagnostic"]
         for factor, value in zip([1, 2], rows["seam"], strict=True):
             mesh = model if factor == 1 else model.refine(factor)
             point = mesh.fourier(orders=range(3)).solve(case, loads=[action])
@@ -150,3 +151,19 @@ def test_selected_levels_keep_the_physical_arc_and_angular_budget():
     )
     assert sequence["pull"].model.orders == (0, 1, 2)
     assert sequence["next"].model.orders == (0, 3, 6)
+
+
+def test_clustered_low_load_tangent_matches_the_full_matrix():
+    from tensyl.shells._matrix_free import CoupledTangent
+
+    chain, _ = models(contrast=1.5)
+    action = ts.RingLoad(at="end", pattern=ts.Pattern(span=0.55), cosine=(1200, 0, 0))
+    fixed = chain.refine(2).fourier(orders=range(3))
+    state = fixed.solve(ts.Case(name="pull"), loads=[action])
+    tangent = CoupledTangent(state, range(3))
+    tangent.prepare()
+    matrix = tangent @ np.eye(tangent.shape[0])
+    value = np.linalg.eigvalsh(matrix)[0]
+    checked = state.stability(orders=range(3))
+    assert checked.ratio == pytest.approx(value, rel=2e-7)
+    assert checked.residual < 1e-6

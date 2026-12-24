@@ -405,12 +405,22 @@ def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
     # restart space saves storage and products (benchmarks/cyclic.py).
     # Restore the wider basis for clusters within one family.
     first = min(24, subspace) if family and subspace else subspace
-    try:
-        v = search(first)
-    except ArithmeticError as exc:
-        if first == subspace or not isinstance(exc.__cause__, ArpackNoConvergence):
-            raise
-        v = search(subspace)
+    # Small, lightly loaded shells can have a cluster very near the
+    # unloaded quotient. On the six-element arc test even 72 vectors
+    # sometimes stalled. A final unrestarted subspace costs at most
+    # 256**2 doubles (512 KiB) for the basis, independent of larger runs.
+    widths = [first]
+    if first != subspace:
+        widths.append(subspace)
+    if operator.shape[0] <= 256 and subspace != operator.shape[0]:
+        widths.append(operator.shape[0])
+    for width in widths:
+        try:
+            v = search(width)
+            break
+        except ArithmeticError as exc:
+            if width == widths[-1] or not isinstance(exc.__cause__, ArpackNoConvergence):
+                raise
     work = operator @ v
     ratio = float(np.dot(v, work) / np.dot(v, v))
     error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))

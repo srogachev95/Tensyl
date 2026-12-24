@@ -70,3 +70,21 @@ def test_service_screen_separates_order_two_and_open_rim():
     stage = tank().prepare(supports={"base": ts.Edge.clamped()})
     open_rim = stage.solve(ts.Case(name="open", walls={"dome": -1e4}))
     assert open_rim.stability(orders=[0, 1]).positive_definite is None
+
+
+def test_failed_screen_keeps_equilibrated_readings():
+    from tests.test_accuracy import models
+
+    _, stage = models()
+    model = stage.fourier((0, 3))
+    sweep = model.designs(
+        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
+    )
+    case = ts.Case(name="pull")
+    action = ts.Action("b.end", axial=3e3)
+    seam = ts.Probe("b", "N11", u=0.5, region="seam")
+    data = sweep.solve(case, loads={"pull": [action]}, probes={"seam": seam}, orders=[0, 1])
+    row = data.row(0, named=True)
+    assert row["status"] == "error" and not row["converged"]
+    assert "equilibrium orders" in row["diagnostic"] and row["orders_positive"] is None
+    assert row["seam"] == pytest.approx(seam(model.solve(case, loads=[action])), rel=1e-8)
