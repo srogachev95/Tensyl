@@ -11,4 +11,6 @@
         - laminate_plate
         - layup
 
+::: tensyl.materials.laminates.PlateLayer
+
 ::: tensyl.materials.laminate_thermal_resultants

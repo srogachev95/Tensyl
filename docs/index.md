@@ -43,7 +43,7 @@ shows what to check before using either result.
 | How do I describe a physical wall? | [Materials](user-guide/materials-and-laminates.md), [sections](user-guide/beam-sections-and-cells.md), [patterns](user-guide/rib-patterns.md) |
 | How do I apply pressure, temperature and bending? | [Pressure equilibrium](user-guide/equilibrium.md), [coupled harmonics](user-guide/coupled.md) |
 | What determines accuracy? | [Shell energy](theory/shell-energy.md), [grid spacing and wavelengths](user-guide/resolution.md), [verification](validation/index.md) |
-| What does a particular function accept? | [API reference](api/core.md) |
+| What does a particular function accept? | [Shells](api/shells.md), [walls](api/cells-and-sections.md), [studies and sensitivities](api/studies.md) and [core types](api/core.md) |
 
 <span id="what-tensyl-is-not"></span>
 The shell model is for preliminary design. Smearing loses the position

@@ -12,6 +12,11 @@
         - PreparedSection
         - SectionState
         - MemberResponse
+        - LoadSplit
+
+::: tensyl.walls.state.principal_stresses
+
+::: tensyl.walls.state.von_mises
 
 ## Thin-wall sections
 
@@ -19,6 +24,7 @@
     options:
       show_source: false
       members:
+        - BeamProfile
         - BeamSection
         - ThinWallSegment
         - SectionProperties
