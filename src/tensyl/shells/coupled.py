@@ -210,7 +210,10 @@ class HarmonicSolution(FieldQueries):
         eta = eta.reshape(coords.shape + (6,))
         section = shell.section
         if part in self.model.lands:
-            section = self.model.lands[part]._section(section, positions.radius, angles, region)
+            land = self.model.lands[part]
+            region = land._region(positions.radius, angles, region)
+            if region == "land":
+                section = land.section
         elif region is not None:
             raise ValueError("Choose a region only on a part with longitudinal lands.")
         state = section.evaluate(
@@ -231,6 +234,7 @@ class HarmonicSolution(FieldQueries):
             _readonly(np.asarray(positions.radius)),
             _readonly(displacement.reshape(coords.shape + (3,))),
             _readonly(angles.copy()),
+            region,
         )
 
 

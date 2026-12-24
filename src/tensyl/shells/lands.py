@@ -112,7 +112,7 @@ class Land:
     def _edge_tol(theta):
         return np.finfo(float).eps * 16 * np.maximum(1.0, np.abs(theta))
 
-    def _section(self, default, radius, theta, region):
+    def _region(self, radius, theta, region) -> Region:
         d = self._distance(radius, theta)
         tol = self._edge_tol(theta)
         if region is None:
@@ -126,7 +126,7 @@ class Land:
             raise ValueError("Choose land or acreage.")
         if np.any((d if region == "land" else -d) > tol):
             raise ValueError(f"Station outside the requested {region} region.")
-        return self.section if region == "land" else default
+        return region
 
     def _intervals(self, radius, repeat, region):
         """Centers and included angle on one retained sector, for quadrature and sampling."""
@@ -139,6 +139,15 @@ class Land:
         if region != "land":
             raise ValueError("Choose land or acreage.")
         return centers, width
+
+    def _grid(self, radius, repeat, region, angles):
+        """At least four divisions in each strip, including both edges."""
+        centers, width = self._intervals(radius, repeat, region)
+        n = max(4, int(np.ceil(angles * np.max(width) / (self.period * len(centers)))))
+        # Reuse a single angular basis where the width is constant.
+        if np.ptp(width) == 0.0:
+            radius = np.ravel(radius)[0]
+        return self._points(radius, repeat, region, np.linspace(-1.0, 1.0, n + 1))
 
     def _points(self, radius, repeat, region, abscissa):
         centers, width = self._intervals(radius, repeat, region)

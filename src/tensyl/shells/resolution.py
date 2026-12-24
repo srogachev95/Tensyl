@@ -42,6 +42,7 @@ class Resolution:
     elements_per_half_wave: float | None
     findings: tuple[str, ...]
     strain_jump: float | None = None
+    region: str | None = None
 
     @property
     def half_wave(self) -> tuple[float, float] | None:
@@ -123,8 +124,11 @@ def _report(
     thresholds,
     elements=None,
     strain_jump: float | None = None,
+    section: PreparedSection | None = None,
+    region=None,
 ):
-    section = mesh.assembly.parts[part].section
+    if section is None:
+        section = mesh.assembly.parts[part].section
     pitch, source, height = _geometry(section)
     bounds = mesh.assembly.parts[part].stations
     u = np.r_[bounds, 0.5 * (bounds[:-1] + bounds[1:])]
@@ -133,6 +137,8 @@ def _report(
     p_ratio = None if pitch is None else (float(ks * pitch[0]), float(kh * pitch[1]))
     response_ratio = None
     findings: list[str] = []
+    if region is not None:
+        findings.append("review_land_boundary")
     if height is None:
         findings.append("height_unknown")
     elif h_ratio is not None and h_ratio >= thresholds.h_over_R:
@@ -168,6 +174,7 @@ def _report(
         elements,
         tuple(dict.fromkeys(findings)),
         strain_jump,
+        region,
     )
 
 
@@ -215,7 +222,29 @@ def mode_resolution(mesh: Mesh, orders, amplitude, thresholds: ValidityThreshold
     return tuple(reports)
 
 
-def _strain_rates(mesh, state, period):
+def _strip_rates(elastic, theta, radius, s_step, copies):
+    """Within-strip gradients, with a moving-boundary correction on a head."""
+    shape = (*radius.shape, copies, -1)
+    angles = theta.reshape(shape)
+    y = elastic.reshape(*shape, elastic.shape[-1])
+    step = np.diff(angles, axis=3)
+    if np.any(step <= 0.0):
+        raise ValueError("A land or its adjacent panel is too narrow to sample.")
+    dtheta = np.diff(y, axis=3) / step[..., None]
+    hoop = np.linalg.norm(dtheta, axis=-1) / radius[..., None, None]
+    # Compare at fixed azimuth. As r changes, the physical edges of a
+    # fixed-width region move in theta. Subtract dY/dtheta * dtheta
+    # from the increment following each sample line.
+    delta = np.diff(y, axis=1)
+    drift = np.diff(angles, axis=1)
+    if np.any(drift):
+        gradient = np.gradient(y, axis=3, edge_order=2) / step[..., :1, None]
+        delta -= (gradient[:, 1:] + gradient[:, :-1]) * 0.5 * drift[..., None]
+    ds = np.linalg.norm(delta, axis=-1) / s_step[..., None, None]
+    return np.max(ds), np.max(hoop)
+
+
+def _strain_rates(mesh, state, period, copies):
     """Peak one-sided rates in the section's elastic energy norm.
 
     Whiten mechanical resultants with ABD = L L.T, so ||L^-1 r||²
@@ -231,16 +260,25 @@ def _strain_rates(mesh, state, period):
     u = state.u[:, :, 0]
     profile = mesh.assembly.at(state.part, u=u)
     s_step = np.diff(u, axis=1) * mesh.assembly.at(state.part, u=0.5 * (u[:, :-1] + u[:, 1:])).speed
-    linear_density = profile.radius * np.mean(magnitude**2, axis=2)
+    if copies:
+        shape = (*u.shape, copies, -1)
+        energy = np.trapezoid(magnitude.reshape(shape) ** 2, state.theta.reshape(shape), axis=3)
+        linear_density = profile.radius * energy.sum(axis=2) / period
+    else:
+        linear_density = profile.radius * np.mean(magnitude**2, axis=2)
     work = 0.5 * float(np.sum(s_step * (linear_density[:, :-1] + linear_density[:, 1:])))
     if peak == 0:
         return work, None, None, None
     i, j, _ = np.unravel_index(np.argmax(magnitude), magnitude.shape)
     peak_u = float(u[i, j]) if np.ptp(magnitude) > 1e-10 * peak else None
-    ds = np.linalg.norm(np.diff(elastic, axis=1), axis=-1) / s_step[:, :, None]
-    meridian = float(np.max(ds) / peak)
-    hoop = 0.0
-    if elastic.shape[2] > 1:
+    if copies:
+        s, h = _strip_rates(elastic, state.theta, profile.radius, s_step, copies)
+        meridian, hoop = float(s / peak), float(h / peak)
+    else:
+        ds = np.linalg.norm(np.diff(elastic, axis=1), axis=-1) / s_step[:, :, None]
+        meridian = float(np.max(ds) / peak)
+        hoop = 0.0
+    if not copies and elastic.shape[2] > 1:
         delta = np.roll(elastic, -1, axis=2) - elastic
         step = profile.radius[:, :, None] * (period / elastic.shape[2])
         rate = np.divide(
@@ -259,10 +297,13 @@ def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
     rates = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:
-        state = solution.sample(name, samples_per_element=samples, angles=angles)
-        rates[name] = _strain_rates(mesh, state, period)
-        if on_sample is not None:
-            on_sample(state)
+        land = getattr(solution.model, "lands", {}).get(name)
+        copies = land.count // solution.model.repeats if land else 0
+        for region in ("acreage", "land") if land else (None,):
+            state = solution.sample(name, region=region, samples_per_element=samples, angles=angles)
+            rates[name, region] = (*_strain_rates(mesh, state, period, copies), state.section)
+            if on_sample is not None:
+                on_sample(state)
     total = sum(row[0] for row in rates.values())
     return tuple(
         _report(
@@ -274,6 +315,8 @@ def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
             rate,
             thresholds,
             strain_jump=jump,
+            section=section,
+            region=region,
         )
-        for name, (work, peak, rate, jump) in rates.items()
+        for (name, region), (work, peak, rate, jump, section) in rates.items()
     )

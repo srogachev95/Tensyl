@@ -46,6 +46,10 @@ def test_two_thicknesses_under_equal_strain():
     table = solution.pickup("wall", u=[0.25, 0.5, 1])
     np.testing.assert_allclose(table["pickup"], 2, rtol=1e-12)
     np.testing.assert_allclose(table["land_share"], 0.004 * 10 * 0.075 / area, rtol=1e-12)
+    # At equal strain the energy ratio also follows from area alone.
+    panel, seam = solution.resolution()
+    assert seam.participation == pytest.approx(0.004 * 10 * 0.075 / area, rel=1e-12)
+    assert panel.participation + seam.participation == pytest.approx(1.0)
     total = table["land_force"] + table["acreage_force"]
     np.testing.assert_allclose(total, expected / (1 + eps), rtol=1e-12)
     assert solution.pickup("wall", u=0.5, by_land=True)["copies"].to_list() == [10]
@@ -184,3 +188,71 @@ def test_bending_preserves_signed_patch_forces_and_flags_cancellation():
         state.pickup("wall", u=[[0.2, 0.5]])
     with pytest.raises(ValueError, match="quadrature"):
         state.pickup("wall", u=[0.2], quadrature=-1)
+
+
+def test_strength_replays_both_sections_and_restricts_members_to_acreage():
+    drawing = ts.Orthogrid(
+        skin_thickness=0.002,
+        total_height=0.02,
+        stringers=ts.Ribs(width=0.002, pitch=0.09),
+        rings=ts.Ribs(width=0.002, pitch=0.12),
+        side="inward",
+        material=METAL,
+    )
+    base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4.0), section=ts.prepare(drawing), n=8)
+    land = replace(BANDS, angle=0.119)
+    model = base.fourier(orders=[0, 5, 10], lands={"wall": land})
+    r = model.solve(FILL)
+    with pytest.raises(ValueError, match="region"):
+        r.sample("wall")
+    a = r.sample("wall", region="land")
+    b = r.sample("wall", region="acreage")
+    assert a.region == "land" and b[0].region == "acreage"
+    # Two copies per retained sector. The last point of each land is
+    # the first point of the following acreage on every cone station.
+    np.testing.assert_allclose(a.theta[:, :, a.shape[2] // 2 - 1], b.theta[:, :, 0], atol=2e-15)
+    np.testing.assert_allclose(
+        a.theta[:, :, 0], land.angle - 0.0375 / a.radius[:, :, 0], atol=1e-15
+    )
+    np.testing.assert_allclose(a.strain[:, :, a.shape[2] // 2 - 1], b.strain[:, :, 0], atol=1e-14)
+    reports = r.resolution()
+    assert [s.region for s in reports] == ["acreage", "land"]
+    assert reports[0].pitch == (0.12, 0.09) and reports[1].pitch is None
+    assert sum(s.participation for s in reports) == pytest.approx(1.0)
+    table = r.strength()
+    assert set(table["region"]) == {"land", "acreage"}
+    for row in table.iter_rows(named=True):
+        assert "review_land_boundary" in row["diagnostic"]
+        if row["feature"] == "member":
+            assert row["region"] == "acreage"
+        if row["quantity"] not in ("N11", "M22", "sigma11", "axial_stress"):
+            continue
+        fiber = row["fiber"]
+        probe = ts.Probe(
+            "wall",
+            row["quantity"],
+            u=row["u"],
+            theta=row["theta"],
+            side=row["side"],
+            region=row["region"],
+            fiber=fiber,
+            member=row["label"] if row["feature"] == "member" else None,
+        )
+        assert probe(r) == pytest.approx(row["value"], rel=1e-9, abs=1e-7)
+    with pytest.raises(ValueError, match="same longitudinal"):
+        ts.strength([r, base.solve(replace(FILL, name="uniform"))])
+
+
+def test_strip_spatial_rates_exclude_taper_motion_and_other_strips():
+    from tensyl.shells.resolution import _strip_rates
+
+    radius = np.linspace(1.0, 1.5, 8)[None, :]
+    theta = BANDS._grid(radius, 2, "land", 60)
+    # Gradient in a linear field with a different constant in each
+    # disconnected strip. Fixed-theta derivative should vanish exactly.
+    values = (
+        2 * theta[..., None] + np.repeat(np.arange(5), theta.shape[2] // 5)[None, None, :, None]
+    )
+    ds, hoop = _strip_rates(values, theta, radius, np.diff(radius, axis=1), 5)
+    assert ds == pytest.approx(0.0, abs=1e-12)
+    assert hoop == pytest.approx(2.0, abs=1e-12)

@@ -14,6 +14,7 @@ from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution
 if TYPE_CHECKING:
     import polars as pl
 
+    from tensyl.shells.lands import Region
     from tensyl.shells.loads import Case
     from tensyl.shells.probe import Probe
     from tensyl.shells.sensitivity import Linearization
@@ -155,19 +156,26 @@ class FieldQueries:
         )
 
     def sample(
-        self, part: str, *, samples_per_element: int = 4, angles: int | None = None
+        self,
+        part: str,
+        *,
+        samples_per_element: int = 4,
+        angles: int | None = None,
+        region: Region | None = None,
     ) -> ShellState:
         """Return (element, meridian sample, angle) states, including both sides of nodes.
 
         The default is one angle for order zero, otherwise at least 16 per
         shortest displacement wave on one retained sector. Angles exclude
         the duplicate endpoint. Coupled samples omit the exact pole.
+
+        For a part with longitudinal lands, choose land or acreage. Each
+        region includes both bounding lines, with at least four intervals
+        per strip. angles sets the target spacing over the whole sector.
         """
         from tensyl.shells.solution import ShellState, _strain
         from tensyl.walls.state import _readonly
 
-        if part in getattr(self.model, "lands", {}):
-            raise ValueError("Use at() to read each region of a shell with lands.")
         shell, local, theta = _sampling(self, part, samples_per_element, angles)
         base = base_model(self)
         model = self.model
@@ -178,7 +186,17 @@ class FieldQueries:
         mesh = base._mesh
         local_q = self._local()[mesh.spans[part]]
         linear = self.geometry == "linear"
-        dims = (*u.shape, len(theta))
+        section = shell.section
+        land = getattr(model, "lands", {}).get(part)
+        if land is not None:
+            if region not in ("land", "acreage"):
+                raise ValueError("Choose region='land' or 'acreage' to sample this part.")
+            if region == "land":
+                section = land.section
+            theta = land._grid(profile.radius, model.repeats, region, len(theta))
+        elif region is not None:
+            raise ValueError("Choose a region only on a part with longitudinal lands.")
+        dims = (*u.shape, theta.shape[-1])
 
         def grid(array):
             return _readonly(np.broadcast_to(array[..., None], dims))
@@ -195,7 +213,7 @@ class FieldQueries:
             eta, displacement = _harmonics.response(
                 value[:, :, None], ref[:, :, None, :], model.orders, theta, self.geometry
             )
-        state = shell.section.evaluate(
+        state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
             delta_temperature=self.case.delta_temperature,
@@ -213,6 +231,7 @@ class FieldQueries:
             grid(profile.radius),
             _readonly(displacement),
             _readonly(np.broadcast_to(theta, dims)),
+            region,
         )
 
     def resolution(

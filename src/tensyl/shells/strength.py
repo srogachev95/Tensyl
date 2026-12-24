@@ -101,7 +101,7 @@ def strength(
 
     Supply one solution, an iterable, or the mapping from solve_many. Every
     row keeps case, part, component, zero-based element and feature index,
-    datum offset z where applicable, station u, angle in radians and side
+    datum offset z where applicable, station u, angle in radians, region and side
     for exact replay with at(). Missing physical information and smearing
     findings stay in diagnostic. The first sample wins ties. The table
     contains nominal linear elastic stresses and no material allowables.
@@ -130,18 +130,20 @@ def strength(
         raise ValueError("Use unique case names for a strength envelope.")
     if any(base_model(s).assembly is not base_model(items[0]).assembly for s in items):
         raise ValueError("Use solutions for the same assembly in one strength envelope.")
+    if any(getattr(s.model, "lands", {}) != getattr(items[0].model, "lands", {}) for s in items):
+        raise ValueError("Use the same longitudinal lands in one strength envelope.")
     output = []
     for solution in items:
         by_part = {}
 
         def collect(state, destination=by_part):
-            destination[state.part] = _rows(state, axes)
+            destination[state.part, state.region] = _rows(state, axes)
 
         reports = strain_resolution(
             solution, samples_per_element, angles, thresholds, on_sample=collect
         )
         for report in reports:
-            rows, missing = by_part[report.part]
+            rows, missing = by_part[report.part, report.region]
             flags = [*report.findings, *missing]
             if not solution.positive_definite:
                 flags.append("nonpositive_equilibrium_tangent")
@@ -159,6 +161,7 @@ def strength(
                     (
                         solution.case.name,
                         report.part,
+                        report.region,
                         *row,
                         solution.geometry,
                         *ratios,
@@ -172,6 +175,7 @@ def strength(
         schema={
             "case": pl.String,
             "part": pl.String,
+            "region": pl.String,
             "feature": pl.String,
             "index": pl.Int64,
             "label": pl.String,

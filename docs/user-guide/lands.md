@@ -158,3 +158,33 @@ definition as in [coupled stability](coupled.md).
 The last row still leaves a substantial imbalance. Repeat the checks over
 several order ranges and meridian meshes. Resolve the actual transition
 in a detailed model before using an edge stress to set a margin.
+
+### Find stresses on the correct side
+
+```python
+panel = state.sample("tube", region="acreage")
+land = state.sample("tube", region="land")
+extremes = state.strength()
+row = extremes.filter(region="land", quantity="sigma11", extreme="min").row(0, named=True)
+point = state.at(row["part"], u=row["u"], theta=row["theta"],
+                 side=row["side"], region=row["region"])
+print(row["fiber"], point.skin_stress(face=row["fiber"]))
+```
+
+The two grids include separate values at each shared edge. `side` selects
+the meridional element, while `region` chooses the angular side.
+[Strength envelopes](strength.md) include a `review_land_boundary` finding
+on both regions. Each section supplies only the features it contains.
+For example, a bare plate replacing orthogrid has face stresses, and the
+neighboring panel also has member stresses. `Probe` accepts the same
+`region` keyword for individual responses.
+
+`state.resolution()` samples each region with at least four intervals per
+strip. Its energy fractions use the physical angular extent. Compute
+angular differences within each strip separately, including when several
+copies occur in one sector. For a strip that narrows in angle as radius
+increases, subtract the change from following the moving sample position,
+\((\partial y/\partial\theta)\Delta\theta\), before estimating the
+meridional gradient at fixed azimuth. Refine both sample counts to check
+these estimates. They describe variation within a region and exclude the
+discontinuity at the edge.

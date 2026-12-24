@@ -18,6 +18,7 @@ from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.lands import Region
     from tensyl.shells.loads import Joint, RingReaction
     from tensyl.shells.stability import StabilityCheck
 
@@ -32,6 +33,7 @@ class ShellState(SectionState):
     radius: FloatArray
     displacement: FloatArray
     theta: FloatArray
+    region: Region | None = None
 
     def _select(self, index, vector):
         return {
@@ -137,6 +139,7 @@ class Solution(FieldQueries):
         u: ArrayLike,
         theta: ArrayLike = 0.0,
         side: Literal["left", "right"] = "right",
+        region: Region | None = None,
     ) -> ShellState:
         """Evaluate the solution at part fractions u, retaining the supplied shape.
 
@@ -146,6 +149,8 @@ class Solution(FieldQueries):
         can have two values at an element boundary. Pick the left or right
         element. At the two ends only the incident element is used.
         """
+        if region is not None:
+            raise ValueError("Choose a region only on a part with longitudinal lands.")
         coordinates, angles = np.broadcast_arrays(_real(u, "u"), _real(theta, "theta"))
         coords, positions, shell, ref, shape, elements = station(
             self.model, part, u=coordinates, side=side

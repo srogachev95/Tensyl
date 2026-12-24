@@ -12,6 +12,7 @@ from tensyl.walls.state import SectionState, von_mises
 
 if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicSolution
+    from tensyl.shells.lands import Region
     from tensyl.shells.solution import ShellState, Solution
 
 _DISPLACEMENT = ("axial", "radial", "circumferential")
@@ -38,6 +39,7 @@ class Probe:
     side: Literal["left", "right"] = "right"
     fiber: Literal["inward", "outward", "centroid"] | None = None
     member: int | str | None = None
+    region: Region | None = None
 
     def __post_init__(self):
         if not isinstance(self.part, str) or not self.part.strip():
@@ -48,6 +50,8 @@ class Probe:
             raise ValueError("Probe station u must lie in [0, 1].")
         if self.side not in ("left", "right"):
             raise ValueError("Choose the left or right element at a shared node.")
+        if self.region not in (None, "land", "acreage"):
+            raise ValueError("Choose land or acreage.")
         if self.quantity not in _QUANTITIES:
             raise ValueError(f"Unknown quantity {self.quantity!r}. Choose from {_QUANTITIES}.")
         if self.quantity == "axial_stress":
@@ -72,7 +76,9 @@ class Probe:
 
     def __call__(self, solution: Solution | HarmonicSolution) -> float:
         """Read this quantity directly from one equilibrium."""
-        state = solution.at(self.part, u=self.u, theta=self.theta, side=self.side)
+        state = solution.at(
+            self.part, u=self.u, theta=self.theta, side=self.side, region=self.region
+        )
         return float(self._read(state))
 
     def _read(self, state: ShellState):
