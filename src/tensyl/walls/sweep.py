@@ -26,6 +26,17 @@ _METRICS = (*_STIFFNESS, "areal_mass")
 type Columns = dict[str, NDArray]
 
 
+def _nominal(wall: Orthogrid):
+    return (
+        wall.skin_thickness,
+        wall.total_height,
+        wall.stringers.width,
+        wall.stringers.pitch,
+        wall.rings.width,
+        wall.rings.pitch,
+    )
+
+
 def _axis(value: ArrayLike | None, default: float, name: str) -> FloatArray:
     raw = np.asarray(default if value is None else value)
     if raw.dtype.kind not in "iuf":
@@ -111,7 +122,7 @@ def _metrics(
 
 
 def _matrix(data: Columns) -> FloatArray:
-    matrix = np.zeros((len(data["A11"]), 6, 6))
+    matrix = np.zeros((len(data["A11"]), 6, 6), dtype=data["A11"].dtype)
     for i, j, name in (
         (0, 0, "A11"),
         (1, 1, "A22"),
@@ -179,14 +190,7 @@ class OrthogridSweep:
             ring_width,
             ring_pitch,
         )
-        base = (
-            wall.skin_thickness,
-            wall.total_height,
-            wall.stringers.width,
-            wall.stringers.pitch,
-            wall.rings.width,
-            wall.rings.pitch,
-        )
+        base = _nominal(wall)
         axes = tuple(
             _axis(x, y, name) for x, y, name in zip(overrides, base, _DIMENSIONS, strict=True)
         )

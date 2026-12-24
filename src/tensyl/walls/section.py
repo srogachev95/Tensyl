@@ -18,6 +18,7 @@ from tensyl.homogenizers import EnergyHomogenizer, cell_thermal_resultants
 from tensyl.homogenizers.tangent_plane import _beam_stiffness, _member_transform
 from tensyl.materials import isotropic_plate
 from tensyl.materials.laminates import PlateLayer
+from tensyl.walls import _derivatives
 from tensyl.walls._layers import LayerMap, layer_map
 from tensyl.walls.drawing import Orthogrid, Skin
 from tensyl.walls.state import MemberResponse, SectionState, _components, _readonly, _real
@@ -55,6 +56,7 @@ class PreparedSection:
     assumptions: tuple[str, ...]
     thermal: ThermalResultants | None
     layers: tuple[PlateLayer, ...] = ()
+    _input_context: ValidityContext | None = field(default=None, repr=False)
     _stress: LayerMap | None = field(default=None, repr=False)
     cell: CanonicalUnitCell | None = None
     _members: FloatArray | None = field(default=None, repr=False)
@@ -82,6 +84,36 @@ class PreparedSection:
     def D(self) -> FloatArray:
         """Bending stiffness at fixed reference strain."""
         return self.abd[3:, 3:]
+
+    @property
+    def dimensions(self) -> dict[str, float]:
+        """Continuous dimensions with material, side and reference held fixed."""
+        return _derivatives.dimensions(self.wall)
+
+    def derivatives(self) -> dict[str, _derivatives.SectionDerivative]:
+        """Differentiate the drawing at fixed skin midplane and zero temperature change.
+
+        One entry per dimension. The thermal entry gives the derivative of
+        the load per unit change in temperature. Both pitches are continuous.
+        Choose integer rib counts separately and replay each resulting design.
+        """
+        return _derivatives.derivatives(self.wall)
+
+    def resize(self, **dimensions: float) -> PreparedSection:
+        """Change scalar drawing dimensions and prepare a fully independent section."""
+        from tensyl.core._validation import positive_number
+        from tensyl.walls.sweep import OrthogridSweep
+
+        available = self.dimensions
+        if not dimensions or not dimensions.keys() <= available.keys():
+            raise ValueError(f"Choose at least one dimension from {tuple(available)}.")
+        values = {k: positive_number(v, name=k) for k, v in dimensions.items()}
+        if isinstance(self.wall, Skin):
+            wall = replace(self.wall, thickness=values["thickness"])
+        else:
+            assert isinstance(self.wall, Orthogrid)
+            wall = OrthogridSweep(self.wall, **values).design(0)
+        return prepare(wall, context=self._input_context)
 
     @property
     def capabilities(self) -> tuple[str, ...]:
@@ -225,6 +257,7 @@ def prepare(
     For an imported matrix, supply thermal resultants for the entire
     section in the same frame and at the same datum.
     """
+    input_context = context
     if not isinstance(wall, (Orthogrid, Skin, CanonicalUnitCell, ABDStiffness)):
         raise TypeError("Expected a Skin, Orthogrid, CanonicalUnitCell or ABDStiffness.")
     if isinstance(wall, (Skin, Orthogrid)):
@@ -300,6 +333,7 @@ def prepare(
         thermal=thermal,
         cell=cell,
         layers=() if recovery is None else recovery.layers,
+        _input_context=input_context,
         _stress=recovery,
         _members=members,
         _projection=projection,
