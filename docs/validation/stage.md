@@ -148,3 +148,50 @@ still exceeded their defaults. The service job returned `partial` and
 `order_limit`. The mid-barrel hoop force changed by about 0.06% between
 the fixed six-order replay and the eight-order run. That small change at
 one probe does not establish the accuracy of the attachment response.
+
+## Enriched equilibrium on the wet stage
+
+The six-land service drawing above repeats every 60°. It has no
+attachment pads or localized ring load. The two tanks retain their
+partial inventories. Repeating sector equilibrium applies to this
+loading. A buckling perturbation can still break the symmetry.
+
+The following runs used the CPU on the same arm64 Mac. The two
+enriched runs used the same input digest, mesh and retained orders
+0 and 6. The first retained all six copies of each edge. The second
+represented one sector. Both used the same ideal elastic sections.
+
+| Equilibrium | Free coordinates | Angular points | First (s) | Warm (s) | Peak (GB) | Hoop force (N/m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uniform | 363 | 1 | 0.72 | 0.036 | 0.37 | 100,005.08 |
+| Six lands, ordinary Fourier | 1,071 | 49 | 2.96 | 1.43 | 0.87 | 116,741.86 |
+| Enriched, full ring | 13,815 | 510 | 81.69 | 85.34 | 7.20 | 99,999.54 |
+| Enriched, one sector | 3,195 | 85 | 5.31 | 3.43 | 1.71 | 99,999.54 |
+
+The full ring ran once after compilation. Other warm entries are
+medians of two repeats. Peak memory covers the Python process. The
+base reaction of 91,699.70948 N agrees with the independently summed
+wet and dry loads to within 0.000001 N. The two enriched hoop forces
+agree within 2 × 10⁻¹⁰ relative. The ordinary six-land run gives the
+same reaction with a different local force. Reaction balance alone
+cannot verify a local output. These fixed-order timings do not
+establish angular convergence or the cost of a full stability search.
+
+The separate eight-drawing sweep recorded 24 candidate evaluations
+over three levels. It took 13.69 s on the first pass and 2.82 s warm
+at a process peak of 1.67 GB. Five drawings passed the service
+constraint. The three lightest still needed refinement, leaving the
+winner open. Times include the complete sweep.
+
+The inputs, source revisions and measurements are recorded in
+`benchmarks/enriched_workflows.jsonl`. Run from the checkout with the
+solver dependencies installed. The full-ring baseline uses commit
+`044a9bf` with one repeat. The reduced run uses `ff3ec49`.
+
+```bash
+export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+uv run python benchmarks/patterned_stage.py uniform
+uv run python benchmarks/patterned_stage.py seams
+uv run python benchmarks/patterned_stage.py seams --enrichment fixed
+uv run python benchmarks/enriched_sweep.py
+```
