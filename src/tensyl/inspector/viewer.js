@@ -1,0 +1,675 @@
+const $ = (id) => document.getElementById(id);
+const source = JSON.parse($("data").textContent);
+const si = source.units === "SI";
+const length = si ? "m" : "in";
+const mass = si ? "kg" : "lbm";
+const unitScales = {
+  line: si ? [1e-3, "kN/m"] : [1, "lbf/in"],
+  moment: [1, si ? "N·m/m" : "lbf·in/in"],
+  stress: si ? [1e-6, "MPa"] : [1e-3, "ksi"],
+  force: [1, si ? "N" : "lbf"],
+  couple: [1, si ? "N·m" : "lbf·in"],
+  displacement: si ? [1e3, "mm"] : [1, "in"],
+  strain: [1e6, "µε"],
+  curvature: [1, "1/" + length],
+  relative: [1, "relative"],
+};
+const number = (v, d = 5) => (Number.isFinite(v) ? String(Number(v.toPrecision(d))) : "—");
+const degrees = (t) => number((t * 360) / TAU, 5) + "°";
+const words = (text) => text.replaceAll("_", " ");
+function node(tag, text, parent) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+function detail(label, value) {
+  node("dt", label, $("details"));
+  node("dd", value, $("details"));
+}
+function table(where, names, rows) {
+  const t = node("table", "", where);
+  const tr = node("tr", "", node("thead", "", t));
+  for (const label of names) node("th", label, tr);
+  const body = node("tbody", "", t);
+  for (const row of rows) {
+    const tr = node("tr", "", body);
+    for (const value of row) node("td", value ?? "—", tr);
+  }
+}
+function save(text, filename, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Expand real sine and cosine coefficients only for the mode under inspection.
+function readView(view) {
+  const mode = view.kind === "mode";
+  const rows = [];
+  const n = view.angles;
+  const segments = n === 1 ? 96 : n * view.repeats;
+  const motion = new Float64Array(3 * n * view.parts.reduce((t, p) => t + p.u.length, 0));
+  const count = 2 * view.orders.length - 1;
+  let maxRadius = 0,
+    maxMagnitude = 0;
+  const basis = [];
+  if (mode) {
+    for (let j = 0; j < n; j++) {
+      const theta = (j * TAU) / n;
+      const values = [1];
+      for (const order of view.orders.slice(1))
+        values.push(Math.cos(order * theta), Math.sin(order * theta));
+      basis.push(values);
+    }
+  }
+  $("part").replaceChildren();
+  for (const [part, p] of view.parts.entries()) {
+    node("option", p.name, $("part")).value = part;
+    const channels = mode ? [] : [p.values.axial, p.values.radial, p.values.circumferential].map(unpack);
+    const q = mode ? unpack(p.coefficients) : null;
+    for (let i = 0; i < p.u.length; i++) {
+      const start = rows.length * n;
+      for (let j = 0; j < n; j++) {
+        let mag = 0;
+        for (let c = 0; c < 3; c++) {
+          let u = 0;
+          if (mode) {
+            for (let k = 0; k < count; k++) u += q[(i * 3 + c) * count + k] * basis[j][k];
+          } else u = channels[c][i * n + j];
+          motion[(start + j) * 3 + c] = u;
+          mag += u * u;
+        }
+        maxMagnitude = Math.max(maxMagnitude, Math.sqrt(mag));
+      }
+      maxRadius = Math.max(maxRadius, p.r[i]);
+      const end = mode ? i === p.u.length - 1 : (i + 1) % view.samples === 0;
+      rows.push({
+        part,
+        local: i,
+        x: p.x[i],
+        r: p.r[i],
+        u: p.u[i],
+        end,
+        side: mode ? "node" : end ? "left" : "right",
+      });
+    }
+  }
+  if (mode && maxMagnitude > 0) {
+    for (let i = 0; i < motion.length; i++) motion[i] /= maxMagnitude;
+    maxMagnitude = 1;
+  }
+  return {
+    view,
+    mode,
+    rows,
+    n,
+    segments,
+    motion,
+    maxRadius,
+    maxMagnitude,
+    yaw: 0.54,
+    pitch: 0.26,
+    wire: $("wire").checked,
+    row: 0,
+    angle: 0,
+  };
+}
+
+let s;
+function selectField(key, first = false) {
+  const { rows, view, motion, n } = s;
+  const field = view.fields[key];
+  const [factor, unit] = unitScales[field.unit];
+  $("field").value = key;
+  s.field = field;
+  s.factor = factor;
+  s.unit = unit;
+  let min = Infinity,
+    max = -Infinity;
+  let values;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (s.mode) {
+      const c = ["axial", "radial", "circumferential", "magnitude"].indexOf(key);
+      row.values = new Float64Array(n);
+      for (let j = 0; j < n; j++) {
+        const k = (i * n + j) * 3;
+        row.values[j] = c === 3 ? Math.hypot(motion[k], motion[k + 1], motion[k + 2]) : motion[k + c];
+      }
+    } else {
+      if (row.local === 0) {
+        const text = view.parts[row.part].values[key];
+        values = text ? unpack(text) : null;
+      }
+      row.values = values?.subarray(row.local * n, (row.local + 1) * n);
+    }
+    if (!row.values) continue;
+    for (let j = 0; j < n; j++) {
+      const val = row.values[j];
+      if (val < min) {
+        min = val;
+        s.min = [i, j];
+      }
+      if (val > max) {
+        max = val;
+        s.max = [i, j];
+      }
+    }
+  }
+  s.palette = colourScale(min, max);
+  s.range = [min, max];
+  $("key").style.background = "linear-gradient(to right," + s.palette.stops.join(",") + ")";
+  $("low").textContent = number(s.palette.low * factor, 4);
+  $("mid").textContent = number(((s.palette.low + s.palette.high) * factor) / 2, 4);
+  $("high").textContent = number(s.palette.high * factor, 4) + " " + unit;
+  $("identity").textContent = field.label;
+  if (first || !rows[s.row].values) {
+    const hit = Math.abs(max) >= Math.abs(min) ? s.max : s.min;
+    s.row = hit[0];
+    s.angle = hit[1];
+  }
+  update();
+  project(s, false);
+}
+
+function choose(index) {
+  const view = source.views[index];
+  s = readView(view);
+  for (const [i, button] of [...$("cases").children].entries())
+    button.setAttribute("aria-pressed", String(i === index));
+  $("field").replaceChildren();
+  const groups = new Map();
+  let initial,
+    peak = -Infinity;
+  for (const [key, spec] of Object.entries(view.fields)) {
+    if (!groups.has(spec.group)) {
+      const group = node("optgroup", "", $("field"));
+      group.label = spec.group;
+      groups.set(spec.group, group);
+    }
+    node("option", spec.label, groups.get(spec.group)).value = key;
+    if (spec.key === "von_mises") {
+      for (const part of view.parts) {
+        if (!part.values[key]) continue;
+        for (const v of unpack(part.values[key])) {
+          if (v > peak) {
+            peak = v;
+            initial = key;
+          }
+        }
+      }
+    }
+  }
+  const { mode } = s;
+  $("station").max = s.rows.length - 1;
+  $("angular").hidden = s.n === 1;
+  $("angle").max = s.segments - 1;
+  $("scaleLabel").textContent = mode ? "Relative shape" : "Displacement scale";
+  $("amplify").value = mode ? 48 : 0;
+  amplify();
+  let label;
+  const c = view.case;
+  if (mode) {
+    label = (view.coupled ? "Dominant order " : "Order ") + view.order + " · " + words(view.search);
+    $("sub").textContent = "Relative mode shape · arbitrary phase and amplitude";
+  } else {
+    label = c.name + " · " + view.geometry + " equilibrium";
+    const info = [];
+    if (view.search) info.push(words(view.search) + " · last lower sample");
+    if (c.pressure) info.push(number(c.pressure * (si ? 1e-3 : 1)) + (si ? " kPa" : " psi"));
+    if (c.axial_force) info.push(number(c.axial_force * (si ? 1e-3 : 1)) + (si ? " kN" : " lbf"));
+    if (c.delta_temperature) info.push("ΔT " + number(c.delta_temperature) + (si ? " K" : " °F"));
+    info.push(view.orders.length === 1 ? "Axisymmetric" : "Orders " + view.orders.join(", "));
+    $("sub").textContent = info.join("  ·  ");
+  }
+  $("caption").textContent = label;
+  review();
+  selectField(mode ? "radial" : (initial ?? "N22"), true);
+}
+
+function amplify() {
+  const f = Number($("amplify").value) / 100;
+  s.scale = s.maxMagnitude ? (f * s.maxRadius * 0.38) / s.maxMagnitude : 0;
+  $("scale").textContent = s.mode ? number(f * 38, 3) + "% of radius" : number(s.scale, 4) + "×";
+}
+
+// Chart each side of a common node at its own sampled value.
+function profile() {
+  const canvas = $("plot");
+  const ctx = canvas.getContext("2d");
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight;
+  const dpi = 2;
+  canvas.width = w * dpi;
+  canvas.height = h * dpi;
+  ctx.scale(dpi, dpi);
+  ctx.font = "12px -apple-system,system-ui,sans-serif";
+  const { rows, range, angle, n, factor } = s;
+  const j = angle % n;
+  const start = rows[0].x,
+    lengthX = rows.at(-1).x - start;
+  const [min, max] = range;
+  const span = max - min || Math.max(1, Math.abs(min));
+  const left = Math.max(
+    42,
+    ...[min, max, (min + max) / 2].map((x) => ctx.measureText(number(x * factor, 4)).width + 12),
+  );
+  const right = w - 18;
+  const bottom = h - 28,
+    top = 16;
+  const x = (v) => left + ((v - start) / lengthX) * (right - left);
+  const y = (v) => top + (bottom - top) * (0.5 + ((min + max) / 2 - v) / span);
+  s.toX = (px) => start + clamp((px - left) / (right - left), 0, 1) * lengthX;
+  s.toY = y;
+  ctx.strokeStyle = css("line");
+  ctx.fillStyle = css("quiet");
+  ctx.textAlign = "right";
+  for (const v of min === max ? [min] : [min, (min + max) / 2, max]) {
+    ctx.beginPath();
+    ctx.moveTo(left, y(v));
+    ctx.lineTo(right, y(v));
+    ctx.stroke();
+    ctx.fillText(number(v * factor, 4), left - 8, y(v) + 4);
+  }
+  const ticks = w < 440 ? 3 : 6;
+  ctx.textAlign = "center";
+  for (let i = 0; i <= ticks; i++) {
+    const v = start + (lengthX * i) / ticks;
+    ctx.fillText(number(v, 4), x(v), h - 7);
+  }
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i].part !== rows[i - 1].part) {
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x(rows[i].x), top);
+      ctx.lineTo(x(rows[i].x), bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.strokeStyle = css("plot");
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  let last;
+  for (const r of rows) {
+    if (!r.values) {
+      last = null;
+      continue;
+    }
+    const xx = x(r.x),
+      yy = y(r.values[j]);
+    if (!last || last.end) ctx.moveTo(xx, yy);
+    else ctx.lineTo(xx, yy);
+    last = r;
+  }
+  ctx.stroke();
+  const r = rows[s.row];
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = css("focus");
+  ctx.beginPath();
+  ctx.moveTo(x(r.x), top - 4);
+  ctx.lineTo(x(r.x), bottom + 4);
+  ctx.stroke();
+  if (r.values) {
+    ctx.beginPath();
+    ctx.arc(x(r.x), y(r.values[j]), 4, 0, TAU);
+    ctx.fillStyle = css("focus");
+    ctx.fill();
+  }
+}
+
+function update() {
+  const { view, rows, row, angle, mode, unit, n, segments, factor } = s;
+  const r = rows[row],
+    part = view.parts[r.part],
+    res = view.resolution[r.part];
+  const theta = (TAU * angle) / segments;
+  $("part").value = r.part;
+  $("station").value = row;
+  $("angle").value = angle;
+  $("previous").disabled = row === 0;
+  $("next").disabled = row + 1 === rows.length;
+  $("position").textContent = number(r.x, 7) + " " + length;
+  $("azimuth").textContent = degrees(theta);
+  const value = r.values?.[angle % n];
+  $("value").textContent = value == null ? "Unavailable" : number(value * factor, 7);
+  $("unit").textContent = value == null ? "" : unit;
+  $("details").replaceChildren();
+  detail("Parameter u", number(r.u, 7));
+  detail("Radius", number(r.r, 6) + " " + length);
+  if (mode) {
+    detail("Node", r.local);
+    detail("Factor", number(view.factor, 7));
+    detail("Bracket", number(view.lower, 7) + " – " + number(view.upper, 7));
+    detail("Mode share", number(res.participation * 100, 4) + "%");
+    if (view.case.pressure && view.factor != null) {
+      const pressure = view.preload.pressure + view.factor * view.case.pressure;
+      detail("Ideal pressure", number(pressure * (si ? 1e-3 : 1), 6) + (si ? " kPa" : " psi"));
+    }
+  } else {
+    detail("Element / side", Math.floor(r.local / view.samples) + " / " + r.side);
+    detail("Energy share", number(res.participation * 100, 4) + "%");
+  }
+  detail(mode ? "Mode residual" : "Relative residual", number(view.residual, 3));
+  const flags = [];
+  const search = source.report?.jobs[view.name]?.stability;
+  if (!mode && !view.equilibrium_positive) flags.push("The retained tangent is not positive definite.");
+  if (search?.nonpositive?.length)
+    flags.push("Nonpositive orders " + search.nonpositive.join(", ") + ".");
+  if (search?.ratio != null) {
+    detail("Work ratio", number(search.ratio, 5));
+    detail("Wider residual", number(search.equilibrium_residual, 4));
+    if (search.ratio <= 0) flags.push("A nonpositive coupled direction was found.");
+  }
+  if (mode && view.coupled) detail("Wider residual", number(view.equilibrium_residual, 4));
+  if (mode && view.factor == null)
+    flags.push("Unresolved search. This trial shape carries no critical factor.");
+
+  if (value == null) flags.push("Gray parts have no matching feature.");
+  if (res.findings.length) flags.push("Review " + res.findings.map(words).join(", ") + ".");
+  if (part.missing.length) flags.push(part.missing.map(words).join(", ") + ".");
+  $("advice").textContent = flags.join(" ");
+  $("curve").textContent =
+    "Meridian · x (" + length + ")" + (n > 1 ? " at " + degrees(theta) : "") + " · " + unit;
+  profile();
+  selection(s);
+}
+
+function review() {
+  const { view, mode } = s;
+  $("review").textContent = mode ? "Mode resolution" : "Strain resolution";
+  $("coverage").textContent = mode
+    ? "Tested orders " + view.trial.join(", ")
+    : view.samples +
+      " samples per element · " +
+      view.angles +
+      " azimuth" +
+      (view.angles === 1 ? "" : "s") +
+      " per sector";
+  if (mode && view.trial.every((n, i, a) => n === a[0] + i))
+    $("coverage").textContent = "Tested orders " + view.trial[0] + " through " + view.trial.at(-1);
+  const rows = [];
+  const pair = (value) => (value ? value.map((x) => number(x, 4)).join(" / ") : "—");
+  for (const r of view.resolution)
+    rows.push([
+      r.part,
+      number(r.participation * 100, 4) + "%",
+      number(r.peak_u),
+      pair(r.pitch),
+      pair(r.p_over_R),
+      pair(r.p_over_response),
+      number(mode ? r.elements_per_half_wave : r.strain_jump, 4),
+      r.findings.map(words).join(", ") || "—",
+    ]);
+  $("checks").replaceChildren();
+  table(
+    $("checks"),
+    [
+      "Part",
+      mode ? "Mode share" : "Energy share",
+      "Peak u",
+      "Pitch (" + length + ")",
+      "Pitch / radius",
+      mode ? "Pitch / half wave" : "Pitch / strain length",
+      mode ? "Elements / half wave" : "Strain jump",
+      "Review",
+    ],
+    rows,
+  );
+  $("note").textContent =
+    "Pairs give meridian then hoop. A dash means unavailable or inapplicable. " +
+    (mode
+      ? "A mode is a relative perturbation of the ideal shell. "
+      : "Stresses are nominal values recovered from the smeared section. ") +
+    "Check local instability, joints and manufacturing details separately.";
+}
+
+function record() {
+  const report = source.report;
+  $("title").textContent = source.title;
+  document.title = source.title + " · Tensyl";
+  const info = [source.units];
+  if (report?.assembly) {
+    const a = report.assembly;
+    if (a.mass != null) info.push(number(a.mass, 6) + " " + mass);
+    info.push(Object.values(a.parts).reduce((t, v) => t + v.elements, 0) + " elements");
+  }
+  $("byline").textContent = info.join("  ·  ");
+  if (!report) return;
+  $("input").hidden = false;
+  $("input").onclick = () =>
+    save(JSON.stringify(report.input, null, 2), "study.json", "application/json");
+  $("stamp").textContent = "Input " + report.input_sha256.slice(0, 16) + " · Tensyl " + report.version;
+  $("stamp").title = report.input_sha256;
+  $("download").hidden = false;
+  $("download").onclick = () => save(JSON.stringify(report), "tensyl.result.json", "application/json");
+  function block(label, open = false) {
+    const details = node("details", "", $("tables"));
+    details.open = open;
+    node("summary", label, details);
+    const wrap = node("div", "", details);
+    wrap.className = "scroll";
+    return wrap;
+  }
+  function records(label, rows, open) {
+    const host = block(label, open);
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]);
+    const clean = (key, value) => {
+      if (key === "checked_orders" && Array.isArray(value) && value.every((v, i) => v === i))
+        return "0–" + value.at(-1);
+      if (typeof value === "number") return number(value, 7);
+      if (Array.isArray(value)) return value.join(", ") || "—";
+      return value;
+    };
+    table(
+      host,
+      cols.map(words),
+      rows.slice(0, 100).map((r) => cols.map((k) => clean(k, r[k]))),
+    );
+    if (rows.length > 100)
+      node(
+        "p",
+        "First 100 of " + rows.length + " rows. Download the JSON for the complete table.",
+        host,
+      );
+  }
+  const errors = [];
+  for (const [name, job] of Object.entries(report.jobs)) {
+    if (job.error) errors.push(name + " — " + job.error.message);
+    else if (job.status !== "computed") errors.push(name + " — " + job.status);
+    if (job.probes && Object.keys(job.probes).length) {
+      const readings = Object.entries(job.probes).map(([name, value]) => {
+        const p = report.input.probes[name];
+        return {
+          name,
+          part: p.part,
+          u: p.u,
+          side: p.side,
+          theta: p.theta,
+          quantity: p.quantity,
+          member: p.member,
+          fiber: p.fiber,
+          value,
+        };
+      });
+      records(name + " · Probe readings in model units", readings, true);
+    }
+    if (job.rows)
+      records(
+        name + " · " + job.converged + " of " + job.rows.length + " rows converged",
+        job.rows,
+        true,
+      );
+    if (job.derivatives) records(name + " · Sensitivities", job.derivatives, false);
+    if (job.strength) records(name + " · Sampled extremes", job.strength, false);
+    if (job.samples)
+      records(
+        name + " · " + words(job.search) + " · " + job.samples.length + " load samples",
+        job.samples,
+        false,
+      );
+  }
+  if (errors.length) {
+    $("messages").hidden = false;
+    $("messages").textContent = errors.join(" / ");
+  }
+  for (const [name, section] of Object.entries(report.sections)) {
+    const host = block(name + " · ABD · " + section.reference, source.views.length === 0);
+    const labels = ["11", "22", "12"];
+    table(
+      host,
+      ["", ...labels.map((x) => "ε " + x), ...labels.map((x) => "κ " + x)],
+      section.abd.map((r, i) => [(i < 3 ? "N" : "M") + labels[i % 3], ...r.map((v) => number(v, 6))]),
+    );
+    node("p", section.assumptions.join(" "), host);
+    if (section.validity.warnings.length)
+      node("p", section.validity.warnings.map(words).join(", "), host);
+  }
+}
+
+function exportProfile() {
+  const { rows, view, field, angle, segments, n, unit, factor } = s;
+  const csv = [["part_index", "element_or_node", "u", "side", "x", "radius", "theta", field.key, unit]];
+  for (const r of rows) {
+    const v = r.values?.[angle % n];
+    csv.push([
+      r.part,
+      s.mode ? r.local : Math.floor(r.local / view.samples),
+      r.u,
+      r.side,
+      r.x,
+      r.r,
+      (angle * TAU) / segments,
+      v,
+      v == null ? null : v * factor,
+    ]);
+  }
+  save(csv.map((r) => r.join(",")).join("\r\n"), "tensyl-profile.csv", "text/csv");
+}
+
+function controls() {
+  const redraw = () => {
+    update();
+    project(s, false);
+  };
+  const move = (step) => {
+    s.row = clamp(s.row + step, 0, s.rows.length - 1);
+    update();
+  };
+  $("home").onclick = () => {
+    s.yaw = 0.54;
+    s.pitch = 0.26;
+    project(s, false);
+  };
+  $("wire").onchange = () => {
+    s.wire = $("wire").checked;
+    project(s, false);
+  };
+  $("amplify").oninput = () => {
+    amplify();
+    project(s, true);
+  };
+  $("amplify").onchange = () => project(s, false);
+  $("minimum").onclick = () => {
+    [s.row, s.angle] = s.min;
+    update();
+  };
+  $("maximum").onclick = () => {
+    [s.row, s.angle] = s.max;
+    update();
+  };
+  $("previous").onclick = () => move(-1);
+  $("next").onclick = () => move(1);
+  $("station").oninput = (e) => {
+    s.row = Number(e.target.value);
+    update();
+  };
+  $("angle").oninput = (e) => {
+    s.angle = Number(e.target.value);
+    update();
+  };
+  $("part").onchange = (e) => {
+    const p = Number(e.target.value);
+    const offset = s.rows.findIndex((r) => r.part === p);
+    s.row = offset + Math.floor(s.view.parts[p].u.length / 2);
+    update();
+  };
+  $("field").onchange = (e) => selectField(e.target.value);
+  $("csv").onclick = exportProfile;
+  $("plot").onpointerdown = (e) => {
+    const x = s.toX(e.offsetX);
+    let best = Infinity;
+    for (const [i, r] of s.rows.entries()) {
+      const value = r.values?.[s.angle % s.n];
+      if (value == null) continue;
+      const dist = Math.abs(r.x - x) / s.rows.at(-1).x + Math.abs(s.toY(value) - e.offsetY) * 1e-7;
+      if (dist < best) {
+        best = dist;
+        s.row = i;
+      }
+    }
+    update();
+  };
+  let down, frame;
+  const canvas = $("shell");
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    down = { x: e.clientX, y: e.clientY, yaw: s.yaw, pitch: s.pitch, drag: false };
+  };
+  canvas.onpointermove = (e) => {
+    if (!down) return;
+    const x = e.clientX - down.x,
+      y = e.clientY - down.y;
+    if (!down.drag && Math.hypot(x, y) < 3) return;
+    down.drag = true;
+    s.yaw = down.yaw + x / 140;
+    s.pitch = clamp(down.pitch + y / 140, -Math.PI / 2, Math.PI / 2);
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        project(s, true);
+      });
+  };
+  canvas.onpointerup = (e) => {
+    if (!down) return;
+    cancelAnimationFrame(frame);
+    frame = null;
+    if (down.drag) project(s, false);
+    else {
+      const { pick, width, dpi } = s.raster;
+      const i = pick[Math.round(e.offsetY * dpi) * width + Math.round(e.offsetX * dpi)];
+      if (i >= 0) {
+        s.row = Math.floor(i / s.segments);
+        s.angle = i % s.segments;
+        update();
+      }
+    }
+    down = null;
+  };
+  canvas.onpointercancel = () => {
+    down = null;
+    cancelAnimationFrame(frame);
+    frame = null;
+    project(s, false);
+  };
+  window.addEventListener("resize", redraw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+}
+
+record();
+if (source.views.length) {
+  $("workspace").hidden = false;
+  for (const [index, v] of source.views.entries()) {
+    const label =
+      v.name + (v.kind === "mode" ? " · " + (v.coupled ? "dominant " : "") + "n = " + v.order : "");
+    const button = node("button", label, $("cases"));
+    button.onclick = () => choose(index);
+  }
+  controls();
+  choose(0);
+}

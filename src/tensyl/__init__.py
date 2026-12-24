@@ -85,6 +85,7 @@ from tensyl.homogenizers import (
     validity_report_for_stiffness,
 )
 from tensyl.homogenizers.thermal import cell_thermal_resultants
+from tensyl.inspection import write_html
 from tensyl.materials import (
     IsotropicMaterial,
     OrthotropicPlyMaterial,
@@ -141,6 +142,7 @@ from tensyl.workflows import sweep
 __version__ = tensyl_version()
 
 __all__ = [
+    "write_html",
     "SkinSweep",
     "SectionSweep",
     "Probe",

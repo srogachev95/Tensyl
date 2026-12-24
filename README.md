@@ -28,9 +28,10 @@ To inspect or edit the same drawing without writing Python, run
 
 ```bash
 uv run --locked --extra solver tensyl example tank > tank.yaml
-uv run --locked --extra solver tensyl run tank.yaml --format text
+uv run --locked --extra solver tensyl run tank.yaml --html tank.html --format text
 ```
 
+Open `tank.html` to [inspect the shape, stress and mode](docs/user-guide/inspection.md).
 The [study format](docs/user-guide/studies.md) supports strict inputs,
 selected jobs, JSON results and batches.
 

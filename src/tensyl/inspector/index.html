@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Tensyl · Shell analysis</title>
+  <style>/*style*/</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="27" height="27" aria-hidden="true">
+      <rect width="14" height="14" fill="currentColor"/>
+      <path d="M7 0V14M0 7H14" stroke="var(--paper)" stroke-width="1"/>
+      <path d="M18 1H31V14H18ZM24.5 1V14M18 7.5H31M1 18H14V31H1ZM7.5 18V31M1 24.5H14M18 18H31V31H18ZM24.5 18V31M18 24.5H31" stroke="currentColor" stroke-width="1.1" fill="none"/>
+      <rect x="26" y="2.4" width="3.6" height="3.6" fill="#ef7040"/>
+    </svg>
+    Tensyl
+  </div>
+  <h1 id="title"></h1>
+  <div id="byline"></div>
+  <button id="input" hidden>Input ↓</button>
+  <button id="download" hidden>Result JSON ↓</button>
+</header>
+<main>
+  <noscript>Enable JavaScript to inspect this local result.</noscript>
+  <div id="messages" role="alert" hidden></div>
+  <div id="workspace" hidden>
+    <nav>
+      <div id="cases" aria-label="Solved cases and modes"></div>
+      <div class="choose"><label for="field">Quantity</label><select id="field"></select></div>
+    </nav>
+    <div id="layout">
+      <section class="stage">
+        <div id="viewport">
+          <div id="viewhead">
+            <div><strong id="caption"></strong><div id="sub"></div></div>
+            <button id="home">Fit</button>
+          </div>
+          <canvas id="shell" aria-label="Shell contour. Drag to orbit. Select a point or use the controls beside the shell."></canvas>
+          <div class="bottom">
+            <div class="legend">
+              <div id="key"></div>
+              <div class="ticks"><span id="low"></span><span id="mid"></span><span id="high"></span></div>
+            </div>
+            <small id="rotate">Drag to orbit · Select to inspect</small>
+          </div>
+        </div>
+        <div class="control">
+          <label for="amplify" id="scaleLabel">Displacement scale</label>
+          <input type="range" id="amplify" min="0" max="100" step="1">
+          <output for="amplify" id="scale"></output>
+          <label class="grid"><input type="checkbox" id="wire"> Stations</label>
+        </div>
+      </section>
+      <aside>
+        <div class="eyebrow" id="stationLabel">Selected sample</div>
+        <div class="readout" aria-live="polite">
+          <strong id="value"></strong> <span id="unit"></span>
+        </div>
+        <div id="identity"></div>
+        <div class="pair"><button id="minimum">Minimum</button><button id="maximum">Maximum</button></div>
+        <label for="part">Part</label>
+        <select id="part"></select>
+        <div class="spread"><label for="station">Axial station</label><output for="station" id="position"></output></div>
+        <div class="seek">
+          <button id="previous" aria-label="Previous sample">‹</button>
+          <input type="range" id="station" min="0" step="1">
+          <button id="next" aria-label="Next sample">›</button>
+        </div>
+        <div id="angular">
+          <div class="spread"><label for="angle">Azimuth</label><output for="angle" id="azimuth"></output></div>
+          <input type="range" id="angle" min="0" step="1">
+        </div>
+        <dl id="details"></dl>
+        <div id="advice"></div>
+      </aside>
+      <section id="profile">
+        <div class="spread">
+          <h2 id="curve"></h2>
+          <button id="csv">Profile CSV ↓</button>
+        </div>
+        <canvas id="plot" aria-label="Meridional profile at the selected azimuth. Select a station to inspect."></canvas>
+      </section>
+    </div>
+    <section id="evidence">
+      <div class="spread"><h2 id="review"></h2><small id="coverage"></small></div>
+      <div id="checks" class="scroll"></div>
+      <p id="note"></p>
+    </section>
+  </div>
+  <div id="tables"></div>
+</main>
+<footer><span>Preliminary elastic analysis</span><span id="stamp"></span></footer>
+<script type="application/json" id="data">/*data*/</script>
+<script>
+"use strict";
+/*plot*/
+/*viewer*/
+</script>
+</body>
+</html>

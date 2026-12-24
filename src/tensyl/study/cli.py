@@ -39,6 +39,8 @@ def _parser():
     ]:
         p = sub.add_parser(name, help=explanation)
         p.add_argument("file", nargs="?", default="-", help="local input path or - for stdin")
+        if name == "run":
+            p.add_argument("--html", type=Path, help="also write a standalone inspection file")
         if name != "batch":
             p.add_argument(
                 "--format",
@@ -196,7 +198,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             spec = read(args.file)
         name = spec.id
-        result = validate(spec) if args.command == "validate" else run(spec, jobs=args.jobs).report
+        if args.command == "validate":
+            result = validate(spec)
+        else:
+            analysis = run(spec, jobs=args.jobs)
+            if args.html:
+                analysis.write_html(args.html)
+            result = analysis.report
     except _ERRORS as exc:
         result = _error(exc, name)
     if getattr(args, "format", "json") == "text":

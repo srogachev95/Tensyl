@@ -7,6 +7,7 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields, is_dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -232,6 +233,12 @@ class Run:
     bound: PreparedStudy
     objects: dict[str, Any]
     report: dict[str, Any]
+
+    def write_html(self, path: str | Path) -> Path:
+        """Write the solved fields, mode shapes and study record to one offline file."""
+        from tensyl.inspection import _study
+
+        return _study(path, self)
 
     def json(self, *, indent: int | None = None) -> str:
         """One portable result including the normalized input. Numeric gaps are null."""
