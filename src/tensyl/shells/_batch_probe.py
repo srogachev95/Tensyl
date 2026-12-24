@@ -229,4 +229,10 @@ def readings(model, queries, batch, cases, coefficients, results):
             )
             if fiber is not None:
                 fiber[valid] = np.asarray([p.fiber for p in targets])[face]
+    # A nullable NumPy object array starting with a failed row can be
+    # inferred as a Polars Object even with a String schema override.
+    # Convert the label columns only. Keep numeric arrays contiguous.
+    for name, column in output.items():
+        if column.dtype == np.dtype(object):
+            output[name] = column.tolist()
     return output, missing

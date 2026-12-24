@@ -358,10 +358,11 @@ def test_moving_peaks_cover_both_faces_limits_and_failed_cases():
         pop.solve(load, probes={"edge": ts.Peak("barrel", "radial", region="land")})
 
 
-def test_peak_catalog_keeps_the_missing_features_null_and_all_ids():
+@pytest.mark.parametrize("chunk", [1, 2, 4])
+def test_peak_catalog_keeps_the_missing_features_null_and_all_ids(chunk):
     pop = tank().designs({"barrel": ts.SectionSweep([ts.prepare(SKIN), ts.prepare(GRID)])})
     rib = ts.Peak("barrel", "axial_stress", member="stringer")
-    out = pop.solve(ts.Case(name="tension", pressure=5e4), probes={"rib": rib}, size=1)
+    out = pop.solve(ts.Case(name="tension", pressure=5e4), probes={"rib": rib}, size=chunk)
     assert out["diagnostic"].to_list() == ["rib.unavailable", ""]
     for col in ("rib", "rib.u", "rib.side", "rib.fiber"):
         assert out[col][0] is None and out[col][1] is not None
