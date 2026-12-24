@@ -63,3 +63,52 @@ The reference pressure continues to follow the selected shell. The
 omitted stiffness stays fixed. Tests compare the small response of a
 preloaded common dome with its installed response and check the coupling
 of two cuts against the axial stiffness of a parallel cylinder.
+
+## Independent shell comparison
+
+The reference uses full-circumference quadratic shell elements in
+[CalculiX 2.23](https://www.dhondt.de/ccx_2.23.pdf), sections 6.2.14
+and 7.5. The comparison uses a 10 mm isotropic sheet, E = 70 GPa and
+ν = 0.3. Both models use the midsurface and SI units. The static cases
+use small displacement. The buckling case compares first-order
+predictions from the unloaded structure.
+
+| Output | Tensyl, 64 meridional elements | CalculiX, 96 around × 48 along |
+|---|---:|---:|
+| Cylinder midspan radial displacement, μm | 121.43 | 120.93 |
+| Cylinder end axial displacement, μm | 59.98 | 60.88 |
+| Cylinder axial reaction, kN | −314.159 | −314.159 |
+| Spherical cap pole axial displacement, μm | −67.32 | −66.92 |
+| Cap axial reaction at fixed nodes, kN | 47.64 | 46.86 |
+| Three-way ring axial displacement, μm | −68.83 | −68.82 |
+| Three-way ring radial displacement, μm | 57.77 | 57.03 |
+| Base axial reaction with the branch, kN | 300 | 300 |
+| Compressive bifurcation estimate, MN | 26.269 | 26.041 |
+| Circumferential order | 9 | 9 |
+
+The 1 m radius, 2 m long cylinder has one clamped end. Pressure of
+100 kPa includes thrust on the other end. The spherical cap has
+radius 1 m, half angle 0.4 radians, clamped rim and the same pressure.
+In the junction case an inward taper starts at midspan. The straight
+and tapered branches carry 200 and 100 kN compression. For buckling,
+restrain the two transverse translations at the loaded end of the
+straight cylinder and apply pure axial compression.
+
+The cap reaction from CalculiX sums printed forces on restrained nodes.
+It omits part of the distributed load at that boundary. The geometric
+thrust is π sin²(0.4) × 100 kN. The printed reaction rises from 46.24
+to 46.86 kN with refinement. The two formulations differ in transverse
+shear and end treatment. The coarsest CalculiX mesh gave order zero
+and 26.702 MN. The next two gave order nine and 26.145 and 26.041 MN.
+The change of family matters even where loads are close. The comparison
+does not validate nonlinear collapse or an empirical allowable.
+
+Reproduce the full shell reference with
+`uv run --extra solver python validation/scripts/stage_reference.py /tmp/ccx-stage --hoop 96 --spans 48`
+using a fresh output directory and the local validation environment.
+The script has no dependency on Tensyl. The first exploratory deck used
+negative P and compressed the barrel. The final deck uses positive P
+for the stated outward node ordering. Input hashes, mesh settings and
+results are in `validation/stage-comparison.json`. Run
+`uv run --extra solver python benchmarks/stage_comparison.py` for the
+corresponding Fourier calculations.
