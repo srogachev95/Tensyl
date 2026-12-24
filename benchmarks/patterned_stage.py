@@ -7,6 +7,7 @@ import hashlib
 import json
 import platform
 import resource
+import subprocess
 from statistics import median
 from time import perf_counter
 
@@ -16,10 +17,11 @@ import tensyl as ts
 from tensyl import study
 
 
-def run(variant, order, repeat, capability):
+def run(variant, order, repeat, capability, enrichment="off"):
     """The same two fluid inventories and integrated axial load in every variant."""
     spec = study.parse(study.example("patterned"))
     stage = spec.stage
+    stage.enrichment = enrichment
     lower = next(p for p in spec.parts if p.name == "lower")
     load = stage.cases["ascent"].loads[0]
     if variant != "single":
@@ -41,7 +43,7 @@ def run(variant, order, repeat, capability):
         t = perf_counter()
         s = model.solve(case, loads=loads)
         times.append(perf_counter() - t)
-    T, _ = model.coordinates.restriction(model.orders, model.boundary.check(case))
+    T, _ = model.coordinates.restriction(model.space.constraints, model.boundary.check(case))
     mass = model.assembly.mass + sum(case.masses.values()) + sum(v.mass for v in s.liquids.values())
     total = s.connection("skirt.start").reaction[0, 0] * 2 * np.pi
     expected = mass * case.acceleration - load.axial
@@ -49,6 +51,10 @@ def run(variant, order, repeat, capability):
         raise ArithmeticError("The signed axial reaction does not balance the wet stage.")
     receipt = dict(
         variant=variant,
+        revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        enrichment=enrichment,
+        columns=model.width,
+        quadrature=len(model.space.theta),
         input_sha256=hashlib.sha256(spec.yaml().encode()).hexdigest(),
         host=platform.machine(),
         orders=model.orders,
@@ -85,7 +91,13 @@ if __name__ == "__main__":
     parser.add_argument("--repeat", type=int, default=2)
     parser.add_argument("--order", type=int, default=6)
     parser.add_argument("--capability", action="store_true")
+    parser.add_argument("--enrichment", choices=("off", "fixed", "auto"), default="off")
     args = parser.parse_args()
     if args.order < 6 or args.repeat < 1 or args.order % 6:
         parser.error("Use a positive repeat count and an order divisible by six.")
-    print(json.dumps(run(args.variant, args.order, args.repeat, args.capability), allow_nan=False))
+    print(
+        json.dumps(
+            run(args.variant, args.order, args.repeat, args.capability, args.enrichment),
+            allow_nan=False,
+        )
+    )
