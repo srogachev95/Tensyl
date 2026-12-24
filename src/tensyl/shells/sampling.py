@@ -9,7 +9,6 @@ import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
 from tensyl.shells._mesh import interpolate
-from tensyl.shells.kinematics import measures
 from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution
 
 if TYPE_CHECKING:
@@ -193,14 +192,9 @@ class FieldQueries:
             from tensyl.shells import _harmonics
 
             value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
-            phi = _harmonics.basis(model.orders, theta)
-            field = _harmonics.fields(value[:, :, None], phi, np)
-            reference = ref[:, :, None, :]
-            if linear:
-                eta = measures(1.0e-24j * field, reference)[0].imag / 1.0e-24
-            else:
-                eta = measures(field, reference)[0]
-            displacement = field[..., 0, :]
+            eta, displacement = _harmonics.response(
+                value[:, :, None], ref[:, :, None, :], model.orders, theta, self.geometry
+            )
         state = shell.section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],

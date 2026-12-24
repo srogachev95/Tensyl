@@ -111,3 +111,50 @@ strain and a two-to-one ratio of line loads. The end reaction follows
 from the integrated cross-sectional area and the derivative of the Green
 strain. This is a useful exact test. Once offsets, lateral strain,
 pressure or changing radius enter, solve for the actual load sharing.
+
+## How much force does the land pick up?
+
+```python
+import numpy as np
+
+sharing = state.pickup("tube", u=np.linspace(0, 1, 21))
+print(sharing.select("u", "land_mean", "acreage_mean", "pickup", "land_share"))
+print(state.equilibrium_error(orders=range(0, 101, 10)))
+```
+
+Use the arc mean of the signed meridional resultant \(N_{11}\) on each
+region. `pickup` is the land mean divided by the acreage mean. The signed
+integrals `land_force` and `acreage_force` include the reference radius,
+and `land_share` divides the first by their sum. These quantities refer to
+material axes on the reference circle. Use the support reactions for a
+global balance with finite rotations.
+
+In bending, tensile and compressive forces can cancel around a circle. Set
+`by_land=True` to see each distinct land and the two half panels next to
+it. `theta` gives the land center in radians. `copies` counts equivalent
+patches already included in the reported forces. A denominator within
+\(\sqrt{\epsilon_\mathrm{machine}}\) of zero relative to the largest
+sampled \(|N_{11}|\) gives a null ratio and a finding. The minimum
+`quadrature` per land and per half panel can be increased independently.
+
+### One check on angular convergence
+
+With the example above, change Poisson's ratio to 0.30, use 24 uniform
+elements and retain multiples of 10 through each listed order. At midspan,
+the averages settle more quickly than the inward hoop stress just inside
+the land boundary. The last column tests equilibrium against the next two
+multiples as well. It is a normalized force imbalance, with the same
+definition as in [coupled stability](coupled.md).
+
+| Highest order | Pickup | Land share | Inward hoop stress at 0.025 rad (MPa) | Wider imbalance |
+|---:|---:|---:|---:|---:|
+| 20 | 1.406 | 10.84% | 20.87 | 0.184 |
+| 40 | 1.137 | 8.95% | 13.74 | 0.130 |
+| 80 | 1.052 | 8.34% | 20.44 | 0.037 |
+| 120 | 1.037 | 8.23% | 14.35 | 0.119 |
+| 160 | 1.016 | 8.07% | 14.45 | 0.077 |
+| 200 | 1.012 | 8.05% | 16.66 | 0.054 |
+
+The last row still leaves a substantial imbalance. Repeat the checks over
+several order ranges and meridian meshes. Resolve the actual transition
+in a detailed model before using an edge stress to set a margin.

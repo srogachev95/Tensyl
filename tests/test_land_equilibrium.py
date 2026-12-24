@@ -43,10 +43,22 @@ def test_two_thicknesses_under_equal_strain():
     expected = area * metal.E * strain * (1 + eps)
     assert solution.reactions[1, 0, 0] == pytest.approx(expected, rel=2e-13)
     assert model.mass == pytest.approx(area * 4 * 2700)
+    table = solution.pickup("wall", u=[0.25, 0.5, 1])
+    np.testing.assert_allclose(table["pickup"], 2, rtol=1e-12)
+    np.testing.assert_allclose(table["land_share"], 0.004 * 10 * 0.075 / area, rtol=1e-12)
+    total = table["land_force"] + table["acreage_force"]
+    np.testing.assert_allclose(total, expected / (1 + eps), rtol=1e-12)
+    assert solution.pickup("wall", u=0.5, by_land=True)["copies"].to_list() == [10]
     # Uniform temperature and a common coefficient of expansion must be
     # stress free under compatible unconstrained expansion. On the clamped
     # cuts use the exact axial reaction for nu=0 and linear kinematics.
     heat = model.solve(ts.Case(name="heat", delta_temperature=temp), geometry="linear")
+    # Restrained hoop expansion near the clamps redistributes axial
+    # force through shear. Only the total at a cut follows from balance.
+    cut = heat.pickup("wall", u=[0, 0.2, 0.5, 1])
+    np.testing.assert_allclose(
+        cut["land_force"] + cut["acreage_force"], -area * metal.E * 23e-6 * temp, rtol=1e-12
+    )
     assert heat.reactions[1, 0, 0] == pytest.approx(-area * metal.E * 23e-6 * temp, rel=1e-12)
 
 
@@ -136,3 +148,39 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
     assert w @ (op @ v) == pytest.approx(reference, rel=1e-9)
     wide = CoupledTangent(a, range(10))
     assert wide.equilibrium_residual > 1e-4
+    assert a.equilibrium_error(orders=range(10)) == pytest.approx(wide.equilibrium_residual)
+    x = a.pickup("wall", u=[0.0, 0.5, 0.72], quadrature=64)
+    y = b.pickup("wall", u=[0.0, 0.5, 0.72])
+    for key in ("pickup", "acreage_force", "land_mean", "land_share"):
+        np.testing.assert_allclose(x[key], y[key], rtol=1e-8)
+
+
+def test_bending_preserves_signed_patch_forces_and_flags_cancellation():
+    # Identical wall everywhere gives a pure cosine in linear bending.
+    # Integrate it over four offset bands by hand.
+    part = ts.Shell(surface=CYLINDER, section=PANEL, elements=12)
+    base = ts.Assembly({"wall": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    land = ts.Land(section=PANEL, count=4, angle=0.33, span=0.19)
+    model = base.fourier(orders=[0, 1], lands={"wall": land})
+    state = model.solve(
+        ts.Case(name="bend"), loads=[ts.BendingMoment(moment=1e5)], geometry="linear"
+    )
+    ring = state.pickup("wall", u=0.5).row(0, named=True)
+    assert ring["pickup"] is None and ring["land_share"] is None
+    assert ring["diagnostic"] == ["acreage_mean_near_zero", "ring_mean_near_zero"]
+    patches = state.pickup("wall", u=0.5, by_land=True)
+    assert patches["land"].to_list() == list(range(4))
+    theta = land.angle + np.arange(4) * land.period
+    amplitude = state.at("wall", u=0.5, theta=0).membrane_force[0]
+
+    def integral(span):
+        return amplitude * 1.5 * 2 * np.sin(span / 2) * np.cos(theta)
+
+    np.testing.assert_allclose(patches["land_force"], integral(0.19), rtol=1e-10)
+    np.testing.assert_allclose(
+        patches["land_force"] + patches["acreage_force"], integral(land.period), rtol=1e-10
+    )
+    with pytest.raises(ValueError, match="station"):
+        state.pickup("wall", u=[[0.2, 0.5]])
+    with pytest.raises(ValueError, match="quadrature"):
+        state.pickup("wall", u=[0.2], quadrature=-1)

@@ -17,7 +17,6 @@ from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
 from tensyl.shells._projection import Projection
-from tensyl.shells.kinematics import measures
 from tensyl.shells.lands import Land, Region
 from tensyl.shells.loads import Case, Joint, RingAction
 from tensyl.shells.sampling import FieldQueries
@@ -25,6 +24,8 @@ from tensyl.shells.solution import ShellState, Solution, station
 from tensyl.walls.state import _readonly, _real
 
 if TYPE_CHECKING:
+    import polars as pl
+
     from tensyl.shells._coupled_path import CoupledBuckling
     from tensyl.shells._matrix_free import CoupledStability
     from tensyl.shells.equilibrium import PreparedAssembly
@@ -105,6 +106,40 @@ class HarmonicSolution(FieldQueries):
     _q: FloatArray = field(repr=False)
     _tangent: FloatArray = field(repr=False)
 
+    def pickup(
+        self,
+        part: str,
+        *,
+        u: ArrayLike,
+        side: Literal["left", "right"] = "right",
+        by_land: bool = False,
+        quadrature: int = 0,
+    ) -> pl.DataFrame:
+        """Integrate signed N11 over land and acreage at one or more stations.
+
+        pickup is the ratio of arc means. land_share is the fraction of
+        integrated meridional force carried by the lands. Null values flag
+        near cancellation. These forces use the reference circumference.
+        With finite rotations they differ from projected axial reactions.
+        by_land gives each distinct land the adjacent half panels, with
+        copies counting equivalent patches in the full circle. quadrature
+        raises the minimum Gauss count on each land and half panel.
+        """
+        from tensyl.shells.pickup import pickup
+
+        return pickup(self, part, u, side, by_land, quadrature)
+
+    def equilibrium_error(self, *, orders: Iterable[int], angles: int | None = None) -> float:
+        """Check normalized force imbalance in a richer space without extracting a mode.
+
+        Include the original orders. Add higher harmonics compatible with
+        the equilibrium symmetry to expose truncation. This is the same
+        residual reported by stability() on the selected angular space.
+        """
+        from tensyl.shells._matrix_free import CoupledTangent
+
+        return CoupledTangent(self, orders, angles).equilibrium_residual
+
     def stability(
         self,
         *,
@@ -169,12 +204,9 @@ class HarmonicSolution(FieldQueries):
             raise ValueError("Sample coupled strains away from the exact pole.")
         q = self._local()[elements]
         value = np.einsum("aijk,akm->aijm", shape[:, 0], q)
-        phi = _harmonics.basis(self.model.orders, angles.ravel())
-        field = _harmonics.fields(value, phi, np)
-        if self.geometry == "linear":
-            eta = measures(1.0e-24j * field, ref[:, 0])[0].imag / 1.0e-24
-        else:
-            eta = measures(field, ref[:, 0])[0]
+        eta, displacement = _harmonics.response(
+            value, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
+        )
         eta = eta.reshape(coords.shape + (6,))
         section = shell.section
         if part in self.model.lands:
@@ -197,7 +229,7 @@ class HarmonicSolution(FieldQueries):
             _readonly(coords),
             _readonly(np.asarray(positions.x)),
             _readonly(np.asarray(positions.radius)),
-            _readonly(field[:, 0].reshape(coords.shape + (3,))),
+            _readonly(displacement.reshape(coords.shape + (3,))),
             _readonly(angles.copy()),
         )
 

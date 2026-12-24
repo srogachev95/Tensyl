@@ -41,6 +41,18 @@ def fields(value, phi, xp):
     )
 
 
+def response(value, ref, orders, theta, geometry):
+    """Strains and translations at broadcast-compatible stations and physical angles."""
+    from tensyl.shells.kinematics import measures
+
+    field = fields(value, basis(orders, theta), np)
+    if geometry == "linear":
+        eta = measures(1.0e-24j * field, ref)[0].imag / 1.0e-24
+    else:
+        eta = measures(field, ref)[0]
+    return eta, field[..., 0, :]
+
+
 def _potential(q, shape, ref, weights, abd, offset, pressure, phi):
     dofs = q.reshape((12, phi.shape[-1]))
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
