@@ -94,7 +94,7 @@ def test_sweep_uses_zoned_mass_and_retains_unresolved_estimate():
         assert row["equilibrium_orders"] == list(state.model.orders)
 
 
-def test_yaml_defaults_and_limit_survive_study_roundtrip():
+def test_yaml_defaults_and_limit_survive_study_roundtrip(tmp_path):
     import json
 
     from tensyl import study
@@ -120,7 +120,8 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
             jobs={"auto": job},
             probes={"rim": ts.Probe("b", "axial", u=1.0)},
         )
-        result = json.loads(study.run(study.parse(source.yaml())).json())
+        run = study.run(study.parse(source.yaml()))
+        result = json.loads(run.json())
         row = result["jobs"]["auto"]
         assert result["status"] == row["status"] == "partial"
         assert row["convergence"]["status"] == "order_limit"
@@ -135,6 +136,9 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
         assert reading["reason"] == why and reading["action"]
         assert "_previous" not in row["convergence"]
         assert f"rim    estimate    {why}" in _summary(result)
+        html = run.write_html(tmp_path / "auto.html").read_text()
+        serialized = json.loads(html.split('id="data">', 1)[1].split("</script>", 1)[0])
+        assert serialized["report"]["jobs"]["auto"]["convergence"] == row["convergence"]
         assert row["equilibrium_orders"] == [0, 3, 6]
         assert row["convergence"]["history"][0]["checked"] == [0, 3, 6, 9, 12]
 

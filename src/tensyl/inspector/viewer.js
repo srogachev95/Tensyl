@@ -687,9 +687,21 @@ function record() {
         }))), false);
     }
     const outputs = job.convergence?.history?.at(-1)?.outputs;
-    if (outputs?.length) records(name + " · Angular convergence", outputs, true);
-    if (job.linear_buckling?.quality)
-      records(name + " · Fixed prestress", [job.linear_buckling], false);
+    if (outputs?.length) {
+      const rows = outputs.map(r => ({
+        name: r.name, quality: r.quality, value: r.estimate, change: r.change,
+        reason: r.reason, action: r.action, previous: r.previous,
+        tolerance: r.tolerance, cross_change: r.cross_change, sampling_change: r.sampling_change,
+        location: r.location, previous_location: r.previous_location, diagnostic: r.diagnostic,
+      }));
+      records(name + " · Angular convergence", rows, true);
+    }
+    if (job.linear_buckling?.quality) {
+      const { quality, factor, reciprocal, dominant_order, status, action } = job.linear_buckling;
+      records(name + " · Fixed prestress", [
+        { quality, factor, reciprocal, dominant_order, status, action },
+      ], false);
+    }
     if (job.probes && Object.keys(job.probes).length) {
       const readings = Object.entries(job.probes).map(([name, value]) => {
         const p = job.peak_locations?.[name] ?? report.input.probes[name];
@@ -726,7 +738,14 @@ function record() {
       );
     if (job.loss) records(name + " · First loss · " + words(job.loss.status), job.loss.samples, false);
     if (job.derivatives) records(name + " · Sensitivities", job.derivatives, false);
-    if (job.strength) records(name + " · Sampled extremes", job.strength, false);
+    if (job.strength) {
+      const extremes = job.strength.map(r => ({
+        part: r.part, quantity: r.quantity, extreme: r.extreme, value: r.value,
+        quality: r.quality, reason: r.reason, region: r.region, label: r.label, fiber: r.fiber,
+        change: r.change, ...r,
+      }));
+      records(name + " · Sampled extremes", extremes, false);
+    }
     if (job.samples)
       records(
         name + " · " + words(job.search) + " · " + job.samples.length + " load samples",

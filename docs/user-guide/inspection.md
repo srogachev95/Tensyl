@@ -17,6 +17,12 @@ Fourier coefficients of the reported modes, design rows and calculation
 record. It works offline. The download buttons give you the normalized input
 and the [JSON record](studies.md) including all numerical diagnostics.
 
+In an automatic study, open **Angular convergence** in the calculation
+record. Check each value, its change and the reason for its quality.
+**Sampled extremes** gives the corresponding assessment for each feature.
+A fixed prestress result has its own table. A missing factor means
+the calculation did not establish a usable multiplier.
+
 ## Check a feature
 
 1. In `service` select the inward stringer axial stress. Gray parts have
