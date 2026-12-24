@@ -56,6 +56,7 @@ nav:
   - Building a Model:
       - Prepare a Wall: user-guide/prepared-wall.md
       - Search Orthogrids: user-guide/design-sweeps.md
+      - Size a Joined Tank: user-guide/sizing.md
       - Materials and Laminates: user-guide/materials-and-laminates.md
       - Rib Sections: user-guide/beam-sections-and-cells.md
       - Rib Patterns: user-guide/rib-patterns.md

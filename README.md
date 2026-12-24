@@ -112,7 +112,7 @@ allowables in the sizing application.
 | What happens under bending, shear or torque? | [Coupled Fourier equilibrium and stability](docs/user-guide/coupled.md) |
 | Where is the critical skin or rib stress? | [One-sided recovery and envelopes](docs/user-guide/strength.md) |
 | Are the grid and mesh fine enough? | [Mode wavelength and strain variation](docs/user-guide/resolution.md) |
-| Which wall changes save mass? | [Design populations](docs/user-guide/design-sweeps.md) and [sensitivities](docs/user-guide/sensitivity.md) |
+| Which wall changes save mass? | [Joined tank sizing](docs/user-guide/sizing.md), [design populations](docs/user-guide/design-sweeps.md) and [sensitivities](docs/user-guide/sensitivity.md) |
 | What equations and checks support the result? | [Shell energy](docs/theory/shell-energy.md) and [buckling evidence](docs/user-guide/stability.md) |
 
 ## Standalone section calculator
