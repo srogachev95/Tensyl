@@ -24,6 +24,16 @@ uv sync --locked --extra solver
 uv run --locked --extra solver python docs/examples/scripts/tank.py
 ```
 
+To inspect or edit the same drawing without writing Python, run
+
+```bash
+uv run --locked --extra solver tensyl example tank > tank.yaml
+uv run --locked --extra solver tensyl run tank.yaml --format text
+```
+
+The [study format](docs/user-guide/studies.md) supports strict inputs,
+selected jobs, JSON results and batches.
+
 ## One vessel, two load cases
 
 Use metres, newtons, kilograms and pascals throughout this example.

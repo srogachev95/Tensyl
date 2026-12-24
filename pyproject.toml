@@ -38,6 +38,9 @@ dependencies = [
     "pyyaml>=6.0.3",
 ]
 
+[project.scripts]
+tensyl = "tensyl.study.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/srogachev95/Tensyl"
 Documentation = "https://srogachev95.github.io/Tensyl/"

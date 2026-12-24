@@ -1,0 +1,206 @@
+"""Command line for local studies. No server, plugin, or project directory required."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import sys
+from collections.abc import Sequence
+from contextlib import nullcontext
+from importlib import metadata
+from pathlib import Path
+
+import yaml
+from pydantic import ValidationError
+
+from tensyl import __version__
+from tensyl.study import Study, example, parse, read, run, validate
+from tensyl.study._examples import EXAMPLES
+from tensyl.study.runner import FORMAT
+
+
+def _parser():
+    parser = argparse.ArgumentParser(
+        prog="tensyl",
+        description="Inspect a smeared wall, solve a Fourier shell, or compare designs.",
+    )
+    parser.add_argument("--version", action="version", version=f"Tensyl {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+    ex = sub.add_parser("example", help="print an editable study")
+    ex.add_argument("name", nargs="?", choices=EXAMPLES, default="tank")
+    ex.add_argument("--json", action="store_true", help="print normalized JSON")
+    sub.add_parser("schema", help="print the study JSON Schema")
+    sub.add_parser("doctor", help="check the local installation")
+    for name, explanation in [
+        ("validate", "prepare the drawing and check references"),
+        ("run", "solve one YAML or JSON study"),
+        ("batch", "run one independent JSON study per line"),
+    ]:
+        p = sub.add_parser(name, help=explanation)
+        p.add_argument("file", nargs="?", default="-", help="local input path or - for stdin")
+        if name != "batch":
+            p.add_argument(
+                "--format",
+                choices=("text", "json"),
+                default="text" if sys.stdout.isatty() else "json",
+                help="terminal default is text, redirected default is JSON",
+            )
+        if name != "validate":
+            p.add_argument(
+                "--job", dest="jobs", action="append", help="run only this job (repeatable)"
+            )
+    return parser
+
+
+def _doctor():
+    versions = {}
+    for package in ("numpy", "pyyaml", "pydantic", "scipy", "jax", "polars"):
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            versions[package] = None
+    return dict(
+        tensyl=__version__,
+        python=platform.python_version(),
+        packages=versions,
+        solver=all(versions.values()),
+        install="uv sync --extra solver",
+    )
+
+
+def _error(exc, name=None):
+    detail = dict(type=type(exc).__name__, message=str(exc))
+    if isinstance(exc, ValidationError):
+        detail["fields"] = [
+            {"path": list(e["loc"]), "reason": e["msg"], "type": e["type"]}
+            for e in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+    return dict(format=FORMAT, id=name, status="error", error=detail)
+
+
+_ERRORS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    ArithmeticError,
+    OSError,
+    ImportError,
+    RuntimeError,
+    yaml.YAMLError,
+)
+
+
+def _batch(args):
+    code = 0
+    with (
+        nullcontext(sys.stdin) if args.file == "-" else Path(args.file).open(encoding="utf-8")
+    ) as lines:
+        for number, line in enumerate(lines, 1):
+            if not line.strip():
+                continue
+            name = None
+            try:
+                spec = parse(line, syntax="json")
+                name = spec.id
+                data = run(spec, jobs=args.jobs).report
+            except _ERRORS as exc:
+                data = _error(exc, name)
+            data["line"] = number
+            print(json.dumps(data, allow_nan=False, ensure_ascii=False), flush=True)
+            if data["status"] != "computed":
+                code = 1
+    return code
+
+
+def _summary(data):
+    if "error" in data:
+        return data["error"]["message"]
+    lines = [f"{data['id']}    {data['units']}    {data['status']}"]
+    a = data.get("assembly")
+    if a:
+        mass = a["mass"]
+        unit = "kg" if data["units"] == "SI" else "lbm"
+        if mass is not None:
+            lines.append(f"  Mass {mass:.7g} {unit}")
+        lines.append(f"  {a['axisymmetric_free_dofs']} free coordinates at order zero")
+    else:
+        for name, section in data["sections"].items():
+            lines.append(f"  {name}    {section['model']}    {section['reference']}")
+            for row in section["abd"]:
+                lines.append("  " + "".join(f"{v:14.6g}" for v in row))
+    for name, job in data["jobs"].items():
+        lines.append(f"\n{name}    {job['kind']}    {job['status']}")
+        if "residual" in job:
+            lines.append(f"  Relative residual {job['residual']:.3g}")
+        for probe, value in job.get("probes", {}).items():
+            lines.append(
+                f"  {probe} = {value:.8g}" if value is not None else f"  {probe} unavailable"
+            )
+        if "stability" in job:
+            c = job["stability"]
+            if "nonpositive" in c:
+                lines.append(f"  Nonpositive orders {c['nonpositive']}")
+            else:
+                lines.append(
+                    f"  Work ratio {c['ratio']:.6g}    "
+                    f"Wider residual {c['equilibrium_residual']:.3g}"
+                )
+        if "search" in job:
+            lines.append(f"  {job['search']}    lower {job['lower']}    upper {job['upper']}")
+            if job.get("factor") is not None:
+                lines.append(f"  Factor {job['factor']:.8g}")
+            if "upper_check" in job:
+                lines.append(f"  Dominant order {job['upper_check']['dominant_order']}")
+            for mode in job.get("modes", []):
+                lines.append(f"  Order {mode['order']}    residual {mode['residual']:.3g}")
+        if "rows" in job:
+            lines.append(
+                f"  {job['converged']}/{len(job['rows'])} converged, {job['invalid']} invalid rows"
+            )
+        for entry in [
+            job,
+            *job.get("modes", []),
+            job.get("upper_check", {}),
+            job.get("stability", {}),
+        ]:
+            for r in entry.get("resolution", []):
+                if r["findings"]:
+                    lines.append(f"  Review {r['part']}    {', '.join(r['findings'])}")
+        if "error" in job:
+            lines.append(f"  {job['error']['message']}")
+    lines.append("\nInspect the JSON evidence before using a result.")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Return a process exit code and keep result records separate from diagnostics."""
+    args = _parser().parse_args(argv)
+    name = None
+    try:
+        if args.command == "example":
+            text = example(args.name)
+            print(parse(text).model_dump_json(indent=2) if args.json else text.rstrip())
+            return 0
+        if args.command == "schema":
+            print(json.dumps(Study.model_json_schema(), indent=2))
+            return 0
+        if args.command == "doctor":
+            print(json.dumps(_doctor(), indent=2))
+            return 0
+        if args.command == "batch":
+            return _batch(args)
+        if args.file == "-":
+            raw = sys.stdin.read()
+            spec = parse(raw, syntax="json" if raw.lstrip().startswith("{") else "yaml")
+        else:
+            spec = read(args.file)
+        name = spec.id
+        result = validate(spec) if args.command == "validate" else run(spec, jobs=args.jobs).report
+    except _ERRORS as exc:
+        result = _error(exc, name)
+    if getattr(args, "format", "json") == "text":
+        print(_summary(result))
+    else:
+        print(json.dumps(result, allow_nan=False, ensure_ascii=False))
+    return 0 if result["status"] in ("computed", "validated") else 1

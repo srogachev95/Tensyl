@@ -129,3 +129,31 @@ state, the smallest work ratio changes from 0.71216 at trial order eight to
 0.69775 at 20. The dominant order changes from six to seven. Extending to
 60 gives the same ratio to ten decimal places on this 32-element mesh.
 Check equilibrium order, search range and meridional mesh independently.
+
+## Use the terminal or pipe the result
+
+From a development checkout use `uv run --extra solver tensyl` in place of
+`tensyl` below, or activate the synced environment. `python -m tensyl`
+accepts the same arguments.
+
+```bash
+tensyl doctor
+tensyl example tank > tank.yaml
+tensyl validate tank.yaml --format text
+tensyl run tank.yaml --job service --job vacuum --format text
+tensyl run tank.yaml --format json > tank.result.json
+tensyl schema > study.schema.json
+```
+
+The text summary orients a reviewer. The JSON record carries the full
+findings. The default is text at a terminal and JSON for a pipe. Omit a
+filename or use `-` to read standard input. `tensyl example bend --json`
+prints the normalized model with default values filled in.
+
+For independent inputs, pass a file of newline-delimited JSON records to
+`tensyl batch designs.jsonl`. The process emits one JSON object for each
+nonempty line, flushes it and continues after a bad record. `line` is
+one-based, including blank lines in the count. `id` is available once
+the study parses. Invalid fields have a path and reason. A partial or
+failed job returns process status one after the remaining jobs and lines.
+Use a sweep within a study when designs share geometry.
