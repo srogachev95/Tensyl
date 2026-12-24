@@ -250,8 +250,29 @@ ring actions by case name. With no `jobs` argument each case gets an
 equilibrium solve. `capture` assigns names to equal materials and walls
 and keeps part and case names. It preserves the prepared drawing,
 restraints, quadrature and load definitions. It cannot save the optimizer,
-a Python callback, an initial guess, a custom validity context or the path
+a Python callback, an initial guess or the path
 taken to reach that drawing. Always supply the units used in Python.
+
+### Carry a custom grid into a study
+
+`capture` keeps a canonical cell or a supplied ABD as a versioned
+`artifact`. The optional `layers`, `profiles` and `thermal` next to
+`data` retain the physical inputs for recovery. A bare external workflow
+artifact carries only the mechanical information encoded there.
+A cell with known beam stiffness can give member forces while still
+lacking the profile needed for stress.
+
+Each layer includes its material, thickness, inward coordinate, angle
+in radians and label. Profiles follow the cell's member order. A null
+entry means the profile is unknown. The [same recovery checks](prepared-wall.md)
+verify that integrated layers reproduce A, B and D and that EA and EIy
+give the same modulus on a supplied homogeneous profile. Thermal forces
+and moments refer to one temperature increment in the section axes.
+If the constituent expansions determine these loads independently,
+the supplied values must agree. The `context` on a wall carries optional
+validity scales, with `flat` for an infinite minimum radius. A dimensional
+sweep keeps the explicitly supplied scales when you select a design.
+Review them if the intended wavelength or pitch changes.
 
 ## Follow a load transfer or a turning point
 

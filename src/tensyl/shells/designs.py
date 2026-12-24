@@ -86,7 +86,15 @@ class DesignSweep:
         """Reconstruct one complete model, including the original physical drawings."""
         _check_index(candidate, len(self))
         return self.model.with_sections(
-            {part: selection(source, self.shape, candidate) for part, source in self.parts.items()}
+            {
+                part: selection(
+                    source,
+                    self.shape,
+                    candidate,
+                    context=self.model.assembly.parts[part].section._input_context,
+                )
+                for part, source in self.parts.items()
+            }
         )
 
     def _batch(self, ids):

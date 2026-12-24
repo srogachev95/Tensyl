@@ -38,14 +38,27 @@ class Blades(_Spec):
     pitch: PositiveFloat
 
 
-class Sheet(_Spec):
+class Scales(_Spec):
+    """Optional drawing scales. Use 'flat' for infinite radius."""
+
+    characteristic_height: PositiveFloat | None = None
+    pitch: PositiveFloat | None = None
+    min_radius: PositiveFloat | Literal["flat"] | None = None
+    response_length: PositiveFloat | None = None
+
+
+class WallInput(_Spec):
+    context: Scales | None = None
+
+
+class Sheet(WallInput):
     kind: Literal["skin"]
     material: Name
     thickness: PositiveFloat
     offset: float = 0.0
 
 
-class Grid(_Spec):
+class Grid(WallInput):
     """Total height includes the skin. Stringers run along the meridian."""
 
     kind: Literal["orthogrid"]
@@ -57,11 +70,46 @@ class Grid(_Spec):
     rings: Blades
 
 
-class Import(_Spec):
+class Lamina(_Spec):
+    E1: PositiveFloat
+    E2: PositiveFloat
+    G12: PositiveFloat
+    nu12: float
+    G13: PositiveFloat
+    G23: PositiveFloat
+    density: Annotated[float, Field(ge=0)] | None = None
+    alpha1: float | None = None
+    alpha2: float | None = None
+
+
+class Layer(_Spec):
+    material: Metal | Lamina
+    thickness: PositiveFloat
+    inward: float
+    angle: float = 0.0
+    label: str = ""
+
+
+class Profile(_Spec):
+    area: PositiveFloat
+    Iy: PositiveFloat
+    z_min: float
+    z_max: float
+
+
+class Expansion(_Spec):
+    N_T: Triple
+    M_T: Triple
+
+
+class Import(WallInput):
     """Inline a Tensyl external_workflow canonical cell or plate stiffness."""
 
     kind: Literal["artifact"]
     data: dict[str, Any]
+    layers: list[Layer] = Field(default_factory=list)
+    profiles: list[Profile | None] = Field(default_factory=list)
+    thermal: Expansion | None = None
 
 
 type Wall = Annotated[Sheet | Grid | Import, Field(discriminator="kind")]

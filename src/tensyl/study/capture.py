@@ -27,26 +27,46 @@ def _tag(values, collection, prefix):
 
 
 def _wall(section, materials):
-    if section._input_context is not None:
-        raise ValueError("The study format does not preserve a custom validity context.")
+    context = section._input_context
+    scales = None if context is None else asdict(context)
+    if scales is not None and scales["min_radius"] == float("inf"):
+        scales["min_radius"] = "flat"
     wall = section.wall
     if isinstance(wall, (ts.Skin, ts.Orthogrid)):
         value = asdict(wall)
         value["material"] = _tag(value["material"], materials, "material")
         value["kind"] = "skin" if isinstance(wall, ts.Skin) else "orthogrid"
-        return value
-    from tensyl.io import from_schema, to_schema
+        return dict(value, context=scales)
+    from tensyl.io import to_schema
 
-    data = to_schema(wall)
-    restored = from_schema(data)
-    if not isinstance(restored, (ts.CanonicalUnitCell, ts.ABDStiffness)):
-        raise TypeError("Use a canonical cell or a plate stiffness.")
-    replay = ts.prepare(restored)
-    if section.capabilities != replay.capabilities or (
-        section.thermal is not None and replay.thermal is None
-    ):
-        raise ValueError("The artifact would lose section recovery or thermal resultants.")
-    return dict(kind="artifact", data=data)
+    profiles = []
+    if section.cell is not None:
+        profiles = [
+            None if m.section.profile is None else asdict(m.section.profile)
+            for m in section.cell.members
+        ]
+    layers = [
+        dict(
+            material=asdict(layer.ply.material),
+            thickness=layer.ply.thickness,
+            label=layer.ply.label,
+            angle=layer.ply.angle_rad,
+            inward=layer.inward,
+        )
+        for layer in section.layers
+    ]
+    thermal = section.thermal
+    expansion = (
+        None if thermal is None else dict(N_T=thermal.N_T.tolist(), M_T=thermal.M_T.tolist())
+    )
+    return dict(
+        kind="artifact",
+        data=to_schema(wall),
+        context=scales,
+        profiles=profiles,
+        layers=layers,
+        thermal=expansion,
+    )
 
 
 def _surface(surface):

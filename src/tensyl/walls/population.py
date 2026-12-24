@@ -8,6 +8,7 @@ from math import prod
 import numpy as np
 from numpy.typing import ArrayLike
 
+from tensyl.core.validity import ValidityContext
 from tensyl.walls.drawing import Orthogrid, Skin
 from tensyl.walls.section import PreparedSection, prepare
 from tensyl.walls.sweep import (
@@ -111,12 +112,18 @@ def _indices(shape, local, ids):
     )
 
 
-def selection(source: Population, shape: tuple[int, ...], candidate: int) -> PreparedSection:
+def selection(
+    source: Population,
+    shape: tuple[int, ...],
+    candidate: int,
+    *,
+    context: ValidityContext | None = None,
+) -> PreparedSection:
     """Recover the original physical section with full diagnostics at one global ID."""
     i = int(_indices(shape, source.shape, np.array([candidate]))[0])
     if isinstance(source, SectionSweep):
         return source.design(i)
-    return prepare(source.design(i))
+    return prepare(source.design(i), context=context)
 
 
 @dataclass(slots=True)

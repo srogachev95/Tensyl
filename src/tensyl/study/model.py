@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -26,7 +26,49 @@ def _get(mapping, name, entity):
     return mapping[name]
 
 
+def _layer(item):
+    builder = (
+        ts.IsotropicMaterial if isinstance(item.material, spec.Metal) else ts.OrthotropicPlyMaterial
+    )
+    material = builder(**item.material.model_dump())
+    return ts.PlateLayer(ts.Ply(material, item.thickness, item.angle, item.label), item.inward)
+
+
+def _recoverable(item, data, context):
+    # Keep the solver-neutral artifact unmodified. The same section
+    # preparation checks integrated ply stress and member moduli on replay.
+    cell = isinstance(data, ts.CanonicalUnitCell)
+    skin = data.skin if cell else data
+    if item.layers:
+        skin = replace(skin, layers=tuple(_layer(layer) for layer in item.layers))
+    if item.profiles:
+        if not cell or len(item.profiles) != len(data.members):
+            raise ValueError("Supply one profile or null per member of a canonical cell.")
+        members = []
+        for m, profile in zip(data.members, item.profiles, strict=True):
+            if profile is not None:
+                geometry = ts.BeamProfile(**profile.model_dump())
+                m = replace(m, section=replace(m.section, profile=geometry))
+            members.append(m)
+        data = replace(data, members=tuple(members))
+    thermal = None
+    if item.thermal is not None:
+        thermal = ts.ThermalResultants(
+            np.asarray(item.thermal.N_T),
+            np.asarray(item.thermal.M_T),
+            frame=data.frame,
+            convention=data.convention,
+        )
+    return ts.prepare(replace(data, skin=skin) if cell else skin, context=context, thermal=thermal)
+
+
 def _wall(item, materials, system):
+    context = None
+    if item.context is not None:
+        scales = item.context.model_dump()
+        if scales["min_radius"] == "flat":
+            scales["min_radius"] = np.inf
+        context = ts.ValidityContext(**scales)
     if isinstance(item, spec.Import):
         from tensyl.io import from_schema
 
@@ -38,10 +80,12 @@ def _wall(item, materials, system):
                 raise ValueError(f"Expected {expected} for {key} in a {system} study.")
         if not isinstance(data, (ts.CanonicalUnitCell, ts.ABDStiffness)):
             raise ValueError("Use an inline canonical_unit_cell or abd_stiffness artifact.")
-        return ts.prepare(data)
+        return _recoverable(item, data, context)
     m = _get(materials, item.material, "material")
     if isinstance(item, spec.Sheet):
-        return ts.prepare(ts.Skin(thickness=item.thickness, material=m, offset=item.offset))
+        return ts.prepare(
+            ts.Skin(thickness=item.thickness, material=m, offset=item.offset), context=context
+        )
     return ts.prepare(
         ts.Orthogrid(
             material=m,
@@ -50,7 +94,8 @@ def _wall(item, materials, system):
             side=item.side,
             stringers=ts.Ribs(**item.stringers.model_dump()),
             rings=ts.Ribs(**item.rings.model_dump()),
-        )
+        ),
+        context=context,
     )
 
 
