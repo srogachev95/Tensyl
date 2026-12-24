@@ -373,19 +373,36 @@ def _peak_pair(probe, state, previous):
 def readings(state, probes, absolute, control, previous, common):
     """Preserve an edge warning separately from the numerical comparison."""
     from tensyl.shells.probe import Peak
+    from tensyl.walls.state import MissingFeature
 
     rows = []
     for name, probe in probes.items():
         details = {}
         sites = ()
-        if isinstance(probe, Peak) and previous is not None:
-            value, where, old, details, sites = _peak_pair(probe, state, previous)
-        elif isinstance(probe, Peak):
-            value, where = probe.find(state)
-            old = None
-        else:
-            value, where = float(probe(state)), probe
-            old = float(probe(previous)) if previous is not None else None
+        try:
+            if isinstance(probe, Peak) and previous is not None:
+                value, where, old, details, sites = _peak_pair(probe, state, previous)
+            elif isinstance(probe, Peak):
+                value, where = probe.find(state)
+                old = None
+            else:
+                value, where = float(probe(state)), probe
+                old = float(probe(previous)) if previous is not None else None
+        except MissingFeature as exc:
+            rows.append(
+                dict(
+                    name=name,
+                    case=state.case.name,
+                    location=repr(probe),
+                    estimate=None,
+                    status="missing",
+                    numerical="missing",
+                    edge_transition=False,
+                    diagnostic=str(exc),
+                    **label(None, "missing"),
+                )
+            )
+            continue
         edge = getattr(where, "quantity", None) not in (
             "axial",
             "radial",
@@ -401,6 +418,7 @@ def readings(state, probes, absolute, control, previous, common):
             dict(
                 name=name,
                 case=state.case.name,
+                absolute=absolute.get(name, 0.0),
                 location=repr(where),
                 previous_location=repr(sites[0]) if sites else None,
                 **result,
@@ -479,6 +497,8 @@ def automatic(base, case, loads, accuracy, **options):
             state = previous
             status = "solver_limit"
             for output in history[-1]["outputs"]:
+                if output["estimate"] is None:
+                    continue
                 output.update(status=status, numerical=status, **label(output["estimate"], status))
             message = str(exc)
             break

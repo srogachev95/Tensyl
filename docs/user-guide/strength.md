@@ -110,3 +110,9 @@ Keep its edge flag and physical validity findings when filtering. An
 edge point is never moved into the adjacent panel to make a check pass.
 Missing member data stay in `diagnostic`. The comparison cannot recover
 a stress from an ABD matrix alone.
+
+When an automatic solve requests a stress that needs an absent skin
+drawing or rib profile, that reading is `unavailable`. Inspect its
+`diagnostic` for the missing data. The other requested readings still
+have independent checks. Calling a stress probe directly on a section
+without the required drawing raises a value error.

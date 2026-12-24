@@ -199,11 +199,19 @@ class Peak:
 
 def readings(probes, state):
     """Evaluate mixed fixed and peak requests. Keep replayable locations for each peak."""
+    from tensyl.walls.state import MissingFeature
+
     values = {}
     locations = {}
     for name, target in probes.items():
-        if isinstance(target, Peak):
-            values[name], locations[name] = target.find(state)
-        else:
-            values[name] = target(state)
+        try:
+            if isinstance(target, Peak):
+                values[name], locations[name] = target.find(state)
+            else:
+                values[name] = target(state)
+        except MissingFeature:
+            report = getattr(state, "convergence", None)
+            if not report or report.quantity(name)["reason"] != "missing":
+                raise
+            values[name] = None
     return values, locations

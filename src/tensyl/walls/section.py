@@ -21,7 +21,14 @@ from tensyl.materials.laminates import PlateLayer
 from tensyl.walls import _derivatives
 from tensyl.walls._layers import LayerMap, layer_map
 from tensyl.walls.drawing import Orthogrid, Skin
-from tensyl.walls.state import MemberResponse, SectionState, _components, _readonly, _real
+from tensyl.walls.state import (
+    MemberResponse,
+    MissingFeature,
+    SectionState,
+    _components,
+    _readonly,
+    _real,
+)
 
 type Wall = Skin | Orthogrid | CanonicalUnitCell | ABDStiffness
 
@@ -215,7 +222,7 @@ class PreparedSection:
 
     def _recover(self, state: SectionState) -> MemberResponse:
         if self.cell is None or self._members is None:
-            raise ValueError("Member recovery requires a cell with rib sections and offsets.")
+            raise MissingFeature("Member recovery requires a cell with rib sections and offsets.")
         combined = np.concatenate(
             (state.strain, state.curvature, state.delta_temperature[..., None]), axis=-1
         )

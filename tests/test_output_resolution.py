@@ -119,3 +119,30 @@ def test_strength_uses_prior_local_field_on_the_same_grid(joined):
     space, local = state.convergence._previous
     assert space.orders == tuple(prior["orders"])
     assert local.flags.owndata
+
+
+def test_absent_rib_profile_leaves_the_line_force_available():
+    template, _ = models()
+    # Leave the Poisson contraction free so a membrane solution is admissible.
+    model = template.assembly.prepare(
+        start=ts.Edge(axial=True, circumferential=True), end=ts.Edge()
+    )
+    probes = dict(
+        force=ts.Probe("b", "N11", u=0.5, region="acreage", theta=0.5),
+        rib=ts.Peak("b", "axial_stress", region="acreage"),
+    )
+    sweep = model.designs(
+        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
+    )
+    table = sweep.solve(
+        ts.Case(name="pull", axial_force=1e4),
+        probes=probes,
+        accuracy=ts.Accuracy(max_pairs=4),
+        absolute={"force": 0.1},
+    )
+    row = table.row(0, named=True)
+    assert row["rib"] is None and row["rib.quality"] == "unavailable"
+    assert "cell" in row["rib.diagnostic"]
+    assert row["force.quality"] == "settled" and row["force.absolute"] == 0.1
+    # The homogeneous shell carries the axial force over the full perimeter.
+    assert row["force"] == pytest.approx(1e4 / (2 * np.pi), rel=1e-4)

@@ -150,6 +150,7 @@ class DesignSweep:
         max_iterations: int = 24,
         tolerance: float = 1e-8,
         accuracy=None,
+        absolute=None,
         loads=None,
     ) -> Iterator[pl.DataFrame]:
         """Stream nonlinear order-zero solutions, at most size design/case pairs at a time.
@@ -205,6 +206,7 @@ class DesignSweep:
                 max_iterations=max_iterations,
                 tolerance=tolerance,
                 accuracy=accuracy,
+                absolute=absolute,
             )
             return
         locations = prepare_queries(self.model, probes)
@@ -292,6 +294,7 @@ class DesignSweep:
         max_iterations: int = 24,
         tolerance: float = 1e-8,
         accuracy=None,
+        absolute=None,
         loads=None,
     ) -> pl.DataFrame:
         """Collect candidate, mass, convergence and requested scalar outputs in one table."""
@@ -310,6 +313,7 @@ class DesignSweep:
                 max_iterations=max_iterations,
                 tolerance=tolerance,
                 accuracy=accuracy,
+                absolute=absolute,
                 loads=loads,
             ),
             how="diagonal_relaxed",

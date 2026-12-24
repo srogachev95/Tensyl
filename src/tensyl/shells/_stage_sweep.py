@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from tensyl.shells.capability import path_evidence
+from tensyl.shells.capability import path_evidence, search_reading
 from tensyl.shells.designs import DesignSweep
 from tensyl.shells.loads import Case
 from tensyl.shells.probe import readings
@@ -153,6 +153,21 @@ class StageDesigns:
                                     evidence = report.quantity(name)
                                     data[name + ".status"] = evidence["status"]
                                     data[name + ".delta"] = evidence.get("change")
+                                    for key in (
+                                        "quality",
+                                        "reason",
+                                        "action",
+                                        "previous",
+                                        "absolute",
+                                        "relative_change",
+                                        "cross_change",
+                                        "sampling_change",
+                                        "edge_transition",
+                                        "location",
+                                        "previous_location",
+                                        "diagnostic",
+                                    ):
+                                        data[name + "." + key] = evidence.get(key)
                                 if report.resolved and not report.complete:
                                     data.update(
                                         status="unresolved_output", diagnostic="unresolved_output"
@@ -168,6 +183,7 @@ class StageDesigns:
                                 status=run.status,
                                 trial_orders=list(run.orders),
                                 path_evidence=path_evidence(run.convergence),
+                                **search_reading(run.convergence),
                                 harmonic_status=run.convergence.status
                                 if run.convergence
                                 else "fixed",
@@ -175,7 +191,7 @@ class StageDesigns:
                                 critical=run.critical,
                                 prediction=run.prediction,
                                 bound=run.bound,
-                                bracket=run.bracket,
+                                bracket=list(run.bracket) if run.bracket else None,
                                 samples=len(run.history),
                                 angular_levels=len(run.convergence.history)
                                 if run.convergence

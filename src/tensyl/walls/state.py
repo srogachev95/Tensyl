@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from tensyl.walls.section import PreparedSection
 
 
+class MissingFeature(ValueError):
+    """A valid section lacks the physical drawing needed for stress recovery."""
+
+
 def _real(values: ArrayLike, name: str) -> FloatArray:
     raw = np.asarray(values)
     if raw.dtype.kind not in "iuf":
@@ -82,7 +86,9 @@ class MemberResponse:
         for i in indices:
             profile = self.profiles[i]
             if profile is None:
-                raise ValueError(f"Member {i} ({self.labels[i]!r}) needs a physical BeamProfile.")
+                raise MissingFeature(
+                    f"Member {i} ({self.labels[i]!r}) needs a physical BeamProfile."
+                )
             z = {"inward": profile.z_min, "centroid": 0.0, "outward": profile.z_max}[fiber]
             axial.append(1.0 / profile.area)
             moment.append(z / profile.Iy)
@@ -181,11 +187,11 @@ class SectionState:
     def _stress_map(self, axes: str) -> FloatArray:
         mapping = self.section._stress
         if mapping is None:
-            raise ValueError("Skin stress requires a physical plate or laminate drawing.")
+            raise MissingFeature("Skin stress requires a physical plate or laminate drawing.")
         if axes not in ("wall", "material"):
             raise ValueError("Use axes='wall' or 'material'.")
         if mapping.thermal is None and np.any(self.delta_temperature != 0):
-            raise ValueError("Thermal stress requires known expansion in every ply.")
+            raise MissingFeature("Thermal stress requires known expansion in every ply.")
         return mapping.wall if axes == "wall" else mapping.material
 
     def _stress_at(self, matrix: FloatArray) -> FloatArray:
