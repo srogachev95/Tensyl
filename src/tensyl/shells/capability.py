@@ -121,6 +121,42 @@ def progress(required, limit):
     return required / limit
 
 
+def test_limit(test):
+    """A single component has its signed physical units. A combination uses a factor."""
+    if isinstance(test, DeltaPressure):
+        return test.through
+    if isinstance(test, Action):
+        components = [
+            v for v in (test.axial, test.radial, test.circumferential, test.rotation) if v
+        ]
+        if not components:
+            raise ValueError("Use a nonzero Action.")
+        return float(components[0]) if len(components) == 1 else 1.0
+    raise TypeError("Choose DeltaPressure or Action.")
+
+
+def path_evidence(report):
+    """Compact proof for sweep rows. Preserve both brackets and all rejected steps."""
+    if not report:
+        return []
+    return [
+        dict(
+            orders=h["orders"],
+            outcome=h["outcome"],
+            estimate=h["estimate"],
+            drift=h["drift"],
+            bracket=h["bracket"],
+            bound=h["bound"],
+            rejected=h["rejected"],
+            samples=h["sample_count"],
+            mode_residual=h.get("mode_residual"),
+            max_motion=max((row["motion"] for row in h.get("equilibria", ())), default=None),
+            max_work=max((row["work"] for row in h.get("equilibria", ())), default=None),
+        )
+        for h in report.history
+    ]
+
+
 class Path:
     """Map a scalar factor to a physical problem. No mutation of service case data."""
 
@@ -207,7 +243,7 @@ class Path:
             )
             if not np.any(T.T @ f.ravel()):
                 raise ValueError("Applied action is completely restrained.")
-            self.scale = float(amp[amp != 0][0]) if np.count_nonzero(amp) == 1 else 1.0
+            self.scale = test_limit(test)
             self.fixture = dict(
                 at=test.at,
                 radius=model.layout.rings[test.at].radius,

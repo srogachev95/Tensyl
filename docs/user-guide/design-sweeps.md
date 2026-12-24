@@ -376,3 +376,10 @@ their signed physical values.
 Only named objectives and required constraints affect acceptance.
 A wide angular search does not establish the adequacy of the meridian
 mesh, wall homogenization, load sampling or design allowables.
+
+For a capability sweep, inspect `path_evidence` in each history row.
+It retains the test orders, rejected steps, samples and signed bracket
+or bound at each angular level. A capacity ranking with a requirement
+continues through the target and compares **both** brackets with it.
+Repeating the same harmonic set under a larger limit cannot establish
+that a response difference is stable.

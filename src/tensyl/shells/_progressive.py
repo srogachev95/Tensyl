@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from tensyl.shells.accuracy import Accuracy
+from tensyl.shells.capability import path_evidence, progress, test_limit, verdict
 from tensyl.shells.loads import Case
 
 if TYPE_CHECKING:
@@ -71,7 +72,10 @@ def _assess(rows, objective, bounds, maximize, level, required):
                 if objective + ".status" in row
                 else row["converged"]
             )
-        ready &= bool(row.get("harmonic_status", "fixed") in ("fixed", "resolved_on_mesh"))
+        state = row.get("harmonic_status", "fixed")
+        ready &= state == "resolved_on_mesh" or (
+            state == "fixed" and row.get("equilibrium_orders", [0]) == [0] and required is None
+        )
         if not row["converged"] and row.get("status") != "unresolved_output":
             ready = False
     value, case = (min if maximize else max)(scores) if len(scores) == len(rows) else (None, None)
@@ -152,12 +156,21 @@ def progressive(
         or (objective == "mass" and required is None)
     ):
         raise ValueError("Choose capacity or a mass objective with a test requirement.")
+    if test is not None:
+        limit = (
+            test_limit(test) if isinstance(sweep, StageDesigns) else options.get("max_factor", 1.0)
+        )
+        progress(required, limit)
+        if options.get("method", "nonlinear") != "nonlinear":
+            raise ValueError("Capacity decisions need a nonlinear test.")
     if isinstance(cases, Case):
         cases = (cases,)
     cases = tuple(cases) if cases is not None else (Case(name="unloaded"),)
     if not cases or len({c.name for c in cases}) != len(cases):
         raise ValueError("Choose distinct case names.")
     loads = {k: tuple(v) for k, v in (loads or {}).items()}
+    if set(loads) - {c.name for c in cases}:
+        raise ValueError("Unknown case in loads.")
     ids = list(range(len(sweep)) if candidates is None else candidates)
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("Supply distinct candidate IDs.")
@@ -197,13 +210,14 @@ def progressive(
                 row["capacity"] = abs(critical) if _finite(critical) else None
                 if objective == "capacity" and required is not None:
                     if (
-                        row.get("bracket")
+                        _finite(critical)
+                        and row.get("bracket")
                         and row.get("converged")
                         and required * row["critical"] > 0
                     ):
-                        from tensyl.shells.capability import verdict
-
-                        row["requirement"] = verdict(required, None, row["bracket"], [])
+                        row["requirement"] = verdict(
+                            required, None, row["bracket"], row["path_evidence"]
+                        )
                     else:
                         row["requirement"] = "unresolved"
             row.update(
@@ -230,6 +244,14 @@ def progressive(
                 ),
                 None,
             )
+            retained = next(
+                (
+                    r.get("trial_orders", r.get("equilibrium_orders", [0]))
+                    for r in rows
+                    if r["case"] == case
+                ),
+                None,
+            )
             latest[i] = dict(
                 candidate=i,
                 level=index,
@@ -238,6 +260,7 @@ def progressive(
                 case=case,
                 near=near,
                 branch=branch,
+                retained=retained,
             )
 
         def rank(i):
@@ -266,7 +289,12 @@ def progressive(
                     if _finite(c["objective"]) and _finite(d["objective"]):
                         old = d["objective"] - c["objective"]
                         same = all(
-                            u["branch"] == v["branch"] and u["case"] == v["case"]
+                            u["branch"] == v["branch"]
+                            and u["case"] == v["case"]
+                            and (
+                                u["retained"] == v["retained"] == [0]
+                                or len(u["retained"] or ()) > len(v["retained"] or ())
+                            )
                             for u, v in ((a, c), (b, d))
                         )
                 change = abs(diff - old) if old is not None else None
@@ -379,7 +407,8 @@ def _chain(sweep, test, cases, required, *, candidates, loads, size, accuracy, *
                     critical=run.factor,
                     requirement=run.requirement,
                     bound=run.bound,
-                    orders=list(run.orders),
+                    trial_orders=list(run.orders),
+                    path_evidence=path_evidence(run.convergence),
                     bracket=None if run.upper is None else [run.lower, run.upper],
                     converged=bool(run.convergence and run.convergence.resolved),
                     harmonic_status=run.convergence.status if run.convergence else "unchecked",

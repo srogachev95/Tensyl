@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from tensyl.shells.capability import path_evidence
 from tensyl.shells.designs import DesignSweep
 from tensyl.shells.loads import Case
 from tensyl.shells.probe import readings
@@ -166,6 +167,7 @@ class StageDesigns:
                             data.update(
                                 status=run.status,
                                 trial_orders=list(run.orders),
+                                path_evidence=path_evidence(run.convergence),
                                 harmonic_status=run.convergence.status
                                 if run.convergence
                                 else "fixed",
