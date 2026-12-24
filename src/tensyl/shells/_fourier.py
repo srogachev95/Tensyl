@@ -149,6 +149,53 @@ def evaluate(coefficients, n, conditions):
     return conditions.apply(block)
 
 
+def real_coefficients(coefficients):
+    """Change the phase of both circumferential DOFs by i when this is exactly real.
+
+    In the lower band, an even coefficient must join like phases and
+    an odd coefficient opposite phases. A single off-axis term selects
+    the complex path, regardless of size. No symmetry tolerance is used.
+    """
+    i, j = np.ogrid[: coefficients.shape[1], : coefficients.shape[2]]
+    row = (i + j) % 6 >= 4
+    column = j % 6 >= 4
+    cross = row != column
+    if any(np.any(a[cross]) for a in coefficients[::2]) or any(
+        np.any(a[~cross]) for a in coefficients[1::2]
+    ):
+        return None
+    transformed = coefficients.copy()
+    # conj(P_i) * i * P_j for P=diag(1,1,1,1,i,i).
+    transformed[1::2] *= np.where(column, -1.0, 1.0)
+    return transformed
+
+
+def real_band(coefficients, n, conditions):
+    """Evaluate a rephased polynomial for a space without complex pole ties."""
+    if conditions.ties:
+        raise ValueError("Use the complex band for harmonic pole constraints.")
+    block = coefficients[4].copy()
+    for j in (3, 2, 1, 0):
+        block *= n
+        block += coefficients[j]
+    return conditions.apply(block)
+
+
+def nonpositive(coefficients, orders, condition):
+    """Scan only the sign of the constrained quadratic form, retaining complex witnesses."""
+    real = real_coefficients(coefficients) if len(orders) > 3 else None
+    failed = []
+    for n in orders:
+        bc = condition(n)
+        if real is not None and n and not bc.ties:
+            band = real_band(real, n, bc)
+        else:
+            band = evaluate(coefficients, n, bc)
+        if not positive(band):
+            failed.append(n)
+    return tuple(failed)
+
+
 class FourierTangent:
     """Prepare one five-term band polynomial for all circumferential orders."""
 
@@ -169,4 +216,4 @@ class FourierTangent:
         return evaluate(self.coefficients, n, self.constraints(n))
 
     def unstable(self, orders: Iterable[int]) -> tuple[int, ...]:
-        return tuple(n for n in orders if not positive(self.band(n)))
+        return nonpositive(self.coefficients, tuple(orders), self.constraints)

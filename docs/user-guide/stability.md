@@ -123,3 +123,19 @@ The three meshes agree at the resolution of the search. Internal pressure
 selects order 87. External pressure selects order 15. These are numerical
 checks for a homogeneous wall. A grid, a different barrel length or an
 actual end fixture changes the problem.
+
+## When can the sign check use a real matrix?
+
+For a reflection-symmetric equilibrium, a quarter-period phase shift of
+the two azimuthal degrees of freedom can make the harmonic operator real.
+At every node set \(P=\mathrm{diag}(1,1,1,1,i,i)\). The work of \(Pv\)
+in \(H\) equals the work of \(v\) in \(P^* H P\) because the change of
+basis is unitary. A real symmetric transformed matrix has the same
+definiteness over real and complex vectors.
+
+Before scanning, Tensyl checks all five polynomial coefficients. Even
+powers must couple coordinates with the same phase. Odd powers must
+couple opposite phases. A nonzero incompatible entry of any magnitude
+keeps the complex path. Complex pole constraints, mode recovery and
+signed work checks continue to use the full Hermitian band. Both
+circumferential phases remain available in every search.

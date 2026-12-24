@@ -154,3 +154,39 @@ def test_axial_compression_with_and_without_a_held_pressure():
     assert full.upper_state.case.pressure == 50_000 and full.order == 11
     # This is a fixture-specific result. The pressure preload is held constant.
     assert full.upper_state.case.axial_force == pytest.approx(-0.985 * classical, rel=0.002)
+
+
+def test_real_rephasing_preserves_full_complex_work_and_rejects_arbitrary_coupling():
+    from tensyl.shells._band import multiply
+    from tensyl.shells._fourier import FourierTangent, positive, real_band, real_coefficients
+
+    metal = ts.IsotropicMaterial(E=70e9, nu=0.33)
+    wall = ts.Orthogrid(
+        skin_thickness=0.002,
+        total_height=0.027,
+        side="inward",
+        material=metal,
+        stringers=ts.Ribs(width=0.002, pitch=0.1),
+        rings=ts.Ribs(width=0.002, pitch=0.15),
+    )
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(wall), elements=32)
+    model = ts.Assembly({"c": part}).prepare(
+        start=ts.Edge(axial=True, radial=True, circumferential=True),
+        end=ts.Edge(radial=True, circumferential=True),
+    )
+    sol = model.solve(ts.Case(name="external", pressure=-48_000.0, caps=True))
+    op = FourierTangent(sol)
+    real = real_coefficients(op.coefficients)
+    assert real is not None
+    v = np.random.default_rng(1953).normal(size=model._mesh.size)
+    phase = np.tile([1, 1, 1, 1, 1j, 1j], len(v) // 6)
+    for n in (1, 2, 3, 7, 21, 120):
+        real_action = multiply(real_band(real, n, op.constraints(n)), v)
+        expected = phase.conj() * multiply(op.band(n), phase * v)
+        np.testing.assert_allclose(real_action, expected, rtol=1e-12, atol=1e-5)
+    direct = tuple(n for n in range(41) if not positive(op.band(n)))
+    assert direct and op.unstable(range(41)) == direct
+    for k, i in [(0, 4), (3, 1)]:
+        perturbed = op.coefficients.copy()
+        perturbed[k, i, 0] = 1.0e-50
+        assert real_coefficients(perturbed) is None
