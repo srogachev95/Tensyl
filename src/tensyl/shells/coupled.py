@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from math import gcd
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -15,7 +16,9 @@ from tensyl.shells import _harmonics
 from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
+from tensyl.shells._projection import Projection
 from tensyl.shells.kinematics import measures
+from tensyl.shells.lands import Land, Region
 from tensyl.shells.loads import Case, Joint, RingAction
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, Solution, station
@@ -141,12 +144,21 @@ class HarmonicSolution(FieldQueries):
         return raw
 
     def at(
-        self, part: str, *, u: ArrayLike, theta: ArrayLike, side: Literal["left", "right"] = "right"
+        self,
+        part: str,
+        *,
+        u: ArrayLike,
+        theta: ArrayLike,
+        side: Literal["left", "right"] = "right",
+        region: Region | None = None,
     ) -> ShellState:
         """Sample in physical space before computing strains. u and theta broadcast.
 
         Use radians for theta. The meridional basis at a pole is undefined
         for general harmonics, so request a station away from the exact pole.
+        A vector of stations must share one physical section. The land
+        owns both edges by default. At an edge use region="acreage" to
+        read the one-sided value from the adjacent panel.
         """
         coordinates, angles = np.broadcast_arrays(_real(u, "u"), _real(theta, "theta"))
         base = self.model.base
@@ -164,7 +176,12 @@ class HarmonicSolution(FieldQueries):
         else:
             eta = measures(field, ref[:, 0])[0]
         eta = eta.reshape(coords.shape + (6,))
-        state = shell.section.evaluate(
+        section = shell.section
+        if part in self.model.lands:
+            section = self.model.lands[part]._section(section, positions.radius, angles, region)
+        elif region is not None:
+            raise ValueError("Choose a region only on a part with longitudinal lands.")
+        state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
             delta_temperature=self.case.delta_temperature,
@@ -188,7 +205,13 @@ class HarmonicSolution(FieldQueries):
 class HarmonicModel:
     """Fixed Fourier space on a prepared meridian, built with model.fourier()."""
 
-    def __init__(self, base: PreparedAssembly, orders: Iterable[int], angles: int | None):
+    def __init__(
+        self,
+        base: PreparedAssembly,
+        orders: Iterable[int],
+        angles: int | None,
+        lands: Mapping[str, Land] | None = None,
+    ):
         self.base = base
         self.orders = tuple(sorted(orders_tuple(orders)))
         if self.orders[0] != 0 or len(self.orders) < 2:
@@ -206,6 +229,23 @@ class HarmonicModel:
         self._phi = _harmonics.basis(
             self.orders, np.arange(angles) * (2 * np.pi / (angles * self.repeats))
         )
+        if lands is not None and not isinstance(lands, Mapping):
+            raise TypeError("Use a mapping of part names to Land objects.")
+        self.lands = MappingProxyType(dict(lands or {}))
+        parts = base.assembly.parts
+        masses = {name: part.mass for name, part in parts.items()}
+        for name, land in self.lands.items():
+            if name not in parts or not isinstance(land, Land):
+                raise ValueError(f"Expected a Land on a part in {tuple(parts)}.")
+            if land.count % self.repeats:
+                raise ValueError(f"Part {name!r} does not repeat on the selected angular sector.")
+            masses[name] = land.mass(parts[name])
+        self.mass = (
+            None
+            if any(a is None for a in masses.values())
+            else sum(a for a in masses.values() if a is not None)
+        )
+        self._projection = Projection(base._mesh, self.orders, self._phi, self.lands)
         self._layouts: dict[tuple[bool, bool], _Layout] = {}
         self._linear = None
 
@@ -289,6 +329,8 @@ class HarmonicModel:
         """
         base = self.base
         base._check_case(case)
+        if case.delta_temperature and any(b.section.thermal is None for b in self.lands.values()):
+            raise ValueError("All land sections need thermal expansion for delta_temperature.")
         loads = tuple(loads)
         applied = self._forces(case, loads)
         layout = self._layout(case)
@@ -303,25 +345,22 @@ class HarmonicModel:
             else:
                 raise ValueError("Start from this model or its original axisymmetric preparation.")
 
+        projection = self._projection
+
         def assemble(q, fraction):
+            dt = fraction * case.delta_temperature
             local = layout.expand(q)[band.indices]
             args = base._args(case, fraction)
             if geometry == "linear":
                 zero = np.zeros_like(local)
                 if self._linear is None:
-                    self._linear = _harmonics.derivatives(
-                        zero, *base._args(case, 0.0), phi=self._phi
-                    )[1]
+                    self._linear = projection.derivatives(zero, base._args(case, 0.0), 0.0)[1]
                 K = self._linear
-                F = _harmonics.residual(zero, *args, phi=self._phi) + np.einsum(
-                    "eij,ej->ei", K, local
-                )
+                F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
             else:
                 joints = base._mesh.joints
                 joint = joints.harmonic(local, self._phi) if joints else None
-                F, K = _harmonics.derivatives(
-                    local if joint is None else joint.local, *args, phi=self._phi
-                )
+                F, K = projection.derivatives(local if joint is None else joint.local, args, dt)
                 if joint is not None:
                     F, K = joint.pull(F, K)
             forces, K = layout.reduce(F, K)

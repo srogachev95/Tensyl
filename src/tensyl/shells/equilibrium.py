@@ -23,6 +23,7 @@ from tensyl.walls.state import _readonly
 if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicModel
     from tensyl.shells.designs import DesignSweep
+    from tensyl.shells.lands import Land
     from tensyl.shells.stability import BucklingResult
     from tensyl.walls.population import Population
 
@@ -343,15 +344,23 @@ class PreparedAssembly:
             _readonly(result.tangent),
         )
 
-    def fourier(self, *, orders: Iterable[int], angles: int | None = None) -> HarmonicModel:
+    def fourier(
+        self,
+        *,
+        orders: Iterable[int],
+        angles: int | None = None,
+        lands: Mapping[str, Land] | None = None,
+    ) -> HarmonicModel:
         """Retain coupled real cosine and sine pairs and solve on the same mesh.
 
         Include zero. The angular grid integrates over the smallest repeated
         sector implied by the requested orders. Refine it separately.
+        Supply one Land per affected part to replace the section across
+        each band. Angular work over the bands has separate quadrature.
         """
         from tensyl.shells.coupled import HarmonicModel
 
-        return HarmonicModel(self, orders, angles)
+        return HarmonicModel(self, orders, angles, lands)
 
     def solve_many(
         self,

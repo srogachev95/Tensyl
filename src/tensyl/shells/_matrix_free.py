@@ -14,6 +14,7 @@ from tensyl.core.validity import ValidityThresholds
 from tensyl.shells import _harmonics
 from tensyl.shells._fourier import evaluate, orders_tuple, polynomial, restriction
 from tensyl.shells._mesh import Mesh
+from tensyl.shells._projection import Projection
 from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.walls.state import _readonly, _real
 
@@ -188,7 +189,9 @@ class CoupledTangent(LinearOperator):
         # Dead loads have no second variation.
         applied = np.zeros_like(q)
         applied[:, indices] = model._forces(state.case, state.loads).reshape(m.size, model.width)
-        raw = _harmonics.residual(self.local, *self.args, phi=self.phi)
+        self._projection = Projection(m, self.orders, self.phi, model.lands)
+        self._temperature = state.case.delta_temperature
+        raw = self._projection.residual(self.local, self.args, self._temperature)
         self.raw = raw
         if self.joint:
             raw = self.joint.adjoint(raw)
@@ -210,7 +213,7 @@ class CoupledTangent(LinearOperator):
         q = self.metric.expand(np.ravel(x))
         v = q[self._indices].reshape(self.local.shape)
         direction = self.joint.direct(v) if self.joint else v
-        actions = _harmonics.product(self.local, direction, *self.args, phi=self.phi)
+        actions = self._projection.product(self.local, direction, self.args, self._temperature)
         if self.joint:
             actions = self.joint.adjoint(actions, base_force=self.raw, direction=v)
         return self.metric.adjoint(self._scatter(actions))

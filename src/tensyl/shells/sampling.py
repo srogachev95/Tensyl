@@ -83,6 +83,8 @@ class FieldQueries:
         """
         from tensyl.shells.sensitivity import linearize
 
+        if getattr(self.model, "lands", None):
+            raise ValueError("Use full re-solves for sensitivity of shells with lands.")
         return linearize(self, probes, wrt=wrt, method=method)
 
     def joints(self, *, angles: int | None = None) -> pl.DataFrame:
@@ -165,6 +167,8 @@ class FieldQueries:
         from tensyl.shells.solution import ShellState, _strain
         from tensyl.walls.state import _readonly
 
+        if part in getattr(self.model, "lands", {}):
+            raise ValueError("Use at() to read each region of a shell with lands.")
         shell, local, theta = _sampling(self, part, samples_per_element, angles)
         base = base_model(self)
         model = self.model

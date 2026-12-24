@@ -46,6 +46,8 @@ def _potential(q, shape, ref, weights, abd, offset, pressure, phi):
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
     field = fields(value[:, None], phi, jnp)
     density = _density(field, ref[:, None, :], abd, offset, pressure)
+    if weights.ndim == 2:
+        return jnp.sum(weights * density)
     return jnp.dot(weights, jnp.mean(density, axis=1))
 
 
@@ -60,7 +62,7 @@ def _local(q, shape, ref, weights, abd, offset, pressure, phi):
     dofs = q.reshape((12, phi.shape[-1]))
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
     field = fields(value[:, None], phi, jnp)
-    H = _hessian(field, ref, abd, offset, pressure).reshape((len(ref), len(phi), 18, 18))
+    H = _hessian(field, ref, abd, offset, pressure).reshape((len(ref), phi.shape[-3], 18, 18))
     F = shape.reshape((-1, 9, 12))
     # Differentiate the physical 18 entries once. Integrate the meridian
     # products before projecting each pair of angular derivatives. This
@@ -71,13 +73,23 @@ def _local(q, shape, ref, weights, abd, offset, pressure, phi):
         for j, (b, t) in enumerate([(0, 9), (9, 6), (15, 3)][: i + 1]):
             h = H[..., a : a + s, b : b + t]
             left = F[:, None, :s, :].swapaxes(-1, -2)
-            v = jnp.sum((left @ h @ F[:, None, :t, :]) * weights[:, None, None, None], axis=0)
-            projection = phi[:, i, :, None] * phi[:, j, None, :]
-            elem = jnp.einsum("amn,aij->imjn", projection, v).reshape((n * 12, n * 12))
+            products = left @ h @ F[:, None, :t, :]
+            projection = phi[..., i, :, None] * phi[..., j, None, :]
+            if weights.ndim == 1:
+                v = jnp.sum(products * weights[:, None, None, None], axis=0)
+            else:
+                v = products * weights[..., None, None]
+                if phi.ndim == 3:
+                    v = jnp.sum(v, axis=0)
+            elem = jnp.einsum("...mn,...ij->imjn", projection, v).reshape((n * 12, n * 12))
             K = K + (elem if i == j else elem + elem.T)
-    return _force(q, shape, ref, weights, abd, offset, pressure, phi), K / len(phi)
+    return _force(q, shape, ref, weights, abd, offset, pressure, phi), (
+        K / len(phi) if weights.ndim == 1 else K
+    )
 
 
+_variable_response = jax.jit(jax.vmap(_local))
+_variable_residual = jax.jit(jax.vmap(_force))
 _response = jax.jit(jax.vmap(_local, in_axes=(0, 0, 0, 0, 0, 0, 0, None)))
 _residual = jax.jit(jax.vmap(_force, in_axes=(0, 0, 0, 0, 0, 0, 0, None)))
 
@@ -85,13 +97,15 @@ _residual = jax.jit(jax.vmap(_force, in_axes=(0, 0, 0, 0, 0, 0, 0, None)))
 def derivatives(q, shape, ref, weights, abd, offset, pressure, phi):
     """Evaluate all harmonics at once using the same pressure potential as order zero."""
     with jax.enable_x64():
-        F, H = _response(q, shape, ref, weights, abd, offset, pressure, phi)
+        kernel = _variable_response if phi.ndim == 5 else _response
+        F, H = kernel(q, shape, ref, weights, abd, offset, pressure, phi)
         return np.asarray(F), np.asarray(H)
 
 
 def residual(q, shape, ref, weights, abd, offset, pressure, phi):
     with jax.enable_x64():
-        return np.asarray(_residual(q, shape, ref, weights, abd, offset, pressure, phi))
+        kernel = _variable_residual if phi.ndim == 5 else _residual
+        return np.asarray(kernel(q, shape, ref, weights, abd, offset, pressure, phi))
 
 
 def _product(q, v, shape, ref, weights, abd, offset, pressure, phi):
@@ -101,10 +115,12 @@ def _product(q, v, shape, ref, weights, abd, offset, pressure, phi):
     return jax.jvp(action, (q,), (v,))[1]
 
 
+_variable_apply = jax.jit(jax.vmap(_product))
 _apply = jax.jit(jax.vmap(_product, in_axes=(0, 0, 0, 0, 0, 0, 0, 0, None)))
 
 
 def product(q, v, shape, ref, weights, abd, offset, pressure, phi):
     """Local tangent action from a directional derivative of the residual."""
     with jax.enable_x64():
-        return np.asarray(_apply(q, v, shape, ref, weights, abd, offset, pressure, phi))
+        kernel = _variable_apply if phi.ndim == 5 else _apply
+        return np.asarray(kernel(q, v, shape, ref, weights, abd, offset, pressure, phi))

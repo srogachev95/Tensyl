@@ -1,0 +1,106 @@
+"""Integrate the change of section over the physical angular boundaries."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import ceil, gcd
+
+import numpy as np
+from scipy.special import roots_legendre
+
+from tensyl.shells import _harmonics
+
+
+@dataclass(slots=True)
+class _Strip:
+    name: str
+    indices: slice
+    shape: np.ndarray
+    reference: np.ndarray
+    weights: np.ndarray
+    abd: np.ndarray
+    thermal: np.ndarray
+    phi: np.ndarray
+
+    def args(self, dt):
+        # Integrate the constitutive difference only. All pressure work
+        # already belongs to the uniform reference surface.
+        return (
+            self.shape,
+            self.reference,
+            self.weights,
+            self.abd,
+            self.thermal * dt,
+            np.zeros(len(self.shape)),
+            self.phi,
+        )
+
+
+def _strip(mesh, name, land, orders):
+    span = mesh.spans[name]
+    radius = mesh.reference[span, :, 0]
+    repeat = gcd(*orders)
+    aperture = land.aperture(radius)
+    # The largest phase in a quartic membrane product over [-1,1] is
+    # 4*n_max*aperture/2. A conservative starting rule for the Fourier
+    # moments. Increase the minimum order to test nonlinear bending.
+    degree = max(land.quadrature, 8 + ceil(2 * orders[-1] * float(np.max(aperture))))
+    t, w = roots_legendre(degree)
+    copies = land.count // repeat
+    r = radius[0, 0] if np.ptp(aperture) == 0 else radius
+    phi = _harmonics.basis(orders, land._points(r, repeat, "land", t))
+    # Work per radian on a sector of angular extent 2*pi/repeat.
+    weights = (mesh.weights[span] * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
+    layer = land.section.thermal
+    thermal = np.zeros(6) if layer is None else layer.equivalent_load(1.0)[:6]
+    return _Strip(
+        name,
+        span,
+        mesh.shape[span],
+        mesh.reference[span],
+        weights,
+        land.section.abd - mesh.abd[span],
+        thermal - mesh.thermal[span],
+        phi,
+    )
+
+
+class Projection:
+    """One set of angular test and trial functions at fixed geometry and order.
+
+    Use the same uniform quadrature for the background and joint compatibility
+    as in a homogeneous shell. Corrections need evaluations only on the named
+    parts. The discrete grid inside each smeared section never appears here.
+    """
+
+    def __init__(self, mesh, orders, phi, lands):
+        self.phi = phi
+        self.strips = tuple(_strip(mesh, name, land, orders) for name, land in lands.items())
+
+    def residual(self, local, args, dt):
+        force = _harmonics.residual(local, *args, phi=self.phi)
+        if self.strips:
+            force = force.copy()
+            for p in self.strips:
+                force[p.indices] += _harmonics.residual(local[p.indices], *p.args(dt))
+        return force
+
+    def derivatives(self, local, args, dt):
+        f, k = _harmonics.derivatives(local, *args, phi=self.phi)
+        if self.strips:
+            f, k = f.copy(), k.copy()
+            for p in self.strips:
+                df, dk = _harmonics.derivatives(local[p.indices], *p.args(dt))
+                f[p.indices] += df
+                k[p.indices] += dk
+        return f, k
+
+    def product(self, local, direction, args, dt):
+        action = _harmonics.product(local, direction, *args, phi=self.phi)
+        if self.strips:
+            action = action.copy()
+            for p in self.strips:
+                action[p.indices] += _harmonics.product(
+                    local[p.indices], direction[p.indices], *p.args(dt)
+                )
+        return action
