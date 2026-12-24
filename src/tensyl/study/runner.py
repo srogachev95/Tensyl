@@ -164,6 +164,7 @@ def _solution(bound, job, objects, checks, key, data):
     if not bound.coupled:
         controls["accuracy"] = job.controls
         controls["probes"] = bound.probes
+        controls["absolute"] = job.absolute
     if bound.coupled:
         controls["solver"] = job.solver
     solution = bound.model.solve(bound.cases[job.case], **controls)

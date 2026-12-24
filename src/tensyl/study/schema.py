@@ -314,6 +314,7 @@ class AutomaticJob(_Spec):
 
 
 class Solve(AutomaticJob):
+    absolute: dict[Name, Annotated[float, Field(ge=0)]] = Field(default_factory=dict)
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["solve"]
     cyclic: bool = False
@@ -479,6 +480,7 @@ class Differential(_Spec):
 
 
 class Service(AutomaticJob):
+    absolute: dict[Name, Annotated[float, Field(ge=0)]] = Field(default_factory=dict)
     wrt: list[Name] | None = None
     kind: Literal["service"]
     case: Name

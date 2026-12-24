@@ -131,8 +131,8 @@ hoop force agreed between the two calculations to within 10⁻¹⁰ relative.
 A separate central difference of the pressure force checks the tangent
 with moving liquid, both with and without an overridden wall pressure.
 
-Run the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
-with at most eight positive orders. The first check tests the fourth
+The following earlier run used ordinary Fourier. Set `enrichment: off` in the accuracy mapping of the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
+with at most eight positive orders. The guard and force normalization have since changed. The first check tests the fourth
 order from the pad pattern and the sixth from the weld lands. At the
 next step the largest imbalance moves to the sixth order. At the last
 step it moves to order nine, outside the retained space.

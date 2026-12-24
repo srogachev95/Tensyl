@@ -143,6 +143,10 @@ def bind(study, sections, model):
     for key, j in study.jobs.items():
         try:
             if j.kind == "service":
+                if j.absolute and (model.width > 1 or not j.absolute.keys() <= probes.keys()):
+                    raise ValueError(
+                        "Set absolute tolerances for named probes on automatic solves."
+                    )
                 if j.accuracy is not None and model.width > 1:
                     raise ValueError("Choose stage.orders or service accuracy.")
                 if j.case not in cases or not j.angles:
@@ -225,6 +229,7 @@ def execute(bound, job, objects, checks, key, data):
             loads=bound.loads[job.case],
             steps=job.steps,
             probes=bound.probes,
+            absolute=job.absolute,
             accuracy=job.controls,
         )
         objects[key] = state

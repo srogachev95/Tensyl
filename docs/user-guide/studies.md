@@ -80,18 +80,27 @@ mesh, Fourier orders and design population all consume local resources.
 Omit `harmonics` on a chain or `stage.orders` on a stage for automatic
 equilibrium. Try `tensyl example patterned` for a two-tank stage with six
 seams, four pads and a single loaded arc. Remove its fixed `stage.orders`
-and edit the service job to set a resource limit.
+and edit the service job to set a resource limit. This drawing breaks all sector
+symmetries and can be expensive with enrichment. Start with the six-land
+case in [stage validation](../validation/stage.md#timing-and-replay) for a smaller example.
 
 ```yaml
 jobs:
   service:
     kind: service
     case: ascent
-    accuracy: {max_order: 24, max_pairs: 8, guard: 2}
+    accuracy: {max_order: 24, max_pairs: 8, guard: 2, enrichment: auto, output: 0.005}
+    absolute: {hoop: 1.0}
 ```
 
 `solve`, `service`, `sweep`, `trace`, `buckling` and `capability` jobs
-accept the same optional `accuracy` mapping. Its other keys are `force`,
+accept the same optional `accuracy` mapping. A solve or service job can also set an absolute tolerance for
+each named probe. Here the allowable change in hoop force per unit
+length includes 1 N/m in addition to the relative tolerance. For
+fixed orders put the enrichment choice in the harmonics or stage
+block. Explicit orders default to ordinary Fourier.
+
+The other accuracy keys are `min_pairs`, `force`,
 `motion`, `work` and `stability`. Leave the perturbation orders out of
 a buckling or capability search to use the automatic comparison. A chain
 can also keep fixed equilibrium harmonics for that comparison. Always

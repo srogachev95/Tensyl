@@ -104,14 +104,28 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
         named = model is stage
         case = ts.Case(name="service", axial_force=0 if named else 1e3)
         loads = {"service": [ts.Action("b.end", axial=1e3)]} if named else {}
-        job = dict(kind="service" if named else "solve", case=case.name, accuracy={"max_pairs": 2})
+        job = dict(
+            kind="service" if named else "solve",
+            case=case.name,
+            accuracy={"max_pairs": 2},
+            absolute={"rim": 1.0e-8},
+        )
         source = study.capture(
-            model, id="auto", units="SI", cases=[case], loads=loads, jobs={"auto": job}
+            model,
+            id="auto",
+            units="SI",
+            cases=[case],
+            loads=loads,
+            jobs={"auto": job},
+            probes={"rim": ts.Probe("b", "axial", u=1.0)},
         )
         result = json.loads(study.run(study.parse(source.yaml())).json())
         row = result["jobs"]["auto"]
         assert result["status"] == row["status"] == "partial"
         assert row["convergence"]["status"] == "order_limit"
+        (reading,) = row["convergence"]["history"][0]["outputs"]
+        assert reading["tolerance"] == pytest.approx(1.0e-8 + 0.005 * abs(reading["estimate"]))
+        assert reading["status"] == "equilibrium"
         assert row["equilibrium_orders"] == [0, 3, 6]
         assert row["convergence"]["history"][0]["checked"] == [0, 3, 6, 9, 12]
 

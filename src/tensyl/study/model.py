@@ -291,6 +291,8 @@ class PreparedStudy:
         ):
             raise ValueError("Krylov equilibrium requires a coupled Fourier model.")
         if isinstance(item, spec.Solve):
+            if item.absolute and (self.coupled or not item.absolute.keys() <= self.probes.keys()):
+                raise ValueError("Set absolute tolerances for named probes on automatic solves.")
             _get(self.cases, item.case, "case")
             check = orders(item.stability)
             if item.geometry == "linear" and (check or item.steps != 1):
