@@ -146,7 +146,6 @@ def enrich(
         model = shell.base.fourier(
             orders=selected,
             angles=max(shell.angles, 4 * (selected[-1] // repeat) + 1),
-            lands=shell.lands,
         )
         previous = values
         try:

@@ -27,7 +27,7 @@ if __name__ == "__main__":
     strip = ts.Land(count=6, width=4.0, section=land(0.10, "inward"))
     load = replace(INCREMENT, axial_force=-1.5e6)
     for n in (12, 24, 48, 72):
-        shell = base.fourier(orders=range(0, n + 1, 6), lands={"wall": strip})
+        shell = base.with_regions({"wall": (strip,)}).fourier(orders=range(0, n + 1, 6))
         state = shell.solve(load)
         op = CoupledTangent(state, range(n + 1))
         v = np.random.default_rng(0).normal(size=op.shape[0])

@@ -21,7 +21,7 @@ class System:
         self.mesh = m = self.base._mesh
         self.coupled = self.model is not self.base
         self.dimensions = self.model.dimensions
-        self.lands = getattr(self.model, "lands", {})
+        self.lands = getattr(self.model, "regions", {})
         self.width = self.model.width if self.coupled else 1
         self.layout = self.model._layout(state.case) if self.coupled else None
         self.band = self.layout.band if self.layout is not None else self.base._band
@@ -158,7 +158,7 @@ class System:
         dt = self.state.case.delta_temperature
         result = np.zeros(self.band.size)
         for strip in self.model._projection.strips:
-            zone = f"{strip.name}.land"
+            zone = f"{strip.name}.{strip.band.name}"
             if key == "delta_temperature":
                 args = strip.args(1.0)
                 args = (*args[:3], np.zeros_like(strip.abd), *args[4:])

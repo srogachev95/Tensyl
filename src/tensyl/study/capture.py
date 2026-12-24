@@ -133,6 +133,19 @@ def capture(
             wall=key(shell.section),
             elements=shell.elements,
             cluster=shell.cluster,
+            regions={
+                b.name: dict(
+                    wall=key(b.section),
+                    count=b.count,
+                    width=b.width,
+                    span=b.span,
+                    angle=b.angle,
+                    start=b.start,
+                    end=b.end,
+                    quadrature=b.quadrature,
+                )
+                for b in shell.regions
+            },
         )
         for name, shell in base.assembly.parts.items()
     ]
@@ -150,17 +163,6 @@ def capture(
         harmonics = dict(
             orders=list(model.orders),
             angles=model.angles,
-            lands={
-                part: dict(
-                    wall=key(land.section),
-                    width=land.width,
-                    span=land.span,
-                    count=land.count,
-                    angle=land.angle,
-                    quadrature=land.quadrature,
-                )
-                for part, land in model.lands.items()
-            },
         )
     actions = dict(loads or {})
     states = {}

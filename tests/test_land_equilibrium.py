@@ -28,7 +28,7 @@ def test_two_thicknesses_under_equal_strain():
     sheet = ts.prepare(ts.Skin(thickness=0.002, material=metal))
     weld = ts.prepare(ts.Skin(thickness=0.004, material=metal))
     base = tube(section=sheet)
-    model = base.fourier(orders=[0, 10, 20], lands={"wall": replace(BANDS, section=weld)})
+    model = base.with_regions({"wall": (replace(BANDS, section=weld),)}).fourier(orders=[0, 10, 20])
     eps = 0.002
     temp = 18.0
     solution = model.solve(ts.Case(name="pull", extension=eps * 4))
@@ -70,7 +70,7 @@ def test_clocking_edge_limits_and_uniform_section_limit():
     base = tube()
 
     def prep(land):
-        return base.fourier(orders=range(0, 41, 10), lands={"wall": land})
+        return base.with_regions({"wall": (land,)}).fourier(orders=range(0, 41, 10))
 
     a = prep(BANDS).solve(FILL)
     rotated = prep(replace(BANDS, angle=0.125, quadrature=23)).solve(FILL)
@@ -94,13 +94,13 @@ def test_clocking_edge_limits_and_uniform_section_limit():
     with pytest.raises(ValueError, match="crosses"):
         a.at("wall", u=0.5, theta=[0, 0.2])
     with pytest.raises(ValueError, match="sector"):
-        base.fourier(orders=[0, 3], lands={"wall": BANDS})
+        base.with_regions({"wall": (BANDS,)}).fourier(orders=[0, 3])
 
 
 @pytest.mark.parametrize("surface", [ts.Cylinder(1.5, 4), ts.ConicalFrustum(1.0, 1.5, 4)])
 def test_analytic_band_moments_and_directional_derivative(surface):
     base = tube(surface=surface, n=8)
-    model = base.fourier(orders=[0, 2, 8, 10, 20], lands={"wall": BANDS})
+    model = base.with_regions({"wall": (BANDS,)}).fourier(orders=[0, 2, 8, 10, 20])
     proj = model._projection
     strip = proj.strips[0]
     radius = strip.reference[..., 0]
@@ -131,8 +131,9 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
 
     base = tube(n=8)
     land = replace(BANDS, count=3, width=0.19, angle=0.4)
-    sector = base.fourier(orders=[0, 3, 6], lands={"wall": land})
-    full = base.fourier(orders=range(7), lands={"wall": land}, angles=27)
+    base = base.with_regions({"wall": (land,)})
+    sector = base.fourier(orders=[0, 3, 6])
+    full = base.fourier(orders=range(7), angles=27)
     a = sector.solve(FILL)
     b = full.solve(FILL)
     assert a.model.base is b.model.base
@@ -163,7 +164,7 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
     # Independent real-space work against the direct uniform-wall band.
     from tensyl.shells._band import solve
 
-    uniform = base.fourier(orders=range(10)).solve(FILL, geometry="linear")
+    uniform = tube(n=8).fourier(orders=range(10)).solve(FILL, geometry="linear")
     rhs = wide._imbalance.ravel()
     energy = np.pi * rhs @ solve(uniform._tangent, rhs)[0]
     assert spectrum["correction_energy"].sum() == pytest.approx(energy, rel=1e-8)
@@ -180,7 +181,7 @@ def test_bending_preserves_signed_patch_forces_and_flags_cancellation():
     part = ts.Shell(surface=CYLINDER, section=PANEL, elements=12)
     base = ts.Assembly({"wall": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     land = ts.Land(section=PANEL, count=4, angle=0.33, span=0.19)
-    model = base.fourier(orders=[0, 1], lands={"wall": land})
+    model = base.with_regions({"wall": (land,)}).fourier(orders=[0, 1])
     state = model.solve(
         ts.Case(name="bend"), loads=[ts.BendingMoment(moment=1e5)], geometry="linear"
     )
@@ -216,7 +217,7 @@ def test_strength_replays_both_sections_and_restricts_members_to_acreage():
     )
     base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4.0), section=ts.prepare(drawing), n=8)
     land = replace(BANDS, angle=0.119)
-    model = base.fourier(orders=[0, 5, 10], lands={"wall": land})
+    model = base.with_regions({"wall": (land,)}).fourier(orders=[0, 5, 10])
     r = model.solve(FILL)
     with pytest.raises(ValueError, match="region"):
         r.sample("wall")
@@ -283,7 +284,7 @@ def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
     strip = replace(BANDS, count=6, angle=0.35)
-    shell = base.fourier(orders=[0, 3, 6], lands={"a": strip})
+    shell = base.with_regions({"a": (strip,)}).fourier(orders=[0, 3, 6])
     state = shell.solve(replace(FILL, delta_temperature=4.0))
     # With 27 points the equilibrium repeats exactly on the evaluated
     # grid. With 28, evaluate all points to avoid any interpolation.
@@ -304,7 +305,7 @@ def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
 @pytest.mark.parametrize("band", [BANDS, replace(BANDS, width=None, span=0.05)])
 def test_size_angular_coverage_and_stock_together(band):
     base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4))
-    model = base.fourier(orders=[0, 10, 20], lands={"wall": band}, angles=17)
+    model = base.with_regions({"wall": (band,)}).fourier(orders=[0, 10, 20], angles=17)
     dims = model.dimensions
     gradient = model.mass_gradient()
     assert list(gradient) == list(dims)
@@ -327,7 +328,7 @@ def test_size_angular_coverage_and_stock_together(band):
             "wall.land.angle": -0.1,
         }
     )
-    assert resized.lands["wall"].angle == pytest.approx(band.period - 0.1)
+    assert resized.regions["wall", "land"].angle == pytest.approx(band.period - 0.1)
     assert resized.mass == pytest.approx(1.1 * model.mass)
     assert model.dimensions == dims
     with pytest.raises(ValueError, match="Unknown dimension"):

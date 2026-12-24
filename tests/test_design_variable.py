@@ -60,7 +60,8 @@ def tube(r, *, elements=8):
     return (
         ts.Assembly({"tube": shell})
         .prepare(start=ts.Edge.clamped(), end=ts.Edge())
-        .fourier(orders=range(4), lands={"tube": land})
+        .with_regions({"tube": (land,)})
+        .fourier(orders=range(4))
     )
 
 

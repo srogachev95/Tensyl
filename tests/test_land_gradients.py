@@ -45,7 +45,7 @@ def shell(*, cone=False, arc=False, section=WELD):
         span=0.12 if arc else None,
         width=None if arc else 0.17,
     )
-    return base.fourier(orders=[0, 2, 4, 6], lands={"wall": band})
+    return base.with_regions({"wall": (band,)}).fourier(orders=[0, 2, 4, 6])
 
 
 @pytest.mark.parametrize(

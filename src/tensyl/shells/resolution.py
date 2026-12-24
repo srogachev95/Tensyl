@@ -292,6 +292,12 @@ def _strain_rates(mesh, state, period, copies):
         )
         hoop = float(np.max(rate) / peak)
     jump = np.linalg.norm(elastic[:-1, -1] - elastic[1:, 0], axis=-1)
+    if copies:
+        adjacent = np.isclose(u[:-1, -1], u[1:, 0], rtol=0, atol=1e-14)
+        adjacent &= np.all(
+            np.isclose(state.theta[:-1, -1], state.theta[1:, 0], rtol=0, atol=1e-14), axis=-1
+        )
+        jump = jump[adjacent]
     return work, peak_u, (meridian, hoop), float(np.max(jump, initial=0.0) / peak)
 
 
@@ -303,9 +309,13 @@ def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
     rates = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:
-        land = getattr(solution.model, "lands", {}).get(name)
-        copies = land.count // solution.model.repeats if land else 0
-        for region in ("acreage", "land") if land else (None,):
+        from tensyl.shells.lands import tiled
+
+        shell = mesh.assembly.parts[name]
+        copies = 0
+        if shell.regions:
+            copies = 1 if tiled(shell) else shell.regions[0].count // solution.model.repeats
+        for region in ("acreage", *(b.name for b in shell.regions)) if shell.regions else (None,):
             state = solution.sample(name, region=region, samples_per_element=samples, angles=angles)
             rates[name, region] = (*_strain_rates(mesh, state, period, copies), state.section)
             if on_sample is not None:

@@ -123,7 +123,7 @@ def test_two_thickness_pencil_and_withheld_factor(monkeypatch):
         width=0.24,
         count=2,
     )
-    model = base.fourier(orders=[0, 2, 4], lands={"wall": land})
+    model = base.with_regions({"wall": (land,)}).fourier(orders=[0, 2, 4])
     state = model.solve(LOAD, geometry="linear")
     pencil = _Pencil(state, model.orders, None)
     v = np.random.default_rng(981).normal(size=pencil.shape[0])

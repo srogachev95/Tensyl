@@ -79,7 +79,6 @@ def _description(bound):
         return _plain(data)
     if bound.base is not None:
         assembly = bound.base.assembly
-        lands = getattr(bound.model, "lands", {})
         data["assembly"] = dict(
             mass=bound.model.mass if bound.coupled else assembly.mass,
             **_values(
@@ -91,8 +90,8 @@ def _description(bound):
             parts={
                 key: dict(
                     **_values(part, "elements", "area", "length"),
-                    mass=lands[key].mass(part) if key in lands else part.mass,
-                    land_area=lands[key].area(part) if key in lands else 0.0,
+                    mass=part.mass,
+                    land_area=sum(b.area(part) for b in part.regions),
                 )
                 for key, part in assembly.parts.items()
             },

@@ -22,7 +22,7 @@ def _topology(model):
     if not isinstance(model, (PreparedAssembly, HarmonicModel)):
         raise TypeError("build must return a prepared assembly or its Fourier model.")
     base = _base(model)
-    lands = getattr(model, "lands", {})
+    lands = getattr(model, "regions", {})
 
     def features(section):
         labels = () if section.cell is None else tuple(m.label for m in section.cell.members)
@@ -46,7 +46,7 @@ def _topology(model):
         getattr(model, "orders", ()),
         getattr(model, "angles", None),
         {
-            k: (v.count, v.width is None, v.quadrature, features(v.section))
+            k: (v.count, v.width is None, v.start, v.end, v.quadrature, features(v.section))
             for k, v in lands.items()
         },
     )
@@ -83,8 +83,8 @@ def _matches(model, other):
         q = b.parts[key]
         if p.surface != q.surface or not same(p.section, q.section):
             return False
-    for key, land in getattr(model, "lands", {}).items():
-        reference = other.lands[key]
+    for key, land in getattr(model, "regions", {}).items():
+        reference = other.regions[key]
         if land.dimensions != reference.dimensions or not same(land.section, reference.section):
             return False
     return True

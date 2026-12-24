@@ -27,7 +27,7 @@ barrel = ts.Shell(
     surface=ts.Cylinder(radius=107.95, length=162.0),
     section=grid,
     elements=24,
-    regions=[ts.Region(name="weld", pattern=seams, section=land)],
+    regions=(seams.region("weld", land),),
 )
 ```
 

@@ -157,10 +157,24 @@ class Arc(_Spec):
     angle_end: float
 
 
+class Land(_Spec):
+    """A full replacement wall. Supply a physical arc width or a fixed included angle."""
+
+    wall: Name
+    start: float = 0.0
+    end: float = 1.0
+    count: PositiveInt = 1
+    width: PositiveFloat | None = None
+    span: PositiveFloat | None = None
+    angle: float = 0.0
+    quadrature: Annotated[int, Field(ge=0)] = 0
+
+
 class Part(_Spec):
     name: Name
     surface: Annotated[Cylinder | Head | Cone | Sphere | Cap | Arc, Field(discriminator="kind")]
     wall: Name
+    regions: dict[Name, Land] = Field(default_factory=dict)
     elements: PositiveInt = 32
     cluster: Literal["start", "end", "both"] | None = None
 
@@ -227,7 +241,7 @@ class Case(_Spec):
 class _Reading(_Spec):
     part: Name
     quantity: str = Field(json_schema_extra={"enum": list(_QUANTITIES)})
-    region: Literal["land", "acreage"] | None = None
+    region: Name | None = None
     member: Name | Annotated[int, Field(ge=0)] | None = None
     fiber: Literal["inward", "outward", "centroid"] | None = None
 
@@ -254,22 +268,10 @@ class Through(_Spec):
     through: Annotated[int, Field(ge=0)]
 
 
-class Land(_Spec):
-    """A full replacement wall. Supply a physical arc width or a fixed included angle."""
-
-    wall: Name
-    count: PositiveInt = 1
-    width: PositiveFloat | None = None
-    span: PositiveFloat | None = None
-    angle: float = 0.0
-    quadrature: Annotated[int, Field(ge=0)] = 0
-
-
 class Harmonics(_Spec):
     """Retained equilibrium orders. Include zero and at least one other order."""
 
     orders: Orders
-    lands: dict[Name, Land] = Field(default_factory=dict)
     angles: PositiveInt | None = None
 
 

@@ -113,7 +113,7 @@ from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSeg
 from tensyl.shells import Assembly, Shell
 from tensyl.shells.capability import Capability, DeltaPressure
 from tensyl.shells.fluids import Fill, InventoryError, Pressure, Profile
-from tensyl.shells.lands import Land
+from tensyl.shells.lands import Land, Pattern
 from tensyl.shells.loads import (
     BendingMoment,
     Case,
@@ -149,6 +149,7 @@ __version__ = tensyl_version()
 __all__ = [
     "DesignVariable",
     "Land",
+    "Pattern",
     "write_html",
     "SkinSweep",
     "SectionSweep",

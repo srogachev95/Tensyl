@@ -116,7 +116,9 @@ def test_coupled_thermal_pressure_dead_loads_and_multiple_sections():
     base = ts.Assembly({"a": shell, "b": replace(shell, section=strip)}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge()
     )
-    m = base.fourier(orders=range(4), lands={"a": ts.Land(section=strip, count=3, width=0.05)})
+    m = base.with_regions({"a": (ts.Land(section=strip, count=3, width=0.05),)}).fourier(
+        orders=range(4)
+    )
     preload = ts.Case(name="sealed", caps=True, pressure=40000, axial_force=3.0e5)
     loads = [ts.LateralForce(force=20000.0, angle=0.3)]
     prop = ts.Case(name="outside", pressure=-1000, axial_force=-2.5e5, delta_temperature=10.0)

@@ -220,7 +220,7 @@ def search(
     if type(continuation) is not int or continuation < 0 or (method == "linear" and continuation):
         raise ValueError("Use a nonnegative continuation step count on a nonlinear test.")
     requested = tuple(sorted(set(orders_tuple(orders)) | {0}))
-    if model.width > 1:
+    if model.width > 1 or model.assembly.patterned:
         if not set(model.orders) <= set(requested):
             raise ValueError("Include every equilibrium harmonic in the stability check.")
         if model.orders != requested:

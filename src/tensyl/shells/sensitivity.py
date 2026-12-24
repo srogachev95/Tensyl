@@ -110,9 +110,9 @@ def linearize(state, probes, *, wrt, method):
     variables, variations = bind(wrt, keys, system.dimensions, state.model)
     if not probes:
         raise ValueError("Choose at least one named Probe.")
-    locations = locate(system.base, probes, lands=system.lands)
+    locations = locate(system.base, probes, lands={name for name, _ in system.lands})
     sections = {part: shell.section for part, shell in system.base.assembly.parts.items()}
-    sections.update({f"{part}.land": land.section for part, land in system.lands.items()})
+    sections.update({f"{part}.{name}": land.section for (part, name), land in system.lands.items()})
     parts = {k.rpartition(".")[0] for k in variables if k in system.dimensions}
     derivatives = {
         f"{part}.{key}": d

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from math import gcd
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -17,7 +16,7 @@ from tensyl.shells._band import Band
 from tensyl.shells._fourier import orders_tuple, restriction
 from tensyl.shells._newton import iterate
 from tensyl.shells._projection import Projection
-from tensyl.shells.lands import Land, Region
+from tensyl.shells.lands import Region, section_at
 from tensyl.shells.loads import Case, Joint, RingAction
 from tensyl.shells.sampling import FieldQueries, _pressure
 from tensyl.shells.solution import ShellState, Solution, station
@@ -291,14 +290,7 @@ class HarmonicSolution(FieldQueries):
             value, ref[:, 0], self.model.orders, angles.ravel(), self.geometry
         )
         eta = eta.reshape(coords.shape + (6,))
-        section = shell.section
-        if part in self.model.lands:
-            land = self.model.lands[part]
-            region = land._region(positions.radius, angles, region)
-            if region == "land":
-                section = land.section
-        elif region is not None:
-            raise ValueError("Choose a region only on a part with longitudinal lands.")
+        section, region = section_at(shell, shell.regions, coords, positions.radius, angles, region)
         state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
@@ -332,7 +324,6 @@ class HarmonicModel:
         base: PreparedAssembly,
         orders: Iterable[int],
         angles: int | None,
-        lands: Mapping[str, Land] | None = None,
     ):
         self.base = base
         self.orders = tuple(sorted(orders_tuple(orders)))
@@ -351,25 +342,14 @@ class HarmonicModel:
         self._phi = _harmonics.basis(
             self.orders, np.arange(angles) * (2 * np.pi / (angles * self.repeats))
         )
-        if lands is not None and not isinstance(lands, Mapping):
-            raise TypeError("Use a mapping of part names to Land objects.")
-        self.lands = MappingProxyType(dict(lands or {}))
-        parts = base.assembly.parts
-        masses = {name: part.mass for name, part in parts.items()}
-        for name, land in self.lands.items():
-            if name not in parts or not isinstance(land, Land):
-                raise ValueError(f"Expected a Land on a part in {tuple(parts)}.")
-            if f"{name}.land" in parts:
-                raise ValueError(f"Part name {name}.land conflicts with the land on {name}.")
-            if land.count % self.repeats:
+        self.regions = base.assembly.region_map
+        for (name, label), band in self.regions.items():
+            if f"{name}.{label}" in base.assembly.parts:
+                raise ValueError(f"Part name {name}.{label} conflicts with a region.")
+            if band.count % self.repeats:
                 raise ValueError(f"Part {name!r} does not repeat on the selected angular sector.")
-            masses[name] = land.mass(parts[name])
-        self.mass = (
-            None
-            if any(a is None for a in masses.values())
-            else sum(a for a in masses.values() if a is not None)
-        )
-        self._projection = Projection(base._mesh, self.orders, self._phi, self.lands)
+        self.mass = base.assembly.mass
+        self._projection = Projection(base._mesh, self.orders, self._phi)
         self._layouts: dict[tuple[bool, bool], _Layout] = {}
         self._linear = None
 
@@ -380,9 +360,9 @@ class HarmonicModel:
     def dimensions(self) -> dict[str, float]:
         """Continuous drawing parameters. Use part.land.* for the replacing strip."""
         values = self.base.dimensions
-        for part, land in self.lands.items():
+        for (part, label), land in self.regions.items():
             for name, x in land.dimensions.items():
-                values[f"{part}.land.{name}"] = x
+                values[f"{part}.{label}.{name}"] = x
         return values
 
     def resize(self, dimensions: Mapping[str, float]) -> HarmonicModel:
@@ -399,32 +379,38 @@ class HarmonicModel:
             if prefix in self.base.assembly.parts:
                 changed[name] = value
             else:
-                updates.setdefault(prefix.removesuffix(".land"), {})[key] = value
+                updates.setdefault(prefix, {})[key] = value
         base = self.base.resize(changed) if changed else self.base
-        lands = dict(self.lands)
-        for part, fields in updates.items():
-            lands[part] = lands[part].resize(**fields)
-        return base.fourier(orders=self.orders, angles=self.angles, lands=lands)
+        if updates:
+            parts = {}
+            for part, shell in base.assembly.parts.items():
+                parts[part] = tuple(
+                    b.resize(**updates[k]) if (k := f"{part}.{b.name}") in updates else b
+                    for b in shell.regions
+                )
+            base = base.with_regions(parts)
+        return base.fourier(orders=self.orders, angles=self.angles)
 
     def mass_gradient(self) -> dict[str, float]:
         """Reference-area mass derivative, subtracting the displaced acreage."""
         if self.mass is None:
             raise ValueError("Assembly mass requires density on every section and land.")
         result = self.base.mass_gradient()
-        for part, land in self.lands.items():
+        original = result.copy()
+        for (part, label), land in self.regions.items():
             shell = self.base.assembly.parts[part]
             area = land.area(shell)
             for name in shell.section.dimensions:
-                result[f"{part}.{name}"] *= 1 - area / shell.area
+                result[f"{part}.{name}"] -= original[f"{part}.{name}"] * area / shell.area
             key = "width" if land.width is not None else "span"
             assert land.section.areal_mass is not None and shell.section.areal_mass is not None
             contrast = land.section.areal_mass - shell.section.areal_mass
-            result[f"{part}.land.{key}"] = area * contrast / land.dimensions[key]
-            result[f"{part}.land.angle"] = 0.0
+            result[f"{part}.{label}.{key}"] = area * contrast / land.dimensions[key]
+            result[f"{part}.{label}.angle"] = 0.0
             if land.section.dimensions:
                 for name, d in land.section.derivatives().items():
                     assert d.areal_mass is not None
-                    result[f"{part}.land.{name}"] = d.areal_mass * area
+                    result[f"{part}.{label}.{name}"] = d.areal_mass * area
         return result
 
     def _layout(self, case):
@@ -553,7 +539,7 @@ class HarmonicModel:
             raise ValueError("Choose solver='direct' or 'krylov'.")
         base = self.base
         base._check_case(case)
-        if case.delta_temperature and any(b.section.thermal is None for b in self.lands.values()):
+        if case.delta_temperature and any(b.section.thermal is None for b in self.regions.values()):
             raise ValueError("All land sections need thermal expansion for delta_temperature.")
         loads = tuple(loads)
         applied = self._forces(case, loads)
@@ -561,13 +547,13 @@ class HarmonicModel:
         band = layout.band
         q0 = None
         if initial is not None:
-            if isinstance(initial, Solution) and initial.model is base:
+            if isinstance(initial, Solution) and initial.model._mesh.indices is base._mesh.indices:
                 q0 = np.zeros(layout.size)
                 q0[:: self.width] = initial._q
             elif (
                 isinstance(initial, HarmonicSolution)
                 and initial.model.base is base
-                and initial.model.lands == self.lands
+                and initial.model.regions == self.regions
             ):
                 if initial.model.orders == self.orders:
                     q0 = initial._q

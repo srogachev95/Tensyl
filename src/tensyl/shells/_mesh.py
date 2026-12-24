@@ -181,7 +181,11 @@ def section_data(assembly: Assembly) -> tuple[FloatArray, FloatArray, bool]:
             raise ValueError(f"{name!r} requires a positive definite elastic ABD.") from exc
         n = part.elements
         matrices.append(np.broadcast_to(section.abd, (n, 6, 6)))
-        has_thermal = has_thermal and section.thermal is not None
+        has_thermal = (
+            has_thermal
+            and section.thermal is not None
+            and all(b.section.thermal is not None for b in part.regions)
+        )
         thermal = (
             np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
         )

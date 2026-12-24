@@ -66,7 +66,7 @@ def _metrics(state: ShellState, axes, missing):
             )
 
 
-def _rows(state, axes):
+def _rows(state, axes, nodes):
     rows = []
     missing = []
     for meta, values in _metrics(state, axes, missing):
@@ -78,7 +78,7 @@ def _rows(state, axes):
                     *meta,
                     kind,
                     float(values[index]),
-                    int(index[0]),
+                    int(np.searchsorted(nodes, state.u[index[0], 1, 0], side="right") - 1),
                     side,
                     float(state.u[index]),
                     float(state.theta[index]),
@@ -128,16 +128,20 @@ def strength(
         raise ValueError("Supply one or more solved shell cases.")
     if len({s.case.name for s in items}) != len(items):
         raise ValueError("Use unique case names for a strength envelope.")
+    if any(
+        base_model(s).assembly.region_map != base_model(items[0]).assembly.region_map for s in items
+    ):
+        raise ValueError("Use the same longitudinal lands in one strength envelope.")
     if any(base_model(s).assembly is not base_model(items[0]).assembly for s in items):
         raise ValueError("Use solutions for the same assembly in one strength envelope.")
-    if any(getattr(s.model, "lands", {}) != getattr(items[0].model, "lands", {}) for s in items):
-        raise ValueError("Use the same longitudinal lands in one strength envelope.")
     output = []
     for solution in items:
         by_part = {}
 
-        def collect(state, destination=by_part):
-            destination[state.part, state.region] = _rows(state, axes)
+        def collect(state, destination=by_part, source=solution):
+            destination[state.part, state.region] = _rows(
+                state, axes, base_model(source).assembly.parts[state.part].stations
+            )
 
         reports = strain_resolution(
             solution, samples_per_element, angles, thresholds, on_sample=collect

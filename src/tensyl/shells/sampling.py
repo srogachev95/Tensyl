@@ -271,22 +271,32 @@ class FieldQueries:
         base = base_model(self)
         model = self.model
         e = np.arange(shell.elements)
+        from tensyl.shells.lands import tiled, tiles
+
+        section = shell.section
+        if shell.regions:
+            sections = {"acreage": section, **{b.name: b.section for b in shell.regions}}
+            if region not in sections:
+                raise ValueError(
+                    f"Choose region='land' or 'acreage' or a named region from {tuple(sections)}."
+                )
+            section = sections[region]
+            if tiled(shell):
+                e, local, theta = tiles(shell, model.repeats, region, local, len(theta))
+        elif region is not None:
+            raise ValueError("Choose a region only on a part with longitudinal lands.")
         u = shell._parameter(e, local)
         profile = base.assembly.at(part, u=u)
         ref, shape, _ = interpolate(shell, e, local)
         mesh = base._mesh
         local_q = self._local()[mesh.spans[part]]
         linear = self.geometry == "linear"
-        section = shell.section
-        land = getattr(model, "lands", {}).get(part)
-        if land is not None:
-            if region not in ("land", "acreage"):
-                raise ValueError("Choose region='land' or 'acreage' to sample this part.")
-            if region == "land":
-                section = land.section
-            theta = land._grid(profile.radius, model.repeats, region, len(theta))
-        elif region is not None:
-            raise ValueError("Choose a region only on a part with longitudinal lands.")
+        if shell.regions:
+            if tiled(shell):
+                local_q = local_q[e]
+            else:
+                tag = "acreage" if region == "acreage" else "land"
+                theta = shell.regions[0]._grid(profile.radius, model.repeats, tag, len(theta))
         dims = (*u.shape, theta.shape[-1])
 
         def grid(array):

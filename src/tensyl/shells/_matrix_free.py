@@ -250,9 +250,7 @@ class TrialSpace(ModalCoordinates):
             applied[:, indices] = state.model._forces(state.case, state.loads).reshape(
                 m.size, len(indices)
             )
-        self._projection = Projection(
-            m, self.orders, self.phi, getattr(state.model, "lands", {}), cutoff=cutoff
-        )
+        self._projection = Projection(m, self.orders, self.phi, cutoff=cutoff)
         self._temperature = state.case.delta_temperature
         if linear:
             raw = self._projection.residual(reference, self.args, self._temperature)

@@ -26,7 +26,7 @@ keeps the outer surfaces flush.
 
 ```python
 base = ts.Assembly({"wall": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-model = base.fourier(orders=range(0, 81, 10), lands={"wall": bands})
+model = base.with_regions({"wall": (bands,)}).fourier(orders=range(0, 81, 10))
 print(model.dimensions, model.mass_gradient())
 changed = model.resize({
     "wall.thickness": 0.0022,
@@ -65,7 +65,7 @@ exercise. You can change the supports and attach further parts in
 ```python
 edge = ts.Edge.clamped()
 base = ts.Assembly({"tube": tube}).prepare(start=edge, end=edge)
-model = base.fourier(orders=range(0, 81, 10), lands={"tube": bands})
+model = base.with_regions({"tube": (bands,)}).fourier(orders=range(0, 81, 10))
 load = ts.Case(name="fill", pressure=50000, caps=True)
 state = model.solve(load)
 print(model.mass, state.residual)
@@ -74,7 +74,27 @@ b = state.at("tube", u=0.5, theta=0.025, region="acreage")
 print(a.membrane_force, b.membrane_force)
 ```
 
-Specify one family per named part. `base` is the uniform model.
+Place any number of named regions directly on a shell. Use the same
+shell in a chain or a stage. The limits are fractions of the part parameter.
+A termination inside an element splits the work integral. Place a node
+there as a separate mesh check if a peak matters.
+
+```python
+seams = ts.Pattern(count=6, width=0.04)
+patches = ts.Pattern(count=3, span=0.1, angle=0.3)
+barrel = ts.Shell(surface=tube.surface, section=skin, elements=24, regions=(
+    seams.region("splice", seam),
+    patches.region("doubler", seam, start=0.1, end=0.8),
+))
+```
+
+Width follows the local radius. Adjacent bands may touch. Overlaps are
+rejected. For multiple or terminated regions, each sample row covers one
+continuous arc on one element subinterval. Call pickup at occupied stations.
+Each named group gets its own strips and half of each neighboring gap.
+The sum of the signed strip and panel forces over groups covers the ring.
+
+In the first example, `base` is the uniform model.
 `model.mass` includes the changes to the acreage. A vector query must
 share one section. Split mixed stations with `bands.contains`. At a
 boundary the displacement field is continuous. Evaluate its two

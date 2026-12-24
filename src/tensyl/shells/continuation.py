@@ -206,7 +206,7 @@ class _Branch:
             self.layout = model._layout(end)
             self.band = self.layout.band
             if (increment.delta_temperature or preload.delta_temperature) and any(
-                s.section.thermal is None for s in model.lands.values()
+                s.section.thermal is None for s in model.regions.values()
             ):
                 raise ValueError("Thermal loading needs expansion data on every land.")
         else:

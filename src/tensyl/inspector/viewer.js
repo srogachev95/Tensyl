@@ -281,7 +281,8 @@ function choose(index) {
     const index = view.parts.findIndex((p) => p.regions);
     s.row = s.rows.findIndex((r) => r.part === index) + Math.floor(view.parts[index].u.length / 2);
     const r = s.rows[s.row];
-    s.angle = nearest(r, (r.theta[0] + r.theta[r.regions.indexOf("acreage") - 1]) / 2, "land");
+    const end = r.regions.findIndex((key) => key !== r.regions[0]);
+    s.angle = end < 0 ? 0 : Math.floor(end / 2);
     selectField("N11");
   } else selectField(mode ? "radial" : (initial ?? "N22"), true);
 }
@@ -322,7 +323,7 @@ function lineSamples() {
   const list = [];
   // Put the seam inside a bay, so a plot shows both faces of every land.
   const first = current.regions
-    ? Math.floor((current.n + current.regions.lastIndexOf("land") + 1) / 2)
+    ? Math.floor((current.n + current.regions.lastIndexOf(current.regions[0]) + 1) / 2)
     : 0;
   for (let q = 0; q < current.n; q++) {
     const index = (first + q) % current.n;
@@ -372,7 +373,7 @@ function profile() {
   if (s.ring) {
     ctx.fillStyle = css("tint");
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i - 1].region === "land" && rows[i].region === "land")
+      if (rows[i - 1].region !== "acreage" && rows[i].region !== "acreage" && rows[i].region)
         ctx.fillRect(x(rows[i - 1].x), top, x(rows[i].x) - x(rows[i - 1].x), bottom - top);
     }
   }
@@ -447,16 +448,18 @@ function update() {
   }
   const theta = angleAt(r, angle);
   $("angle").max = r.segments - 1;
-  $("edges").hidden = !region;
-  if (region) {
-    const jump = r.regions.indexOf("acreage");
-    const count = r.regions.indexOf("land", jump);
-    const stride = count < 0 ? r.n : count;
-    const edge = angle - (angle % stride) + jump;
-    for (const [id, target] of [
-      ["landEdge", edge - 1],
-      ["bayEdge", edge],
+  $("edges").hidden = !region || new Set(r.regions).size < 2;
+  if (!$("edges").hidden) {
+    let edge = angle;
+    const step = region === "acreage" ? -1 : 1;
+    while (r.regions[(edge + r.n) % r.n] === region) edge += step;
+    if (step < 0) edge++;
+    for (const [id, delta] of [
+      ["landEdge", -1],
+      ["bayEdge", 0],
     ]) {
+      const target = (edge + delta + r.segments) % r.segments;
+      $(id).textContent = r.regions[target % r.n];
       $(id).onclick = () => {
         s.angle = target;
         update();
@@ -479,8 +482,8 @@ function update() {
   $("unit").textContent = value == null ? "" : unit;
   $("details").replaceChildren();
   if (region) {
-    detail("Region", region === "land" ? "Land" : "Acreage");
-    detail("N11 pickup", number(part.pickup[r.local], 6));
+    detail("Region", region === "land" ? "Land" : region === "acreage" ? "Acreage" : region);
+    if (part.pickup) detail("N11 pickup", number(part.pickup[r.local], 6));
   }
   detail("Parameter u", number(r.u, 7));
   detail("Radius", number(r.r, 6) + " " + length);

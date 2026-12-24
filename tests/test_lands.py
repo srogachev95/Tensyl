@@ -57,3 +57,24 @@ def test_avoid_an_overlap_inside_an_arc_or_near_a_pole():
 def test_invalid_land_declarations(args):
     with pytest.raises(ValueError):
         ts.Land(section=weld, **args)
+
+
+def test_two_named_regions_and_sliced_area():
+    p = ts.Pattern(width=0.1, count=4, angle=2 * np.pi)
+    a = p.region("seam", weld, start=0.1, end=0.6)
+    b = ts.Pattern(count=2, span=0.05, angle=0.3).region("doubler", weld)
+    tube = ts.Shell(surface=ts.Cylinder(2, 4), section=sheet, elements=4, regions=(a, b))
+    area = 4 * 0.1 * 2 + 2 * 0.05 * 2 * 4
+    assert tube.mass == pytest.approx(2700 * 0.002 * (tube.area + area))
+    asm = ts.Assembly({"tube": tube})
+    sliced = asm.isolate("tube", elements=slice(1, 3)).parts["tube"]
+    assert sliced.regions[0].start == 0
+    assert sliced.regions[0].end == pytest.approx(0.7)
+    assert sliced.regions[0].area(sliced) == pytest.approx(0.56)
+    with pytest.raises(ValueError, match="overlap"):
+        ts.Shell(surface=tube.surface, section=sheet, regions=(a, p.region("other", weld)))
+    with pytest.raises(ValueError, match="Duplicate"):
+        ts.Shell(surface=tube.surface, section=sheet, regions=(a, a))
+    np.testing.assert_allclose(
+        p.moments(2, (0, 1, 4)), [1, 0, 0, np.sinc(0.1 / np.pi), 0], atol=1e-13
+    )

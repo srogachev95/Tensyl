@@ -20,13 +20,13 @@ parts:
     surface: {kind: cylinder, radius: 107.95, length: 162}
     wall: grid
     elements: 24
+    regions:
+      land: {wall: sheet, count: 6, width: 4}
 supports:
   - {at: start, edge: clamped}
   - {at: end, edge: {radial: true, rotation: true, circumferential: true}}
 harmonics:
   orders: [0, 6, 12, 18, 24, 30, 36, 42, 48]
-  lands:
-    wall: {wall: sheet, count: 6, width: 4}
 cases:
   compression: {axial_force: -1000000, caps: true}
 probes:

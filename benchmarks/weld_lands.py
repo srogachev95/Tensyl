@@ -35,7 +35,7 @@ def drawing(
     base = model(design, side, elements=elements, ends=ends)
     stock = land(DIMENSIONS[design - 1][0], side, thickness=thickness, eccentricity=eccentricity)
     seam = ts.Land(section=stock, count=6, width=width)
-    return base.fourier(orders=range(0, order + 1, 6), lands={"wall": seam})
+    return base.with_regions({"wall": (seam,)}).fourier(orders=range(0, order + 1, 6))
 
 
 def analysis(side, *, elements=24, order=48, ends=False):
@@ -158,7 +158,7 @@ def comparisons(elements, order, trends):
             else:
                 base = model(design, side, elements=elements)
                 check = base.solve(INCREMENT, geometry="linear").linear_buckling(orders=range(61))
-                record.update(dominant=check.dominant_order,residual=check.residual)
+                record.update(dominant=check.dominant_order, residual=check.residual)
             record["status"] = check.status
             if check.factor is not None:
                 record["prediction"] = float(-INCREMENT.axial_force * check.factor / 1000)

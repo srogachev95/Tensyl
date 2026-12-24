@@ -22,7 +22,7 @@ def conical():
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     land = ts.Land(section=LAND, width=0.10, count=8, angle=0.12)
-    model = base.fourier(orders=(0, 4, 8), lands={"a": land})
+    model = base.with_regions({"a": (land,)}).fourier(orders=(0, 4, 8))
     load = ts.RingLoad(order=4, at=ts.Joint("a", "b"), cosine=(5e3, 200, 600), sine=(100, 7e3, 180))
     case = ts.Case(name="cone", pressure=55000, pressure_gradient=-5000, caps=True)
     return model.solve(case, loads=[load])
@@ -67,8 +67,10 @@ def test_cone_two_lands_per_sector_joints_and_nonuniform_quadrature(uncached, mo
 def test_spherical_poles_odd_sector_count_and_sparse_trial_orders():
     model = ts.Assembly({"s": ts.Shell(surface=ts.Sphere(1.0), section=SKIN, elements=8)}).prepare()
     land = ts.Land(section=LAND, count=5, span=0.13)
-    s = model.fourier(orders=(0, 5), lands={"s": land}).solve(
-        ts.Case(name="sphere", pressure=30000)
+    s = (
+        model.with_regions({"s": (land,)})
+        .fourier(orders=(0, 5))
+        .solve(ts.Case(name="sphere", pressure=30000))
     )
     compare(s, (0, 1, 2, 3, 5, 6, 8, 10, 11), 10, uncached=False)
 
@@ -78,7 +80,7 @@ def test_governing_phase_can_break_the_repeat_and_matches_full_operator():
     tube = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
     case = ts.Case(name="pressure", pressure=-70000, caps=True)
     land = ts.Land(count=6, width=0.1, angle=0.04, section=LAND)
-    model = tube.fourier(orders=(0, 6, 12), lands={"b": land})
+    model = tube.with_regions({"b": (land,)}).fourier(orders=(0, 6, 12))
     s = model.solve(case)
     report = s.cyclic_stability(orders=range(16))
     full = s.stability(orders=range(16), angles=6 * report.angles)

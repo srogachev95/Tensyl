@@ -28,82 +28,104 @@ def _mean(state, section, value, ref, center, width, quadrature):
 
 def pickup(state, part, u, side, by_land, quadrature):
     model = state.model
-    if part not in model.lands:
+    if not any(p == part for p, _ in model.regions):
         raise ValueError(f"Part {part!r} has no longitudinal lands.")
     if type(quadrature) is not int or quadrature < 0:
         raise ValueError("Use a nonnegative integer minimum quadrature order.")
     coords = np.atleast_1d(_real(u, "u"))
     if coords.ndim != 1 or not len(coords):
         raise ValueError("Supply one station or a nonempty vector of stations.")
-    u, pos, shell, ref, shape, elements = station(model.base, part, u=coords, side=side)
+    u, pos, shell, ref, shape, elements = station(
+        getattr(model, "base", model), part, u=coords, side=side
+    )
     if np.any(pos.radius == 0.0):
         raise ValueError("Measure land load sharing away from the exact pole.")
-    land = model.lands[part]
-    centers, aperture = land._intervals(pos.radius, model.repeats, "land")
-    # One patch per land goes from the midpoint of the preceding panel to
-    # that of the following panel. Count each physical arc exactly once.
-    width = aperture[:, None]
-    adjacent = (land.period - width) / 2
-    offset = (width + adjacent) / 2
+    from tensyl.shells.lands import arcs
+
     value = np.einsum("aijk,akm->aijm", shape[:, 0], state._local()[elements])
-    value = value[:, None, None]
-    reference = ref[:, :, None, :]
-    a, pa = _mean(state, land.section, value, reference, centers, width, quadrature)
-    b, pb = _mean(state, shell.section, value, reference, centers - offset, adjacent, quadrature)
-    c, pc = _mean(state, shell.section, value, reference, centers + offset, adjacent, quadrature)
-    b = (b + c) / 2
-    scale = np.maximum.reduce((pa, pb, pc))
-    if not by_land:
-        a = a.mean(axis=1, keepdims=True)
-        b = b.mean(axis=1, keepdims=True)
-        scale = scale.max(axis=1, keepdims=True)
-    fraction = width / land.period
-    total = a * fraction + b * (1 - fraction)
-    copies = model.repeats if by_land else land.count
-    length = land.period * copies * pos.radius[:, None]
-    seam = length * fraction * a
-    panel = length * (1 - fraction) * b
-    # Avoid interpreting near cancellation, e.g. a pure bending load, as
-    # a very large pickup. The underlying signed forces are always retained.
-    zero = np.sqrt(np.finfo(float).eps) * scale
-    valid = abs(b) > zero
-    share_valid = abs(total) > zero
-    ratio = np.divide(a, b, where=valid, out=np.full_like(a, np.nan))
-    share = np.divide(a * fraction, total, where=share_valid, out=np.full_like(a, np.nan))
+    repeat = model.repeats
+    period = 2 * np.pi / repeat
     rows = []
-    for i, j in np.ndindex(a.shape):
-        flags = []
-        if not valid[i, j]:
-            flags.append("acreage_mean_near_zero")
-        if not share_valid[i, j]:
-            flags.append("ring_mean_near_zero" if not by_land else "patch_mean_near_zero")
-        rows.append(
-            (
-                state.case.name,
-                part,
-                side,
-                u[i],
-                pos.x[i],
-                pos.radius[i],
-                j if by_land else None,
-                float(centers[j]) if by_land else None,
-                copies,
-                fraction[i, 0],
-                a[i, j],
-                b[i, j],
-                seam[i, j],
-                panel[i, j],
-                ratio[i, j] if valid[i, j] else None,
-                share[i, j] if share_valid[i, j] else None,
-                flags,
+    for i, station_u in enumerate(u):
+        bands = [
+            b
+            for b in shell.regions
+            if (b.start < station_u or b.start == 0 or (station_u == b.start and side == "right"))
+            and (b.end > station_u or b.end == 1 or (station_u == b.end and side == "left"))
+        ]
+        if not bands:
+            continue
+        r = pos.radius[i]
+        intervals = list(arcs(bands, repeat, r))
+        groups = {}
+        for j, (center, start, end, band) in enumerate(intervals):
+            before = intervals[j - 1][2] - (period if j == 0 else 0)
+            after = intervals[(j + 1) % len(intervals)][1] + (
+                period if j + 1 == len(intervals) else 0
             )
-        )
+            left, right = max(0.0, (start - before) / 2), max(0.0, (after - end) / 2)
+            key = band.name, j if by_land else None
+            stats = groups.setdefault(key, np.zeros(6))
+            for k, section, c, width in (
+                (0, band.section, center, end - start),
+                (1, shell.section, start - left / 2, left),
+                (1, shell.section, end + right / 2, right),
+            ):
+                if width <= 1e-14:
+                    continue
+                average, peak = _mean(
+                    state,
+                    section,
+                    value[i, None],
+                    ref[i],
+                    np.asarray(c),
+                    np.asarray(width),
+                    quadrature,
+                )
+                stats[k] += float(np.asarray(average).item()) * width
+                stats[k + 2] += width
+                stats[4] = max(stats[4], float(np.asarray(peak).item()))
+            stats[5] += repeat
+        for (label, index), (fa, fb, wa, wb, scale, copies) in groups.items():
+            zero = np.sqrt(np.finfo(float).eps) * scale
+            a = fa / wa
+            b = fb / wb if wb else None
+            valid = b is not None and abs(b) > zero
+            share_valid = abs(fa + fb) > zero * (wa + wb)
+            flags = []
+            if not valid:
+                flags.append("acreage_mean_near_zero" if wb else "no_adjacent_acreage")
+            if not share_valid:
+                flags.append("ring_mean_near_zero" if not by_land else "patch_mean_near_zero")
+            rows.append(
+                (
+                    state.case.name,
+                    part,
+                    label,
+                    side,
+                    station_u,
+                    pos.x[i],
+                    r,
+                    index,
+                    intervals[index][0] if by_land else None,
+                    int(copies),
+                    wa / (wa + wb),
+                    a,
+                    b,
+                    fa * r * repeat,
+                    fb * r * repeat,
+                    a / b if valid else None,
+                    fa / (fa + fb) if share_valid else None,
+                    flags,
+                )
+            )
     return pl.DataFrame(
         rows,
         orient="row",
         schema={
             "case": pl.String,
             "part": pl.String,
+            "region": pl.String,
             "side": pl.String,
             "u": pl.Float64,
             "x": pl.Float64,

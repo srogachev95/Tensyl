@@ -137,6 +137,14 @@ def _assembly(study, sections):
             section=_get(sections, p.wall, "wall"),
             elements=p.elements,
             cluster=p.cluster,
+            regions=tuple(
+                ts.Land(
+                    name=name,
+                    section=_get(sections, b.wall, "region wall"),
+                    **b.model_dump(exclude={"wall"}),
+                )
+                for name, b in p.regions.items()
+            ),
         )
         for p in study.parts
     }
@@ -170,14 +178,14 @@ def _validate_target(base, probe, model):
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
     section = shell.section
-    land = getattr(model, "lands", {}).get(probe.part)
-    if land is None and probe.region is not None:
+    labels = {b.name: b for b in shell.regions}
+    if not labels and probe.region is not None:
         raise ValueError("Choose a region only on a part with longitudinal lands.")
     if isinstance(probe, ts.Peak):
-        if land is not None and probe.region is None:
+        if labels and probe.region is None:
             raise ValueError("Choose region='land' or 'acreage' for a peak on this part.")
-        if land is not None and probe.region == "land":
-            section = land.section
+        if probe.region not in (None, "acreage"):
+            section = _get(labels, probe.region, "region").section
         if probe.angles is not None:
             if model is base and probe.angles != 1:
                 raise ValueError("Use one angle for an axisymmetric peak.")
@@ -186,8 +194,9 @@ def _validate_target(base, probe, model):
         targets = probe._targets()
     else:
         radius = base.assembly.at(probe.part, u=probe.u).radius
-        if land is not None and land._region(radius, probe.theta, probe.region) == "land":
-            section = land.section
+        from tensyl.shells.lands import section_at
+
+        section, _ = section_at(shell, shell.regions, probe.u, radius, probe.theta, probe.region)
         if model is not base and radius == 0.0:
             raise ValueError("Read coupled strains away from the pole.")
         targets = (probe,)
@@ -279,7 +288,11 @@ class PreparedStudy:
             if item.wrt is not None and (not self.probes or not item.wrt):
                 raise ValueError("Derivatives require named probes and at least one variable.")
             for part in item.pickup:
-                _get(getattr(self.model, "lands", {}), part, "part with longitudinal lands")
+                _get(
+                    {k: v for k, v in self.base.assembly.parts.items() if v.regions},
+                    part,
+                    "part with longitudinal lands",
+                )
             extra = orders(item.check_orders)
             if extra and (not self.coupled or not set(self.model.orders) <= set(extra)):
                 raise ValueError("check_orders requires a coupled model and all retained orders.")
@@ -379,13 +392,7 @@ def prepare(study: spec.Study) -> PreparedStudy:
         return bind(study, sections, model)
     if study.harmonics:
         h = study.harmonics
-        lands = {
-            part: ts.Land(
-                section=_get(sections, item.wall, "land wall"), **item.model_dump(exclude={"wall"})
-            )
-            for part, item in h.lands.items()
-        }
-        model = base.fourier(orders=orders(h.orders), angles=h.angles, lands=lands)
+        model = base.fourier(orders=orders(h.orders), angles=h.angles)
     cases = {}
     loads = {}
     for key, item in study.cases.items():

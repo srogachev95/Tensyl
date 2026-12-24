@@ -119,12 +119,13 @@ def test_selected_nasa_drawings_and_reflection(monkeypatch):
         m = suite["drawing"](
             side, design=design, width=w, thickness=t, eccentricity=ecc, elements=2, order=6
         )
-        stock = m.lands["wall"]
+        stock = m.regions["wall", "land"]
         panel = m.base.assembly.parts["wall"]
         assert stock.area(panel) == pytest.approx(6 * w * 162)
         g = CHECK["DIMENSIONS"][design - 1][0]
         z = (g - t) * (0.5 - ecc) * (1 if side == "inward" else -1)
         np.testing.assert_allclose(stock.section.B, z * stock.section.A, atol=1e-8)
         assert m.mass == pytest.approx(
-            panel.mass + 6 * w * 162 * (0.098 * t - panel.section.areal_mass)
+            panel.area * panel.section.areal_mass
+            + 6 * w * 162 * (0.098 * t - panel.section.areal_mass)
         )

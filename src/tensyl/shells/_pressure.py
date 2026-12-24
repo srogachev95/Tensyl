@@ -224,6 +224,7 @@ class PressureWork:
                 )
                 np.add.at(self.force[:, 0], m.indices[span], body)
                 self.inertia["shell." + part] = -case.acceleration * model.assembly.parts[part].mass
+            model._projection.inertia(m, self.force, case.acceleration)
             self.inertia.update(
                 {"equipment." + k: -case.acceleration * v for k, v in case.masses.items()}
             )

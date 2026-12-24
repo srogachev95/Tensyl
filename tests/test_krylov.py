@@ -30,7 +30,7 @@ def model():
             "b": ts.Shell(surface=ts.Cylinder(1.5, 3), section=GRID, elements=12),
         }
     ).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    return base.fourier(orders=range(6), lands={"b": LAND})
+    return base.with_regions({"b": (LAND,)}).fourier(orders=range(6))
 
 
 @pytest.mark.parametrize("geometry", ["linear", "nonlinear"])
@@ -83,7 +83,9 @@ def test_pole_ties_and_full_uncached_direction(monkeypatch):
     base = ts.Assembly({"nose": nose}).prepare(
         end=ts.Edge(axial=True, rotation=True, circumferential=True)
     )
-    shell = base.fourier(orders=range(4), lands={"nose": ts.Land(section=GRID, span=0.16, count=2)})
+    shell = base.with_regions({"nose": (ts.Land(section=GRID, span=0.16, count=2),)}).fourier(
+        orders=range(4)
+    )
     case = ts.Case(name="cap", pressure=5000, caps=True)
     loads = [ts.RingLoad(order=2, cosine=(0, 300, 0))]
     a = shell.solve(case, loads=loads)

@@ -13,6 +13,7 @@ from tensyl.shells import _harmonics, _kernel
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
+from tensyl.shells._projection import Projection
 from tensyl.shells._spans import Partition, full_solve, scatter, symmetric
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
@@ -54,6 +55,7 @@ class PreparedStage:
         self.repeats = 1
         self.phi = _basis(self.orders)
         self.width = self.phi.shape[-1]
+        self._setup_regions()
         self.weights = np.where(_waves(self.orders) == 0, 1.0, 0.5)
         self.spring = kron(self.coordinates.spring, diags(self.weights), format="csc")
         self.indices = (
@@ -61,6 +63,10 @@ class PreparedStage:
         ).reshape(len(self._mesh.indices), -1)
         self.quadrature = quadrature
         self.boundary = Boundary(self)
+
+    def _setup_regions(self):
+        self.regions = self.assembly.region_map
+        self._projection = Projection(self._mesh, self.orders, self.phi)
 
     def extract(self, *parts, state=None, orders=()):
         """Keep an affine support at every cut, frozen at the specified equilibrium."""
@@ -111,6 +117,7 @@ class PreparedStage:
         other.coordinates.mesh = other._mesh = replace(
             self._mesh, assembly=other.assembly, abd=abd, thermal=thermal, has_thermal=has_thermal
         )
+        other._setup_regions()
         other.boundary = copy(self.boundary)
         other.boundary.model = other
         other.boundary.caps = dict(self.boundary.caps)
@@ -199,10 +206,10 @@ class PreparedStage:
             m.thermal * case.delta_temperature,
             np.zeros(len(m.indices)),
         )
-        if w == 1:
+        if w == 1 and not self.regions:
             F, K = _kernel.derivatives(mapping.local[..., 0], *args)
         else:
-            F, K = _harmonics.derivatives(mapping.local, *args, self.phi)
+            F, K = self._projection.derivatives(mapping.local, args, case.delta_temperature)
         size = m.size * w
         raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
         stiffness = scatter(self.indices, K, size)
@@ -385,8 +392,8 @@ class StageSolution(FieldQueries):
         return local[..., 0] if self.model.width == 1 else local
 
     def at(self, part, *, u, theta=0.0, side="right", region=None):
-        if region is not None:
-            raise ValueError("Select the region by shell name.")
+        from tensyl.shells.lands import section_at
+
         coordinates, angles = np.broadcast_arrays(np.asarray(u, float), np.asarray(theta, float))
         coords, pos, shell, ref, shape, elements = station(
             self.model, part, u=coordinates, side=side
@@ -404,7 +411,8 @@ class StageSolution(FieldQueries):
             )
             disp = f[:, 0]
         eta = eta.reshape(coords.shape + (6,))
-        sec = shell.section.evaluate(
+        section, region = section_at(shell, shell.regions, coords, pos.radius, angles, region)
+        sec = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
             delta_temperature=self.case.delta_temperature,
@@ -431,7 +439,14 @@ class StageSolution(FieldQueries):
                     else pos.x + disp[:, 0].reshape(coords.shape),
                 )["total"]
             ),
+            region,
         )
+
+    def pickup(self, part, *, u, side="right", by_land=False, quadrature=0):
+        """Integrate axial line forces across the land and adjacent panel."""
+        from tensyl.shells.pickup import pickup
+
+        return pickup(self, part, u, side, by_land, quadrature)
 
     def pressure(self, part, *, u, theta=0.0):
         """Resolved side pressures, test increment and signed differential."""

@@ -232,7 +232,7 @@ def blocks(state, orders, angles, *, metrics=None):
 def cyclic_stability(state, orders, angles, tolerance, max_iterations):
     orders = tuple(sorted(orders_tuple(orders)))
     modes = {
-        k: minimum(op, tolerance, max_iterations, bool(state.model.lands), family=True)
+        k: minimum(op, tolerance, max_iterations, bool(state.model.regions), family=True)
         for k, op in blocks(state, orders, angles)
     }
     return CyclicStability(
@@ -247,7 +247,7 @@ class CyclicTangent:
         self.repeats = state.model.repeats
         self.operators = dict(blocks(state, orders, angles, metrics=metric))
         self.metric = {k: op.metric for k, op in self.operators.items()}
-        self.zoned = bool(state.model.lands)
+        self.zoned = bool(state.model.regions)
         self.family_ratios = ()
 
     def minimum(self, *, tolerance, max_iterations=200):

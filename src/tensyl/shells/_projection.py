@@ -9,6 +9,7 @@ import numpy as np
 from scipy.special import roots_legendre
 
 from tensyl.shells import _harmonics
+from tensyl.shells.lands import Land
 
 
 @dataclass(slots=True)
@@ -22,6 +23,8 @@ class _Strip:
     thermal: np.ndarray
     phi: np.ndarray
     theta: np.ndarray
+    band: Land
+    meridional: np.ndarray
 
     def boundary(self, model, name, dt):
         """Leibniz rule on each physical interval at fixed reference radius.
@@ -30,13 +33,13 @@ class _Strip:
         signs. Under change of aperture they move in opposite directions.
         A positive center rotation translates both by the same angle.
         """
-        land = model.lands[self.name]
+        land = self.band
         repeat = model.repeats
         radius = self.reference[..., 0]
         r = radius[0, 0] if land.span is not None or np.ptp(radius) == 0 else radius
         angles = land._points(r, repeat, "land", np.array([-1.0, 1.0]))
         phi = _harmonics.basis(model.orders, angles)
-        weights = model.base._mesh.weights[self.indices] * (repeat / (2 * np.pi))
+        weights = self.meridional * (repeat / (2 * np.pi))
         if name == "width":
             weights = weights / radius
         pair = (-1.0, 1.0) if name == "angle" else (0.5, 0.5)
@@ -67,8 +70,28 @@ class _Strip:
 
 def _strip(mesh, name, land, orders, cutoff):
     span = mesh.spans[name]
-    radius = mesh.reference[span, :, 0]
-    repeat = gcd(*orders)
+    shape, ref, meridional = mesh.shape[span], mesh.reference[span], mesh.weights[span]
+    if land.start != 0 or land.end != 1:
+        # Integrate only the occupied length of cut elements. The interpolation
+        # still refers to the original nodes, including any end clustering.
+        from tensyl.shells._mesh import interpolate
+
+        shell = mesh.assembly.parts[name]
+        bounds = shell.stations
+        first = np.searchsorted(bounds, land.start, side="right") - 1
+        last = np.searchsorted(bounds, land.end, side="left")
+        span = slice(span.start + first, span.start + last)
+        i = np.arange(first, last)
+        a, b = bounds[i], bounds[i + 1]
+        lo = (np.maximum(land.start, a) - a) / (b - a)
+        hi = (np.minimum(land.end, b) - a) / (b - a)
+        g, gw = roots_legendre(mesh.quadrature)
+        half = (hi - lo)[:, None] / 2
+        xi = lo[:, None] + half * (1 + g)
+        ref, shape, jac = interpolate(shell, i, xi)
+        meridional = jac * ref[..., 0] * half * gw
+    radius = ref[..., 0]
+    repeat = gcd(*orders, land.count)
     aperture = land.aperture(radius)
     # The largest phase in a quartic membrane product over [-1,1] is
     # 4*n_max*aperture/2. A conservative starting rule for the Fourier
@@ -80,19 +103,21 @@ def _strip(mesh, name, land, orders, cutoff):
     theta = land._points(r, repeat, "land", t)
     phi = _harmonics.basis(orders, theta)
     # Work per radian on a sector of angular extent 2*pi/repeat.
-    weights = (mesh.weights[span] * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
+    weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
     layer = land.section.thermal
     thermal = np.zeros(6) if layer is None else layer.equivalent_load(1.0)[:6]
     return _Strip(
         name,
         span,
-        mesh.shape[span],
-        mesh.reference[span],
+        shape,
+        ref,
         weights,
         land.section.abd - mesh.abd[span],
         thermal - mesh.thermal[span],
         phi,
         theta,
+        land,
+        meridional,
     )
 
 
@@ -104,12 +129,22 @@ class Projection:
     parts. The discrete grid inside each smeared section never appears here.
     """
 
-    def __init__(self, mesh, orders, phi, lands, *, cutoff=None):
+    def __init__(self, mesh, orders, phi, *, cutoff=None):
         self.phi = phi
         self.strips = tuple(
             _strip(mesh, name, land, orders, orders[-1] if cutoff is None else cutoff)
-            for name, land in lands.items()
+            for name, shell in mesh.assembly.parts.items()
+            for land in shell.regions
         )
+
+    def inertia(self, mesh, force, acceleration):
+        """Add the mass contrast in each retained Fourier column, per radian."""
+        for p in self.strips:
+            panel = mesh.assembly.parts[p.name].section
+            contrast = p.band.section.areal_mass - panel.areal_mass
+            moments = np.einsum("...a,...ak->...k", p.weights, p.phi[..., 0, :])
+            action = np.einsum("eqk,eqi->eik", moments, p.shape[:, :, 0, 0])
+            np.add.at(force, mesh.indices[p.indices], -acceleration * contrast * action)
 
     def residual(self, local, args, dt, *, loads_only=False):
         force = _harmonics.residual(local, *args, phi=self.phi)

@@ -380,18 +380,30 @@ class PreparedAssembly:
         *,
         orders: Iterable[int],
         angles: int | None = None,
-        lands: Mapping[str, Land] | None = None,
     ) -> HarmonicModel:
         """Retain coupled real cosine and sine pairs and solve on the same mesh.
 
         Include zero. The angular grid integrates over the smallest repeated
         sector implied by the requested orders. Refine it separately.
-        Supply one Land per affected part to replace the section across
-        each band. Angular work over the bands has separate quadrature.
+        The shell drawing owns replacement regions. Angular work over
+        the bands uses separate quadrature.
         """
         from tensyl.shells.coupled import HarmonicModel
 
-        return HarmonicModel(self, orders, angles, lands)
+        return HarmonicModel(self, orders, angles)
+
+    def with_regions(self, regions: Mapping[str, Iterable[Land]]) -> PreparedAssembly:
+        """Place new named sections on the drawing without changing the mesh."""
+        parts = dict(self.assembly.parts)
+        for key, items in regions.items():
+            parts[key] = replace(parts[key], regions=tuple(items))
+        model = copy(self)
+        model.assembly = replace(self.assembly, parts=parts)
+        model._mesh = replace(
+            self._mesh, assembly=model.assembly, has_thermal=section_data(model.assembly)[2]
+        )
+        model._linear = None
+        return model
 
     def solve_many(
         self,

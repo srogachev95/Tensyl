@@ -12,6 +12,7 @@ from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number
 from tensyl.geometry.meridian import CircularArc, Meridian, Profile, meridian
+from tensyl.shells.lands import Land, validate_regions
 from tensyl.shells.loads import Edge, Joint
 from tensyl.shells.topology import Cavity, Layout, Ring, compile_layout
 from tensyl.walls import PreparedSection
@@ -27,7 +28,7 @@ _POINTS, _WEIGHTS = np.polynomial.legendre.leggauss(48)
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Shell:
-    """A bounded reference surface carrying a constant prepared section.
+    """A bounded reference surface with a panel and named replacement regions.
 
     The radius locates the section datum, normally the skin midplane.
     Axis 1 runs toward increasing axial station and axis 2 toward
@@ -39,6 +40,7 @@ class Shell:
     surface: Profile
     section: PreparedSection
     elements: int = 32
+    regions: tuple[Land, ...] = ()
     cluster: Literal["start", "end", "both"] | None = None
     stations: np.ndarray = field(init=False, repr=False, compare=False)
     length: float = field(init=False, repr=False)
@@ -57,6 +59,8 @@ class Shell:
             raise ValueError("elements must be a positive integer.")
         if self.cluster not in (None, "start", "end", "both"):
             raise ValueError("Use cluster='start', 'end', 'both' or None for uniform intervals.")
+        object.__setattr__(self, "regions", tuple(self.regions))
+        validate_regions(self)
         u = np.arange(self.elements + 1) / self.elements
         # Keep refinement nested and the shortest parameter interval at
         # least 1/32 of uniform. Without this floor the bending terms grow
@@ -93,7 +97,14 @@ class Shell:
     def mass(self) -> float | None:
         """Use the section areal mass at the reference surface."""
         density = self.section.areal_mass
-        return None if density is None else density * self.area
+        if density is None:
+            return None
+        mass = density * self.area
+        for band in self.regions:
+            if band.section.areal_mass is None:
+                return None
+            mass += band.area(self) * (band.section.areal_mass - density)
+        return mass
 
 
 def _parallel_volume(parts: Mapping[str, Shell], z: float) -> float:
@@ -223,6 +234,16 @@ class Assembly:
         object.__setattr__(self, "mass", mass)
         object.__setattr__(self, "closed", start_is_pole and bool(last.radius[1] == 0))
 
+    @property
+    def patterned(self):
+        return any(p.regions for p in self.parts.values())
+
+    @property
+    def region_map(self):
+        return MappingProxyType(
+            {(name, band.name): band for name, part in self.parts.items() for band in part.regions}
+        )
+
     def at(self, part: str, *, u: ArrayLike) -> Meridian:
         """Evaluate a named part on the assembly axis, including either side of a joint."""
         if part not in self.parts:
@@ -236,6 +257,10 @@ class Assembly:
 
         if not names or len(set(names)) != len(names) or not set(names) <= self.parts.keys():
             raise ValueError("Select existing, distinct shell names.")
+        if self.pressure_offset:
+            raise ValueError(
+                "A graph cut cannot represent a parallel pressure face. Check the pressure datum."
+            )
         selected = {p: self.parts[p] for p in names}
         ends = {f"{p}.{side}" for p in names for side in ("start", "end")}
         if elements is not None:
@@ -253,6 +278,11 @@ class Assembly:
             selected[p] = replace(
                 part,
                 surface=ProfileSlice(part.surface, part.stations[i], part.stations[j]),
+                regions=tuple(
+                    cut
+                    for band in part.regions
+                    if (cut := band.clipped(part.stations[i], part.stations[j])) is not None
+                ),
                 elements=j - i,
                 cluster=None,
             )

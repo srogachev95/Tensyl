@@ -3,48 +3,41 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from math import lcm
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number, positive_number
 from tensyl.core.typing import FloatArray
-from tensyl.geometry.meridian import CircularArc, meridian
+from tensyl.geometry.meridian import CircularArc, ProfileSlice, meridian
 from tensyl.walls.section import PreparedSection
 from tensyl.walls.state import _real
 
 if TYPE_CHECKING:
     from tensyl.shells.assembly import Shell
 
-type Region = Literal["land", "acreage"]
+type Region = str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Land:
-    """One or more equally spaced longitudinal bands on a named shell.
+class Pattern:
+    """Equally spaced arcs, measured on a reference ring from the first center.
 
-    Supply exactly one of width (arc length at each meridian station)
-    or span (included angle in radians). The first center is at angle,
-    measured along positive azimuth. Every copy replaces the entire
-    acreage section inside that band. Both sections use the same datum.
-    quadrature is an optional minimum Gauss order across each land.
+    Use a physical width or an angular span in radians. Increasing angle
+    follows the positive azimuth. Use the same drawing for a wall, joint
+    or distributed load.
     """
 
-    section: PreparedSection
     width: float | None = None
     span: float | None = None
     count: int = 1
     angle: float = 0.0
-    quadrature: int = 0
 
     def __post_init__(self):
-        if not isinstance(self.section, PreparedSection):
-            raise TypeError("Use a prepared section on the shell datum.")
         if type(self.count) is not int or self.count < 1:
             raise ValueError("Choose a positive integer land count.")
-        if type(self.quadrature) is not int or self.quadrature < 0:
-            raise ValueError("Specify a nonnegative integer quadrature order.")
         if (self.width is None) == (self.span is None):
             raise ValueError("Choose width or span, exactly one.")
         for key in ("width", "span"):
@@ -54,15 +47,95 @@ class Land:
         object.__setattr__(self, "angle", finite_number(self.angle, name="angle") % self.period)
         if self.span is not None and self.span >= self.period:
             raise ValueError("Leave a positive acreage angle between lands.")
-        try:
-            np.linalg.cholesky(self.section.abd)
-        except np.linalg.LinAlgError as exc:
-            raise ValueError("A land requires a positive definite elastic ABD.") from exc
 
     @property
     def period(self) -> float:
         """Angular spacing of neighboring band centers, in radians."""
         return 2 * np.pi / self.count
+
+    def aperture(self, radius: ArrayLike) -> FloatArray:
+        """Included angle of one band at each radius. Angles are in radians."""
+        r = _real(radius, "radius")
+        if np.any(r < 0):
+            raise ValueError("Use a nonnegative shell radius.")
+        if self.span is not None:
+            return np.full_like(r, self.span)
+        assert self.width is not None
+        if np.any(self.period * r <= self.width):
+            raise ValueError("Lands overlap or reach a pole. End the part before they meet.")
+        return self.width / r
+
+    def _distance(self, radius, theta):
+        half = self.period / 2
+        local = (_real(theta, "theta") - self.angle + half) % self.period - half
+        return np.abs(local) - self.aperture(radius) * 0.5
+
+    def contains(self, radius: ArrayLike, theta: ArrayLike):
+        """Boolean land membership. Broadcast both inputs and include the two edges."""
+        return self._distance(radius, theta) <= self._edge_tol(theta)
+
+    @staticmethod
+    def _edge_tol(theta):
+        return np.finfo(float).eps * 16 * np.maximum(1.0, np.abs(theta))
+
+    def region(
+        self, name: str, section: PreparedSection, *, start=0.0, end=1.0, quadrature=0
+    ) -> Land:
+        """Replace the complete wall on these arcs between two part coordinates."""
+        return Land(
+            name=name,
+            section=section,
+            width=self.width,
+            span=self.span,
+            angle=self.angle,
+            count=self.count,
+            start=start,
+            end=end,
+            quadrature=quadrature,
+        )
+
+    def moments(self, radius, orders):
+        """Mean Fourier test functions over all active arcs, including both phases."""
+        n = np.asarray(orders[1:], dtype=int)
+        span = float(self.aperture(radius))
+        scale = np.where(n % self.count == 0, np.sinc(n * span / (2 * np.pi)), 0.0)
+        return np.r_[
+            1.0,
+            np.column_stack(
+                (np.cos(n * self.angle) * scale, np.sin(n * self.angle) * scale)
+            ).ravel(),
+        ]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Land(Pattern):
+    """A named replacement section on the common datum, active on [start, end]."""
+
+    section: PreparedSection
+    name: str = "land"
+    start: float = 0.0
+    end: float = 1.0
+    quadrature: int = 0
+
+    def __post_init__(self):
+        Pattern.__post_init__(self)
+        if not isinstance(self.section, PreparedSection):
+            raise TypeError("Use a prepared section on the shell datum.")
+        if (
+            not isinstance(self.name, str)
+            or not self.name.strip()
+            or self.name == "acreage"
+            or "." in self.name
+        ):
+            raise ValueError("Supply a region name other than acreage without periods.")
+        if not 0 <= self.start < self.end <= 1:
+            raise ValueError("Use 0 <= start < end <= 1 for a wall region.")
+        if type(self.quadrature) is not int or self.quadrature < 0:
+            raise ValueError("Specify a nonnegative integer quadrature order.")
+        try:
+            np.linalg.cholesky(self.section.abd)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("A land requires a positive definite elastic ABD.") from exc
 
     @property
     def dimensions(self) -> dict[str, float]:
@@ -82,32 +155,23 @@ class Land:
         section = self.section.resize(**drawing) if drawing else self.section
         return replace(self, section=section, **dimensions)
 
-    def aperture(self, radius: ArrayLike) -> FloatArray:
-        """Included angle of one band at each radius. Angles are in radians."""
-        r = _real(radius, "radius")
-        if np.any(r < 0):
-            raise ValueError("Use a nonnegative shell radius.")
-        if self.span is not None:
-            return np.full_like(r, self.span)
-        assert self.width is not None
-        if np.any(self.period * r <= self.width):
-            raise ValueError("Lands overlap or reach a pole. End the part before they meet.")
-        return self.width / r
-
-    def _minimum_radius(self, shell):
-        s = shell.surface
-        locations = [0.0, 1.0]
-        if isinstance(s, CircularArc) and s.angle_start < 0 < s.angle_end:
-            locations.append(-s.angle_start / (s.angle_end - s.angle_start))
-        return float(min(meridian(s, locations).radius))
+    def clipped(self, a, b):
+        if self.start >= b or self.end <= a:
+            return None
+        return replace(
+            self, start=(max(a, self.start) - a) / (b - a), end=(min(b, self.end) - a) / (b - a)
+        )
 
     def area(self, shell: Shell) -> float:
-        """Total replaced reference area over the whole part, counting each band once."""
-        self.aperture(self._minimum_radius(shell))
-        if self.width is not None:
-            return self.count * self.width * shell.arc_length
-        assert self.span is not None
-        return shell.area * (self.span / self.period)
+        """Area over the active interval. Match the meridian integration of Shell."""
+        from tensyl.shells.assembly import _POINTS, _WEIGHTS
+
+        self.aperture(min_radius(shell, self.start, self.end))
+        h = (self.end - self.start) / 2
+        pos = meridian(shell.surface, self.start + h * (_POINTS + 1))
+        return float(
+            self.count * h * (_WEIGHTS @ (pos.speed * pos.radius * self.aperture(pos.radius)))
+        )
 
     def mass(self, shell: Shell) -> float | None:
         """Total mass of the zoned part on the common reference surface."""
@@ -116,35 +180,6 @@ class Land:
         if left is None or right is None:
             return None
         return left * (shell.area - area) + right * area
-
-    def _distance(self, radius, theta):
-        half = self.period / 2
-        local = (_real(theta, "theta") - self.angle + half) % self.period - half
-        return np.abs(local) - self.aperture(radius) * 0.5
-
-    def contains(self, radius: ArrayLike, theta: ArrayLike):
-        """Boolean land membership. Broadcast both inputs and include the two edges."""
-        return self._distance(radius, theta) <= self._edge_tol(theta)
-
-    @staticmethod
-    def _edge_tol(theta):
-        return np.finfo(float).eps * 16 * np.maximum(1.0, np.abs(theta))
-
-    def _region(self, radius, theta, region) -> Region:
-        d = self._distance(radius, theta)
-        tol = self._edge_tol(theta)
-        if region is None:
-            inside = d <= tol
-            if np.any(inside) and not np.all(inside):
-                raise ValueError(
-                    "A sample crosses a land. Split with Land.contains or sample each region."
-                )
-            region = "land" if np.all(inside) else "acreage"
-        if region not in ("land", "acreage"):
-            raise ValueError("Choose land or acreage.")
-        if np.any((d if region == "land" else -d) > tol):
-            raise ValueError(f"Station outside the requested {region} region.")
-        return region
 
     def _intervals(self, radius, repeat, region):
         """Centers and included angle on one retained sector, for quadrature and sampling."""
@@ -172,3 +207,135 @@ class Land:
         centers, width = self._intervals(radius, repeat, region)
         theta = centers[:, None] + (0.5 * width[..., None, None]) * abscissa
         return theta.reshape((*np.shape(width), -1))
+
+
+def min_radius(shell, a, b):
+    # Only a concave arc can have an interior radial minimum.
+    surface = shell.surface
+    while isinstance(surface, ProfileSlice):
+        h = surface.end - surface.start
+        a, b = surface.start + h * a, surface.start + h * b
+        surface = surface.parent
+    points = [a, b]
+    if isinstance(surface, CircularArc) and surface.angle_start < 0 < surface.angle_end:
+        points.append(
+            np.clip(-surface.angle_start / (surface.angle_end - surface.angle_start), a, b)
+        )
+    return float(min(meridian(surface, points).radius))
+
+
+def validate_regions(shell):
+    seen = {}
+    for band in shell.regions:
+        if not isinstance(band, Land):
+            raise TypeError("Use Pattern.region or Land for each wall region.")
+        if band.name in seen:
+            raise ValueError(f"Duplicate region {band.name!r}.")
+        band.aperture(min_radius(shell, band.start, band.end))
+        for other in seen.values():
+            a, b = max(band.start, other.start), min(band.end, other.end)
+            if a >= b:
+                continue
+            # The closest pair of centers lies on the joint lattice.
+            period = 2 * np.pi / lcm(band.count, other.count)
+            gap = abs((band.angle - other.angle + period / 2) % period - period / 2)
+            r = min_radius(shell, a, b)
+            if gap + 32 * np.finfo(float).eps < (band.aperture(r) + other.aperture(r)) / 2:
+                raise ValueError(
+                    f"Regions {band.name!r} and {other.name!r} overlap on u={a:g}..{b:g}."
+                )
+        seen[band.name] = band
+
+
+def section_at(shell, bands, u, radius, theta, region):
+    if not bands:
+        if region is not None:
+            raise ValueError("Choose a region only on a part with longitudinal lands.")
+        return shell.section, None
+    inside = np.zeros(np.shape(radius), bool)
+    chosen = None
+    for band in bands:
+        active = (u >= band.start) & (u <= band.end)
+        safe = np.where(active, radius, 1.0 if band.width is None else 2 * band.width / band.period)
+        d = band._distance(safe, theta)
+        tol = band._edge_tol(theta)
+        hit = active & (d <= tol)
+        interior = active & (d < -tol)
+        if band.start > 0:
+            interior &= u > band.start
+        if band.end < 1:
+            interior &= u < band.end
+        inside |= interior
+        if region == band.name or (region is None and chosen is None and np.any(hit)):
+            if not np.all(hit):
+                raise ValueError(
+                    f"Station outside the requested {band.name} region or sample crosses a land."
+                )
+            chosen = band
+    if chosen is not None:
+        return chosen.section, chosen.name
+    if region not in (None, "acreage") or np.any(inside):
+        raise ValueError(
+            "Station outside the requested acreage region. Choose land or acreage or a region."
+        )
+    return shell.section, "acreage"
+
+
+def arcs(bands, repeat, radius):
+    """Ordered, unwrapped centers, edges and the physical region on one sector."""
+    period = 2 * np.pi / repeat
+    centers = sorted(
+        ((band.angle + i * band.period) % period, index)
+        for index, band in enumerate(bands)
+        for i in range(band.count // repeat)
+    )
+    for center, index in centers:
+        band = bands[index]
+        half = band.aperture(radius) / 2
+        yield center, center - half, center + half, band
+
+
+def tiles(shell, repeat, region, local, count):
+    """One sample row per meridional subinterval and contiguous arc.
+
+    Adjacent stock edges are independent traces. Keep the original element
+    number for Hermite interpolation even when a strip terminates inside it.
+    """
+    edges = sorted({u for band in shell.regions for u in (band.start, band.end)} | {0.0, 1.0})
+    period = 2 * np.pi / repeat
+    rows = []
+    for a, b in zip(edges[:-1], edges[1:], strict=True):
+        bands = [s for s in shell.regions if s.start <= a and b <= s.end]
+        nodes = shell.stations
+        e = np.flatnonzero((nodes[:-1] < b) & (nodes[1:] > a))
+        left, right = nodes[e], nodes[e + 1]
+        lo = (np.maximum(left, a) - left) / (right - left)
+        hi = (np.minimum(right, b) - left) / (right - left)
+        xi = lo[:, None] + (hi - lo)[:, None] * np.linspace(0, 1, local.shape[1])
+        if a == 0 and local[0, 0]:
+            xi[0, 0] = hi[0] * local[0, 0]
+        if b == 1 and local[-1, -1] != 1:
+            xi[-1, -1] = lo[-1] + (1 - lo[-1]) * local[-1, -1]
+        r = meridian(shell.surface, shell._parameter(e, xi)).radius
+        spans = list(arcs(bands, repeat, r))
+        if not spans:
+            if region == "acreage":
+                rows.append((e, xi, np.zeros_like(r), np.full_like(r, period)))
+            continue
+        for i, (_, start, end, band) in enumerate(spans):
+            if region == band.name:
+                rows.append((e, xi, start, end))
+            if region == "acreage":
+                next_edge = spans[(i + 1) % len(spans)][1] + (period if i + 1 == len(spans) else 0)
+                if np.max(next_edge - end) > 1e-13:
+                    rows.append((e, xi, end, np.maximum(end, next_edge)))
+    if not rows:
+        raise ValueError(f"No exposed {region} in this part.")
+    e, xi, first, last = (np.concatenate(c) for c in zip(*rows, strict=True))
+    n = max(4, int(np.ceil(count * np.max(last - first) / period)))
+    theta = first[..., None] + (last - first)[..., None] * np.linspace(0, 1, 1 + n + n % 2)
+    return e, xi, theta
+
+
+def tiled(shell):
+    return len(shell.regions) > 1 or any(b.start or b.end != 1 for b in shell.regions)

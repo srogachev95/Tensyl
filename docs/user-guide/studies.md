@@ -289,7 +289,7 @@ Review them if the intended wavelength or pitch changes.
 
 Use `tensyl example lands > lands.yaml` to reproduce the coarse
 [Design 1 comparison](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands).
-The wall in `parts` describes the acreage. `harmonics.lands` maps a part
+The wall in `parts` describes the acreage. `regions` on each part maps a name
 to a **replacement** wall, count, optional angular origin and either
 `width` along the reference arc or `span` in radians. This changes both
 mass and stiffness. Every wall uses the same reference surface. The

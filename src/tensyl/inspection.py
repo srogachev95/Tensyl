@@ -34,6 +34,39 @@ def _field(view, label, group, key, unit, *, feature=None):
     return code
 
 
+def _tile_views(view, name, samples, fields, missing):
+    """Collect the one-sided arcs with identical meridional coordinates."""
+    groups = {}
+    for sample, values in zip(samples, fields, strict=True):
+        for i, u in enumerate(sample.u[..., 0]):
+            groups.setdefault(tuple(u), []).append((sample, i, values))
+    for u, rows in sorted(groups.items()):
+        rows.sort(key=lambda row: np.mean(row[0].theta[row[1]]))
+        sample, i, _ = rows[0]
+        theta = np.concatenate([s.theta[j] for s, j, _ in rows], axis=-1)
+        part: dict = dict(
+            name=name,
+            u=u,
+            x=sample.x[i, :, 0],
+            r=sample.radius[i, :, 0],
+            angles=theta.shape[-1],
+            theta=_pack(theta),
+            missing=missing,
+            regions=[s.region for s, _, _ in rows for _ in range(s.theta.shape[-1])],
+            region_fields={s.region: list(values) for s, _, values in rows},
+            values={},
+        )
+        for key in dict.fromkeys(k for _, _, values in rows for k in values):
+            part["values"][key] = _pack(
+                np.concatenate(
+                    [v[key][j] if key in v else np.zeros_like(s.theta[j]) for s, j, v in rows],
+                    axis=-1,
+                )
+            )
+        view["parts"].append(part)
+        view["angles"] = max(view["angles"], part["angles"])
+
+
 def _solution(view, state, count, angles):
     from tensyl.shells.sampling import base_model
 
@@ -51,8 +84,11 @@ def _solution(view, state, count, angles):
     )
     view["angles"] = 0
     for name in base.assembly.parts:
-        land = getattr(state.model, "lands", {}).get(name)
-        zones = ("land", "acreage") if land else (None,)
+        from tensyl.shells.lands import tiled
+
+        shell = base.assembly.parts[name]
+        land = shell.regions[0] if shell.regions else None
+        zones = (*(b.name for b in shell.regions), "acreage") if land else (None,)
         samples = [
             state.sample(name, samples_per_element=count, angles=angles, region=region)
             for region in zones
@@ -66,6 +102,9 @@ def _solution(view, state, count, angles):
             fields.append(_fields(view, sample, absent))
             prefix = f"{sample.region} · " if sample.region else ""
             missing.extend(prefix + k for k in absent)
+        if tiled(shell):
+            _tile_views(view, name, samples, fields, missing)
+            continue
         part: dict = dict(
             name=name,
             x=ref.x[..., 0].ravel(),

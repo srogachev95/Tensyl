@@ -50,7 +50,9 @@ class Probe:
             raise ValueError("Probe station u must lie in [0, 1].")
         if self.side not in ("left", "right"):
             raise ValueError("Choose the left or right element at a shared node.")
-        if self.region not in (None, "land", "acreage"):
+        if self.region is not None and (
+            not isinstance(self.region, str) or not self.region.strip()
+        ):
             raise ValueError("Choose land or acreage.")
         if self.quantity not in _QUANTITIES:
             raise ValueError(f"Unknown quantity {self.quantity!r}. Choose from {_QUANTITIES}.")

@@ -56,7 +56,7 @@ def test_do_not_consume_the_harmonics_reserved_for_verification():
         count=10,
         width=0.075,
     )
-    source = base.fourier(orders=(0, 10), lands={"tube": land})
+    source = base.with_regions({"tube": (land,)}).fourier(orders=(0, 10))
     case = ts.Case(name="pressure", pressure=5.0e4, caps=True)
     start = source.solve(case, geometry="linear")
     reports = start.enrich(through=40, guard=2, add=3)
@@ -64,8 +64,10 @@ def test_do_not_consume_the_harmonics_reserved_for_verification():
     assert reports.solution.model.orders == (0, 10, 20, 30, 40)
     assert reports.spectrum.filter(retained=False)["order"].to_list() == [50, 60]
     assert reports.history["wider_residual"][-1] > 0.01 > reports.solution.residual
-    exact = base.fourier(orders=(0, 10, 20, 30, 40), lands={"tube": land}).solve(
-        case, geometry="linear"
+    exact = (
+        base.with_regions({"tube": (land,)})
+        .fourier(orders=(0, 10, 20, 30, 40))
+        .solve(case, geometry="linear")
     )
     np.testing.assert_allclose(reports.solution._q, exact._q, atol=1.0e-11)
     limited = start.enrich(through=40, guard=2, add=1, max_steps=1)

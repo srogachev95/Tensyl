@@ -203,7 +203,7 @@ def test_peak_signed_linear_limit_and_angular_sector_replay():
     )
     assert ts.Peak("wall", "sigma22")(solution) == pytest.approx(expected, rel=1.0e-10)
     land = ts.Land(section=ts.prepare(ts.Skin(thickness=1.5 * T, material=AL)), count=4, width=0.4)
-    model = barrel(GRID, clamp=True).fourier(orders=[0, 2, 4, 6, 8], lands={"wall": land})
+    model = barrel(GRID, clamp=True).with_regions({"wall": (land,)}).fourier(orders=[0, 2, 4, 6, 8])
     state = model.solve(
         ts.Case(name="oval"), loads=[ts.RingLoad(at="end", order=2, cosine=(0.0, 200.0, 0.0))]
     )

@@ -201,7 +201,7 @@ class Spectrum:
         c = model.coordinates
         e = state.evaluation
         if n:
-            if model.width != 1:
+            if model.width != 1 or model.assembly.patterned:
                 raise ValueError("Use one coupled test on a nonaxisymmetric equilibrium.")
             if self.coeff is None:
                 self.coeff = _kernel.modal_coefficients(
