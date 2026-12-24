@@ -123,7 +123,7 @@ Use `Pressure(pressure=p, head=...)` for ullage plus direct head. A gradient
 acts at current x. A `Profile` uses reference x with a value at every station
 for linear interpolation or one per interval for steps. A shared wall sees
 the signed sum of the two face contributions. An omitted cavity is at
-ambient pressure. A named `walls` entry replaces the net pressure, while
+ambient pressure. A named `walls` entry replaces the net pressure while preserving the displaced liquid volume, while
 `increments` adds a uniform differential. A ring seal bridges the two
 moving surfaces across a gap. Name the required seals on the cavity.
 
@@ -244,7 +244,7 @@ tensyl example sleeve | tensyl run - --format text
 ```
 
 The common-dome study includes an unpressurized skirt, two propellants,
-service strength, an isolated dome, two installed pressure bounds, a
+service strength, an isolated dome, a pressure bound, two installed pressure searches, a
 frozen support and a barrel compression test. The shorter sleeve study
 joins the inner flange and outer tube at two rings. The upper ring has
 an annular seal. The lid carries pressure and the top ring carries axial

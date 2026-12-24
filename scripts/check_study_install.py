@@ -21,9 +21,9 @@ def check(solver: bool) -> None:
         stage = study.parse(study.example("stage"))
         sleeve = study.parse(study.example("sleeve"))
         if solver:
-            result = study.run(stage, jobs=["service", "installed"])
+            result = study.run(stage, jobs=["service", "bound"])
             assert result.report["status"] == "computed"
-            assert result.report["jobs"]["installed"]["bound"] == -50000
+            assert result.report["jobs"]["bound"]["bound"] == -50000
             assert study.run(sleeve, jobs="joints").report["status"] == "computed"
             analysis = study.run(study.parse(study.example("tank")), jobs=["service", "vacuum"])
             page = analysis.write_html(work / "tank.html")

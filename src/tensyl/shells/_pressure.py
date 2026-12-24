@@ -249,22 +249,34 @@ class PressureWork:
             # p = rho*a*(h-x) over the wet region. It vanishes at the
             # moving waterline, so the boundary term in d(force) is zero.
             row = np.zeros_like(self.raw)
+            excluded = np.zeros_like(self.raw)
             area = 0.0
             pressure = Pressure(pressure=0.0, reference=h, gradient=-a * fluid.density)
             for surface, sign in self.boundary.faces[name]:
-                if surface.name in self.case.walls:
-                    raise ValueError("A wall override would break the calculated wet boundary.")
-                area += self._add(surface, sign, pressure, level=h, direction=np.sign(a), row=row)
+                # An overridden wall continues to displace liquid. It receives
+                # only the specified differential, including in the tangent.
+                skip = surface.name in self.case.walls
+                area += self._add(
+                    surface,
+                    sign,
+                    pressure,
+                    level=h,
+                    direction=np.sign(a),
+                    row=excluded if skip else row,
+                    skip=skip,
+                )
             if self.case.fill_control == "fixed_mass":
                 if abs(area) <= 1e-14:
                     raise InventoryError(f"{name}: vanishing free surface.")
                 # Divergence theorem: wetted axial area = -dV/dh.
-                self.updates.append((fluid.density * a / area, row.ravel()))
+                self.updates.append(
+                    (fluid.density * a / area, row.ravel(), (row + excluded).ravel())
+                )
         else:
             wet = target
         self.liquids[name] = Liquid(h, wet, capacity, fluid.density)
 
-    def _add(self, s, sign, p, *, ambient=0.0, level=None, direction=1, row=None):
+    def _add(self, s, sign, p, *, ambient=0.0, level=None, direction=1, row=None, skip=False):
         model = self.boundary.model
         angles = len(model.phi)
         w = model.width
@@ -281,9 +293,11 @@ class PressureWork:
                 continue
             f, k, g, u, aa = strip.integrate(self.raw, phi, load, sign / angles)
             area += aa
-            np.add.at(self.force, strip.ids, f[..., None] * phi[0])
             if row is not None:
                 np.add.at(row, strip.ids, u[..., None] * phi[0])
+            if skip:
+                continue
+            np.add.at(self.force, strip.ids, f[..., None] * phi[0])
             if w == 1:
                 self._ids.append(strip.ids)
                 self._blocks.append(k)
@@ -305,9 +319,9 @@ class PressureWork:
             k = k + 1j * n * np.concatenate(self._angular)
         A = scatter(np.concatenate(self._ids), k, size)
         if not n:
-            for factor, row in self.updates:
+            for factor, row, volume in self.updates:
                 g = csc_matrix(row[None, :])
-                A = A + factor * (g.T @ g)
+                A = A + factor * (g.T @ csc_matrix(volume[None, :]))
         return self.scale * A
 
     def at(self, part, x0, x):

@@ -84,14 +84,20 @@ def test_inventory_and_dry_inertia(a):
         assert s.liquids["a"].level is None
 
 
-def test_force_derivative_with_moving_liquid_surface():
+@pytest.mark.parametrize("override", [False, True])
+def test_force_derivative_with_moving_liquid_surface(override):
     m = tank().prepare(supports={"base": ts.Edge.clamped()})
     case = ts.Case(
         name="wet",
         acceleration=10.0,
         cavities={"a": ts.Fill(volume=2.0, density=800.0, ullage_pressure=1.0e5)},
     )
+    if override:
+        case = replace(case, walls={"aft": 3000.0})
     state = m.solve(case)
+    if override:
+        assert state.pressure("aft", u=0.25)["total"] == 3000.0
+        assert state.pressure("aft", u=0.25)["faces"]["a"] > 1.0e5
     from tensyl.shells._pressure import PressureWork
 
     work = state.evaluation.work

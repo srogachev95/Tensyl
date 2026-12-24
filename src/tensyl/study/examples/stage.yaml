@@ -55,17 +55,20 @@ jobs:
     test: {target: dome, through: -9000000, reaction: common, ends: {common: wall_only}}
     orders: {through: 12}
     shape: true
-  installed:
+  bound:
     kind: capability
     test: {target: dome, through: -50000, reaction: skirt.start}
     orders: {through: 12}
     steps: 3
+  installed:
+    kind: capability
+    test: {target: dome, through: -3000000, reaction: skirt.start}
+    orders: {through: 18}
   loaded:
     kind: capability
     preload: ascent
-    test: {target: dome, through: -50000, reaction: skirt.start}
-    orders: {through: 12}
-    steps: 3
+    test: {target: dome, through: -3000000, reaction: skirt.start}
+    orders: {through: 18}
   supported:
     kind: capability
     parts: [dome]

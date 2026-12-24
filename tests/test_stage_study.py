@@ -36,7 +36,12 @@ def test_full_stage_round_trip(tmp_path, capsys):
     assert entry["modes"][0]["orders"] == [2]
     assert entry["critical"] == pytest.approx(-2205447, rel=1e-5)
     assert all(row["orders"] == list(range(13)) for row in entry["history"])
-    assert jobs["loaded"]["bound"] == -50000
+    assert jobs["bound"]["bound"] == -50000
+    for name in ("installed", "loaded"):
+        assert jobs[name]["outcome"] == "static_divergence"
+        assert jobs[name]["modes"][0]["orders"] == [2]
+        assert jobs[name]["event"]["pressure"]["dome"]["increment"] == jobs[name]["critical"]
+    assert jobs["loaded"]["critical"] != jobs["installed"]["critical"]
     assert jobs["barrel"]["critical"] < 0
     assert jobs["supported"]["bound"] == -50000
     path = tmp_path / "stage.json"
