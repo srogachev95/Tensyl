@@ -254,6 +254,38 @@ class TrialSpace:
         return _readonly(self.metric.fractions(v)), _readonly(amplitude / peak), local
 
 
+class _Shifted(LinearOperator):
+    """Translate eigenvalues for the iteration only. Keep the physical operator untouched."""
+
+    def __init__(self, operator, shift):
+        self.operator = operator
+        self.shift = shift
+        super().__init__(np.dtype(float), operator.shape)
+
+    def _matvec(self, x):
+        return self.operator @ x + self.shift * x
+
+
+def extremal_vector(operator, *, largest, scale, start, tolerance, max_iterations):
+    # A relative test at lambda near zero can return a well-converged
+    # *second* mode. Move the sought end of the spectrum away from zero.
+    # In the acreage metric the unloaded quotient is one. Two keeps both
+    # the unloaded and critical spectra off zero on the usual load path.
+    shifted = _Shifted(operator, (2.0 if largest else -2.0) * scale)
+    try:
+        _, vectors = eigsh(
+            shifted,
+            k=1,
+            which="LA" if largest else "SA",
+            v0=start,
+            tol=tolerance * 0.2,
+            maxiter=max_iterations,
+        )
+    except ArpackNoConvergence as exc:
+        raise ArithmeticError("Stability mode iteration did not converge.") from exc
+    return vectors[:, 0]
+
+
 class CoupledTangent(TrialSpace, LinearOperator):
     """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
 
@@ -288,13 +320,14 @@ class CoupledTangent(TrialSpace, LinearOperator):
             raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
         self.prepare()
         v0 = np.random.default_rng(1343).standard_normal(self.shape[0])
-        try:
-            values, vectors = eigsh(
-                self, k=1, which="SA", v0=v0, tol=tolerance, maxiter=max_iterations
-            )
-        except ArpackNoConvergence as exc:
-            raise ArithmeticError("Coupled stability iteration did not converge.") from exc
-        v = vectors[:, 0]
+        v = extremal_vector(
+            self,
+            largest=False,
+            scale=1.0,
+            start=v0,
+            tolerance=tolerance,
+            max_iterations=max_iterations,
+        )
         work = self @ v
         ratio = float(np.dot(v, work) / np.dot(v, v))
         error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))

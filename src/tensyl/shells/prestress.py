@@ -12,12 +12,12 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh, lobpcg
+from scipy.sparse.linalg import LinearOperator, lobpcg
 
 from tensyl.core._validation import positive_number
 from tensyl.shells import _action, _harmonics
 from tensyl.shells._kernel import _density
-from tensyl.shells._matrix_free import HarmonicShape, TrialSpace
+from tensyl.shells._matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells._mesh import Mesh
 from tensyl.shells.kinematics import measures
 
@@ -191,12 +191,9 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
         u = y / scale
     if not pencil._corrections:
         # T^T K T = I, so only the geometric action is needed.
-        try:
-            _, vectors = eigsh(
-                pencil, k=1, which="LA", v0=x, tol=tol * 0.25, maxiter=max_iterations
-            )
-        except ArpackNoConvergence as exc:
-            raise ArithmeticError("Initial stress iteration did not converge.") from exc
+        v = extremal_vector(
+            pencil, largest=True, scale=scale, start=x, tolerance=tol, max_iterations=max_iterations
+        )
     else:
         # When the elastic stiffness varies around a ring, keep the
         # actual stiffness as the mass operator. LOBPCG needs no inverse.
@@ -213,7 +210,7 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
                 maxiter=max_iterations,
                 largest=True,
             )
-    v = vectors[:, 0]
+        v = vectors[:, 0]
     a = pencil @ v
     b = pencil.elastic(v)
     mu = float(np.dot(v, a) / np.dot(v, b))

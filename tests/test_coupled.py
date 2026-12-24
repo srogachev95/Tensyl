@@ -319,3 +319,21 @@ def test_increasing_ring_load_only():
     )
     assert result.status == "no_loss_sampled" and result.factor is None
     assert result.lower_state.loads == (ts.RingLoad(order=2, sine=(0.0, 10.0, 0.0)),)
+
+
+def test_zero_mode_is_not_lost_to_a_well_resolved_second_eigenvalue():
+    from scipy.sparse import diags
+
+    from tensyl.shells._matrix_free import extremal_vector
+
+    spectrum = np.r_[0.0, np.linspace(0.03, 1.8, 359)]
+    start = np.random.default_rng(1343).standard_normal(len(spectrum))
+    # An exact null mode with a separated positive second eigenvalue
+    # reproduces the relative stopping issue at a simple shell fold.
+    for sign in (-1.0, 1.0):
+        op = diags(sign * spectrum)
+        v = extremal_vector(
+            op, largest=sign < 0, scale=1.0, start=start, tolerance=1e-7, max_iterations=200
+        )
+        assert abs(v[0]) == pytest.approx(1.0, abs=1.0e-10)
+        assert abs(v @ (op @ v)) < 1.0e-12

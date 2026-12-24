@@ -227,6 +227,19 @@ and compiled kernels. Tests compare the two products and check work
 against direct assembly including pole constraints. For an axisymmetric load the tests compare both sides
 of a pressure instability with the independent [order scan](stability.md).
 
+### A zero mode can be missed
+
+On a diagonal test with spectrum zero followed by 359 values evenly
+spaced from 0.03 through 1.8, a one-vector search with relative
+tolerance \(10^{-7}\) returned 0.03. Its eigenpair residual was small.
+A similar omission occurred near a turning point of a six-land tube.
+Tensyl subtracts twice the identity in the unloaded acreage metric
+during the smallest-eigenvalue iteration. This moves the critical
+eigenvalue near −2 while preserving ordering and eigenvectors. The
+reciprocal linear problem adds twice its sampled operator scale when
+searching for the largest eigenvalue without a land correction.
+Always evaluate the final work and residual on the original operator.
+
 ## Follow a load path that can break symmetry
 
 Consider the same cantilever with a two-lobed radial preload at its free
