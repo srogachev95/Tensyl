@@ -1,0 +1,123 @@
+"""Preliminary sizing decisions on a fixed meridian mesh.
+
+Differences between solved bases are empirical indicators. They cannot
+bound error shared by both bases or qualify a particular wall model.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+# Engineering screening hypothesis from the sizing pilot. Require numerical
+# movement below one fifth of the gap on either side of a sizing decision.
+# This is neither a statistical confidence interval nor a shell knockdown.
+ALLOWANCE = 5.0
+
+_ACTIONS = {
+    "settled": "Use within the tested range.",
+    "unchecked": "Compare a wider solution.",
+    "equilibrium": "Check equilibrium and correction work.",
+    "fresh_warning": "Inspect the governing station on a wider basis.",
+    "changing": "Refine the requested quantity.",
+    "sampling": "Increase reporting density.",
+    "peak_switch": "Compare both governing locations.",
+    "edge_transition": "Inspect the physical transition separately.",
+    "solver_limit": "Check the last successful equilibrium.",
+    "missing": "Check the requested feature or load path.",
+    "search_limit": "Widen the equilibrium and mode searches.",
+    "fixed_prestress": "Repeat with a wider prestress basis.",
+    "tested_limit": "Inspect the tested range before selecting a design.",
+    "incomplete_path": "Inspect the last stable step and the branch.",
+}
+
+
+def label(value, reason):
+    """Keep the value, decision eligibility and limitation separate."""
+    usable = value is not None and np.isfinite(value)
+    quality = ("settled" if reason == "settled" else "estimate") if usable else "unavailable"
+    return dict(quality=quality, reason=reason, action=_ACTIONS[reason])
+
+
+def in_transition(space, theta):
+    if not space.knots:
+        return False
+    distance = (theta - np.asarray(space.knots) + space.period / 2) % space.period
+    return bool(np.min(abs(distance - space.period / 2)) <= space.rounding + 1e-12)
+
+
+def balanced(row, limits):
+    """Keep the full residual test for ordinary Fourier and the work test for both."""
+    return row.get("balance", row["force"]) <= limits.force and row["work"] <= limits.work
+
+
+def pair_reason(row, prior, limits):
+    """Assess actual equilibrium growth, independent of a requested reading."""
+    if not balanced(row, limits):
+        return "equilibrium"
+    if prior is None or not set(prior["orders"]) < set(row["orders"]):
+        return "unchecked"
+    prediction = row["predicted"]
+    before = prior["predicted"]
+    if prediction["ratio"] > limits.motion and (
+        prediction["index"] != before["index"] or prediction["ratio"] > before["ratio"]
+    ):
+        return "fresh_warning"
+    if row["force"] > limits.force and (
+        row["force"] > prior["force"]
+        or prior["work_order"] is not None
+        and prior["work_order"] not in row["orders"]
+    ):
+        return "fresh_warning"
+    return "settled"
+
+
+def compare(
+    value,
+    old,
+    relative,
+    absolute,
+    common,
+    *,
+    edge=False,
+    sampling=0.0,
+    switched=False,
+    cross_change=0.0,
+):
+    """Compare two signed readings at matching physical stations.
+
+    cross_change includes both peak sites. sampling measures the independent
+    change from increasing the density of reporting points on the fine field.
+    """
+    scale = max(abs(value), abs(old) if old is not None else 0.0)
+    tol = absolute + relative * scale
+    change = None if old is None else abs(value - old)
+    reason = common
+    if not np.isfinite(value) or (old is not None and not np.isfinite(old)):
+        reason = "missing"
+    elif reason == "settled":
+        if old is None:
+            reason = "unchecked"
+        elif switched:
+            reason = "peak_switch"
+        elif not np.isfinite(sampling) or sampling > tol:
+            reason = "sampling"
+        elif change is not None and max(change, cross_change) > tol:
+            reason = "changing"
+    numerical = reason
+    if edge:
+        reason = "edge_transition"
+    status = {"settled": "resolved", "unchecked": "equilibrium"}.get(reason, reason)
+    return dict(
+        estimate=value,
+        previous=old,
+        change=change,
+        scale=scale,
+        tolerance=tol,
+        relative_change=None if change is None else change / scale if scale else 0.0,
+        status=status,
+        numerical=numerical,
+        edge_transition=edge,
+        sampling_change=sampling,
+        cross_change=cross_change,
+        **label(value, reason),
+    )

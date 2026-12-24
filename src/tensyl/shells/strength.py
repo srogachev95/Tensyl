@@ -9,18 +9,19 @@ import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
 from tensyl.materials import IsotropicMaterial
+from tensyl.shells._sizing import compare, in_transition
 from tensyl.walls.state import principal_stresses, von_mises
 
 if TYPE_CHECKING:
     import polars as pl
 
     from tensyl.shells.sampling import FieldQueries
-    from tensyl.shells.solution import ShellState
+    from tensyl.walls.state import SectionState
 
 _DEFAULT = ValidityThresholds()
 
 
-def _metrics(state: ShellState, axes, missing):
+def _metrics(state: SectionState, axes, missing):
     """Yield component fields one feature at a time so samples can be released."""
     section = state.section
     for k, name in enumerate(("11", "22", "12")):
@@ -66,24 +67,85 @@ def _metrics(state: ShellState, axes, missing):
             )
 
 
-def _rows(state, axes, nodes):
+def _rows(state, axes, nodes, solution, samples, angles):
+    """Compare matching member fields on the same grid without retaining full extrema maps."""
+    from tensyl.shells.sampling import _sampling
+
     rows = []
     missing = []
+    proof = getattr(solution, "convergence", None)
+    previous = proof._previous if proof else None
+    common = "unchecked"
+    tolerance = proof.limits.output if proof else 0.0
+    earlier = dense = old_metrics = dense_metrics = None
+    if proof is not None and previous is not None:
+        common = proof.history[-1]["comparison"]
+        if proof.status == "solver_limit":
+            common = "solver_limit"
+        earlier = solution._sample(state.part, samples, angles, state.region, replay=previous)
+        _, _, theta = _sampling(solution, state.part, samples, angles)
+        dense = solution.sample(
+            state.part,
+            samples_per_element=2 * samples - 1,
+            angles=2 * len(theta),
+            region=state.region,
+        )
+        old_metrics = _metrics(earlier, axes, [])
+        dense_metrics = _metrics(dense, axes, [])
     for meta, values in _metrics(state, axes, missing):
-        for kind, flat in (("min", np.argmin(values)), ("max", np.argmax(values))):
-            index = np.unravel_index(flat, values.shape)
+        if old_metrics is not None and dense_metrics is not None:
+            old_meta, coarse = next(old_metrics)
+            dense_meta, fine = next(dense_metrics)
+            if old_meta != meta or dense_meta != meta or coarse.shape != values.shape:
+                raise ValueError("Strength fields must describe the same member and grid.")
+        for kind, extreme in (("min", np.argmin), ("max", np.argmax)):
+            index = np.unravel_index(extreme(values), values.shape)
             side = "left" if index[1] == values.shape[1] - 1 else "right"
+            value = float(values[index])
+            old = old_u = old_theta = None
+            sampling = cross = 0.0
+            sites = [state.theta[index]]
+            if earlier is not None and dense is not None:
+                j = np.unravel_index(extreme(coarse), coarse.shape)
+                k = np.unravel_index(extreme(fine), fine.shape)
+                old = float(coarse[j])
+                old_u, old_theta = float(state.u[j]), float(state.theta[j])
+                sites.extend([old_theta, dense.theta[k]])
+                sampling = abs(value - float(fine[k]))
+                cross = max(abs(old - float(values[j])), abs(value - float(coarse[index])))
+            edge = hasattr(solution.model, "space") and any(
+                in_transition(solution.model.space, t) for t in sites
+            )
+            result = compare(
+                value, old, tolerance, 0.0, common, edge=edge, sampling=sampling, cross_change=cross
+            )
             rows.append(
                 (
-                    *meta,
-                    kind,
-                    float(values[index]),
-                    int(np.searchsorted(nodes, state.u[index[0], 1, 0], side="right") - 1),
-                    side,
-                    float(state.u[index]),
-                    float(state.theta[index]),
-                    float(state.x[index]),
-                    float(state.radius[index]),
+                    (
+                        *meta,
+                        kind,
+                        value,
+                        int(np.searchsorted(nodes, state.u[index[0], 1, 0], side="right") - 1),
+                        side,
+                        float(state.u[index]),
+                        float(state.theta[index]),
+                        float(state.x[index]),
+                        float(state.radius[index]),
+                    ),
+                    (
+                        old,
+                        old_u,
+                        old_theta,
+                        result["change"],
+                        result["relative_change"],
+                        sampling if old is not None else None,
+                        cross if old is not None else None,
+                        result["quality"],
+                        result["reason"],
+                        result["action"],
+                        edge,
+                        result["numerical"],
+                    ),
                 )
             )
     return rows, missing
@@ -105,6 +167,12 @@ def strength(
     for exact replay with at(). Missing physical information and smearing
     findings stay in diagnostic. The first sample wins ties. The table
     contains nominal linear elastic stresses and no material allowables.
+
+    quality is settled, estimate or unavailable on the supplied mesh.
+    previous is the earlier signed extreme on the same physical grid.
+    change compares those extrema. cross_change checks both locations,
+    while sampling_change compares denser reporting on the final field.
+    No additional equilibrium is solved.
     """
     import polars as pl
 
@@ -140,7 +208,12 @@ def strength(
 
         def collect(state, destination=by_part, source=solution):
             destination[state.part, state.region] = _rows(
-                state, axes, base_model(source).assembly.parts[state.part].stations
+                state,
+                axes,
+                base_model(source).assembly.parts[state.part].stations,
+                source,
+                samples_per_element,
+                angles,
             )
 
         reports = strain_resolution(
@@ -159,7 +232,7 @@ def strength(
             ratios = report.p_over_response or (None, None)
             mesh = base_model(solution)._mesh
             locations = {}
-            for row in rows:
+            for row, comparison in rows:
                 u = row[-4]
                 if report.pitch is not None and u not in locations:
                     locations[u] = [
@@ -176,6 +249,11 @@ def strength(
                         *ratios,
                         report.strain_jump,
                         flags + locations.get(u, []),
+                        *comparison,
+                        list(getattr(solution.model, "orders", (0,))),
+                        list(convergence._previous[0].orders)
+                        if convergence and convergence._previous
+                        else None,
                     )
                 )
     return pl.DataFrame(
@@ -205,5 +283,19 @@ def strength(
             "hoop_pitch_over_response": pl.Float64,
             "strain_jump": pl.Float64,
             "diagnostic": pl.List(pl.String),
+            "previous": pl.Float64,
+            "previous_u": pl.Float64,
+            "previous_theta": pl.Float64,
+            "change": pl.Float64,
+            "relative_change": pl.Float64,
+            "sampling_change": pl.Float64,
+            "cross_change": pl.Float64,
+            "quality": pl.String,
+            "reason": pl.String,
+            "action": pl.String,
+            "edge_transition": pl.Boolean,
+            "numerical": pl.String,
+            "orders": pl.List(pl.Int64),
+            "previous_orders": pl.List(pl.Int64),
         },
     )

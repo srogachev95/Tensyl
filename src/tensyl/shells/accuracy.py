@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from math import gcd
 
 import numpy as np
 
 from tensyl.core._validation import positive_number
+from tensyl.shells._sizing import balanced, compare, in_transition, label, pair_reason
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -55,6 +56,9 @@ class Convergence:
     history: tuple[dict, ...]
     limits: Accuracy
     diagnostic: str = ""
+    # Element-local displacements already include the nonlinear joint map.
+    # No reference to the preceding solution, tangent or factorization.
+    _previous: tuple | None = field(default=None, repr=False, compare=False)
 
     @property
     def resolved(self):
@@ -72,7 +76,7 @@ class Convergence:
         for r in self.history[-1].get("outputs", ()):
             if r["name"] == name:
                 return r
-        return dict(name=name, status="unchecked")
+        return dict(name=name, status="unchecked", **label(None, "unchecked"))
 
     def outputs(self):
         """One row per requested output and refinement level."""
@@ -337,58 +341,69 @@ def evidence(state, orders, previous=None):
 
 
 def passed(row, accuracy):
+    """Strict check for derivative and other whole-field consumers."""
+    return balanced(row, accuracy) and row["motion"] <= accuracy.motion
+
+
+def _peak_pair(probe, state, previous):
+    """Use the finer physical reporting grid on both fields, then densify it."""
+    from tensyl.shells.sampling import _sampling
+
+    _, _, theta = _sampling(state, probe.part, probe.samples_per_element, probe.angles)
+    common = replace(probe, angles=len(theta))
+    value, where = common.find(state)
+    old, before = common.find(previous)
+    dense = replace(
+        common, angles=2 * len(theta), samples_per_element=2 * probe.samples_per_element - 1
+    )
+    finer, fine_site = dense.find(state)
+    switched = any(
+        (site.member, site.fiber) != (where.member, where.fiber) for site in (before, fine_site)
+    )
+    cross = max(abs(where(previous) - value), abs(before(state) - old))
     return (
-        row.get("balance", row["force"]) <= accuracy.force
-        and row["motion"] <= accuracy.motion
-        and row["work"] <= accuracy.work
+        value,
+        where,
+        old,
+        dict(sampling=abs(finer - value), switched=switched, cross_change=cross),
+        (before, fine_site),
     )
 
 
-def readings(state, probes, absolute, control, previous, ok):
-    """Compare like readings. Never accept point stresses in the slope transition."""
+def readings(state, probes, absolute, control, previous, common):
+    """Preserve an edge warning separately from the numerical comparison."""
     from tensyl.shells.probe import Peak
 
     rows = []
     for name, probe in probes.items():
-        where = probe
-        if isinstance(probe, Peak):
+        details = {}
+        sites = ()
+        if isinstance(probe, Peak) and previous is not None:
+            value, where, old, details, sites = _peak_pair(probe, state, previous)
+        elif isinstance(probe, Peak):
             value, where = probe.find(state)
+            old = None
         else:
-            value = float(probe(state))
-        old = previous.get(name)
-        delta = None if old is None else abs(value - old)
-        scale = max(abs(value), abs(old or 0.0))
-        tol = absolute.get(name, 0.0) + control.output * scale
-        label = "resolved"
-        if not ok:
-            label = "equilibrium"
-        elif old is None:
-            label = "unchecked"
-        elif not np.isfinite(value) or delta is None or delta > tol:
-            label = "changing"
-        space = state.model.space
-        if (
-            space.knots
-            and hasattr(where, "theta")
-            and getattr(where, "quantity", None) not in ("axial", "radial", "circumferential")
-        ):
-            distance = abs(
-                (where.theta - np.asarray(space.knots) + space.period / 2) % space.period
-                - space.period / 2
-            )
-            if np.min(distance) <= space.rounding + 1e-12:
-                label = "edge_transition"
+            value, where = float(probe(state)), probe
+            old = float(probe(previous)) if previous is not None else None
+        edge = getattr(where, "quantity", None) not in (
+            "axial",
+            "radial",
+            "circumferential",
+        ) and any(
+            hasattr(site, "theta") and in_transition(state.model.space, site.theta)
+            for site in (where, *sites)
+        )
+        result = compare(
+            value, old, control.output, absolute.get(name, 0.0), common, edge=edge, **details
+        )
         rows.append(
             dict(
                 name=name,
                 case=state.case.name,
-                estimate=value,
-                previous=old,
-                change=delta,
-                scale=scale,
-                tolerance=tol,
-                status=label,
                 location=repr(where),
+                previous_location=repr(sites[0]) if sites else None,
+                **result,
             )
         )
     return rows
@@ -403,7 +418,8 @@ def automatic(base, case, loads, accuracy, **options):
     absolute = options.pop("absolute", None) or {}
     if set(absolute) - probes.keys() or any(not np.isfinite(v) or v < 0 for v in absolute.values()):
         raise ValueError("Use finite nonnegative absolute tolerances for requested probes.")
-    prior = {}
+    snapshot = None
+    warning_retry = False
     loads = tuple(loads)
     repeat, counts, required = symmetry(base, loads)
     repeat = repeat or 1
@@ -462,26 +478,37 @@ def automatic(base, case, loads, accuracy, **options):
                 raise
             state = previous
             status = "solver_limit"
+            for output in history[-1]["outputs"]:
+                output.update(status=status, numerical=status, **label(output["estimate"], status))
             message = str(exc)
             break
         ok = passed(row, control) and previous is not None
-        row["outputs"] = readings(state, probes, absolute, control, prior, ok)
-        prior = {r["name"]: r["estimate"] for r in row["outputs"]}
+        common = pair_reason(row, history[-1] if history else None, control)
+        row["comparison"] = common
+        row["outputs"] = readings(state, probes, absolute, control, previous, common)
+        if previous is not None:
+            snapshot = (previous.model.space, previous._local().copy())
         history.append(row)
         status = "resolved_on_mesh" if ok else "order_limit"
-        if (
-            ok
-            and size >= min(cap, control.min_pairs)
-            and all(r["status"] in ("resolved", "edge_transition") for r in row["outputs"])
-        ):
-            break
         if size >= cap:
             break
+        if previous is not None and size >= control.min_pairs and balanced(row, control):
+            unsettled = any(
+                not r["edge_transition"] and r["numerical"] in ("changing", "peak_switch")
+                for r in row["outputs"]
+            )
+            if not unsettled:
+                if common != "fresh_warning" or warning_retry:
+                    break
+                warning_retry = True
         previous = state
         size = min(cap, 2 * size)
         for n in (row["worst_order"], row["work_order"]):
             if len(retained) < size and n in candidates:
                 retained.add(n)
     return replace(
-        state, convergence=Convergence(status, state.model.orders, tuple(history), control, message)
+        state,
+        convergence=Convergence(
+            status, state.model.orders, tuple(history), control, message, snapshot
+        ),
     )

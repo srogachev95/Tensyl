@@ -55,3 +55,67 @@ def test_moving_width_derivative_by_independent_replay():
     h = 1e-4
     y = [probe(solve(m.resize({k: m.dimensions[k] + d}))) for d in (-h, h)]
     assert g.gradient("rim")[k] == pytest.approx((y[1] - y[0]) / (2 * h), rel=1e-4)
+
+
+def test_an_edge_does_not_hide_numerical_drift():
+    from tensyl.shells._sizing import compare
+
+    result = compare(99.0, 70.0, 0.005, 0.0, "settled", edge=True)
+    assert result["quality"] == "estimate" and result["edge_transition"]
+    assert result["numerical"] == "changing"
+    assert result["change"] == 29.0
+    assert compare(1, 1, 0.005, 0, "settled", switched=True)["reason"] == "peak_switch"
+    assert compare(1, 1, 0.005, 0, "settled", sampling=0.1)["reason"] == "sampling"
+    assert compare(1, 1, 0.005, 0, "settled", cross_change=0.1)["reason"] == "changing"
+
+
+def test_a_stable_reading_can_survive_a_strict_motion_warning():
+    # This drawing's correction decreases at the same end coordinate on both bases.
+    chain, _ = models(contrast=2.0)
+    probe = ts.Probe("b", "axial", u=1.0)
+    opts = ts.Accuracy(max_pairs=8, motion=1e-3, force=0.5, work=0.1, output=0.1)
+    s = chain.solve(
+        ts.Case(name="pull", axial_force=1e4),
+        geometry="linear",
+        probes={"rim": probe},
+        accuracy=opts,
+    )
+    proof = s.convergence
+    assert not proof.resolved
+    assert proof.quantity("rim")["quality"] == "settled"
+    assert proof.quantity("unused")["quality"] == "unavailable"
+    assert proof.quantity("rim")["estimate"] == probe(s)
+    with pytest.raises(ValueError, match="Resolve the equilibrium"):
+        s.linearize({"rim": probe})
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_strength_uses_prior_local_field_on_the_same_grid(joined):
+    from tests.test_pads import sleeve
+
+    if joined:
+        model, action = sleeve(0.3)
+        args = dict(loads=[action])
+    else:
+        model, _ = models(contrast=1.2)
+        args = dict(case=ts.Case(name="pull", axial_force=1e4))
+    state = model.solve(accuracy=ts.Accuracy(max_pairs=4), geometry="linear", **args)
+    prior = state.convergence.history[-2]
+    if joined:
+        fixed = model.fourier(prior["orders"], enrichment="auto", loads=[action])
+    else:
+        fixed = model.fourier(orders=prior["orders"], enrichment="auto")
+    assert fixed.space.record() == prior["basis"]
+    independent = fixed.solve(geometry="linear", **args)
+    # Default comparison uses the grid determined by the finer basis.
+    angles = max(32, 16 * max(state.model.orders) // state.model.repeats)
+    a = state.strength()
+    b = independent.strength(angles=angles)
+    assert a.height == b.height
+    np.testing.assert_allclose(a["previous"], b["value"], rtol=2e-8, atol=1e-6)
+    assert set(a["quality"]) <= {"settled", "estimate"}
+    assert a["previous_orders"][0].to_list() == prior["orders"]
+    assert a.equals(state.strength())
+    space, local = state.convergence._previous
+    assert space.orders == tuple(prior["orders"])
+    assert local.flags.owndata

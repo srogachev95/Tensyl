@@ -90,3 +90,23 @@ resultants. For `sigma11`, `sigma22`, `tau12` or `von_mises` choose
 an inward or outward skin fiber. Member `axial_stress` also accepts
 the centroid. Choose `side="left"` for the incident element at the
 smaller station. The default at an internal node is the right element.
+
+## Ask for strength after an automatic solve
+
+Call `state.strength()` as usual. For an automatic Fourier solution,
+Tensyl keeps the preceding element displacements after mapping the
+joints and the angular basis used to interpret them. It releases the
+previous tangent and factors. Reading the table never solves equilibrium.
+
+Both fields use the same physical reporting grid. `previous` is the
+earlier signed extreme, with `previous_u` and `previous_theta` locating
+it. `change` compares the extrema. `cross_change` checks both locations
+on both fields. `sampling_change` checks denser reporting on the final
+field. A peak can move even when its magnitude barely changes.
+
+Read `quality`, `reason` and `action` on each row. A settled reading
+passed the angular checks on this mesh. An estimate needs more evidence.
+Keep its edge flag and physical validity findings when filtering. An
+edge point is never moved into the adjacent panel to make a check pass.
+Missing member data stay in `diagnostic`. The comparison cannot recover
+a stress from an ABD matrix alone.

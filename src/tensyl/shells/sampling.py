@@ -276,6 +276,14 @@ class FieldQueries:
         region includes both bounding lines, with at least four intervals
         per strip. angles sets the target spacing over the whole sector.
         """
+        from tensyl.shells.solution import ShellState
+
+        result = self._sample(part, samples_per_element, angles, region)
+        assert isinstance(result, ShellState)
+        return result
+
+    def _sample(self, part, samples_per_element, angles, region, *, replay=None):
+        """Recover either field on the current physical grid, including one-sided cuts."""
         from tensyl.shells.solution import ShellState, _strain
         from tensyl.walls.state import _readonly
 
@@ -301,7 +309,10 @@ class FieldQueries:
         profile = base.assembly.at(part, u=u)
         ref, shape, _ = interpolate(shell, e, local)
         mesh = base._mesh
-        local_q = self._local()[mesh.spans[part]]
+        space, coefficients = (
+            (getattr(model, "space", None), self._local()) if replay is None else replay
+        )
+        local_q = coefficients[mesh.spans[part]]
         linear = self.geometry == "linear"
         if shell.regions:
             if tiled(shell):
@@ -325,26 +336,30 @@ class FieldQueries:
 
             value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
             t = theta
-            if model.space.knots and shell.regions:
+            assert space is not None
+            if space.knots and shell.regions:
                 from tensyl.shells._angular import side_angles
 
                 t = side_angles(shell.regions, profile.radius[..., None], theta, region)
             eta, field = _harmonics.response(
-                value[:, :, None], ref[:, :, None, :], model.space, t, self.geometry
+                value[:, :, None], ref[:, :, None, :], space, t, self.geometry
             )
             displacement = field[..., 0, :]
             pressure = _readonly(_pressure(self, profile.x[..., None], ref[:, :, None, :], field))
+        state = section.evaluate(
+            strain=eta[..., :3],
+            curvature=eta[..., 3:],
+            delta_temperature=self.case.delta_temperature,
+        )
+        if replay is not None:
+            # A retained displacement field supplies section response only.
+            return state
         evaluation: Any = getattr(self, "evaluation", None)
         if evaluation is not None:
             x0 = grid(profile.x)
             pressure = evaluation.work.at(part, x0, x0 if linear else x0 + displacement[..., 0])[
                 "total"
             ]
-        state = section.evaluate(
-            strain=eta[..., :3],
-            curvature=eta[..., 3:],
-            delta_temperature=self.case.delta_temperature,
-        )
         return ShellState(
             state.section,
             state.strain,
