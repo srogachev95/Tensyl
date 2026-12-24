@@ -370,9 +370,13 @@ class HarmonicModel:
         max_factor: float = 1.0,
         intervals: int = 8,
         rtol: float = 1.0e-4,
+        tolerance: float = 1.0e-10,
         equilibrium_tolerance: float = 1.0e-5,
     ) -> CoupledBuckling:
-        """Find a sampled loss of stiffness under combined axisymmetric and end loads.
+        """Find a sampled loss of stiffness under combined axisymmetric and ring loads.
+
+        tolerance is the retained-space Newton tolerance. equilibrium_tolerance
+        applies to the additional residual on the wider perturbation space.
 
         Hold preload and preload_loads fixed. Scale increment and loads
         together. Supply perturbation orders including the equilibrium
@@ -391,5 +395,6 @@ class HarmonicModel:
             max_factor=max_factor,
             intervals=intervals,
             rtol=rtol,
+            tolerance=tolerance,
             equilibrium_tolerance=equilibrium_tolerance,
         )

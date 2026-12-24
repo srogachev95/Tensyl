@@ -106,6 +106,13 @@ class BucklingResult:
     rejected: tuple[tuple[float, str], ...] = field(repr=False)
     lower_state: Solution = field(repr=False)
     upper_state: Solution | None = field(repr=False)
+    tolerance: float
+    solve_residuals: tuple[float, ...] = field(repr=False)
+
+    @property
+    def max_residual(self) -> float:
+        """Largest relative equilibrium residual among the accepted load samples."""
+        return max(self.solve_residuals)
 
     def linearize(self, *, wrt: Iterable[str] | str | None = None) -> CriticalSensitivity:
         """Differentiate a single isolated nonzero-order crossing at fixed meridian.
@@ -242,7 +249,7 @@ def _bracket(test, max_factor, intervals, rtol):
                 if trial - lo <= max(1.0e-12 * limit, tolerance * trial / 8):
                     raise ConvergenceError(
                         f"Cannot resolve equilibrium beyond factor {lo:g}. "
-                        f"No instability inferred from the rejected step at {trial:g}."
+                        f"No instability inferred from the rejected step at {trial:g}. {exc}"
                     ) from exc
                 trial = lo + (trial - lo) / 2
 
@@ -278,6 +285,7 @@ def search(
     max_factor: float,
     intervals: int,
     rtol: float,
+    tolerance: float,
 ) -> BucklingResult:
     orders = orders_tuple(orders)
     if preload is None:
@@ -294,10 +302,12 @@ def search(
     ):
         raise ValueError("Specify a nonzero load increment.")
     samples = []
+    residuals = []
 
     def test(factor, initial):
         case = _combine(preload, increment, factor)
-        solution = model.solve(case, initial=initial, tolerance=1.0e-10)
+        solution = model.solve(case, initial=initial, tolerance=tolerance)
+        residuals.append(solution.residual)
         tangent = FourierTangent(solution)
         failed = tangent.unstable(orders)
         samples.append((factor, failed))
@@ -316,6 +326,8 @@ def search(
             rejected,
             positive.solution,
             None,
+            tolerance,
+            tuple(residuals),
         )
     modes = tuple(_mode(positive, negative, n) for n in failed)
     return BucklingResult(
@@ -329,4 +341,6 @@ def search(
         tuple(rejected),
         positive.solution,
         negative.solution,
+        tolerance,
+        tuple(residuals),
     )

@@ -8,7 +8,7 @@ import numpy as np
 
 from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
-from tensyl.shells._band import solve
+from tensyl.shells._band import multiply, solve
 from tensyl.shells.loads import ConvergenceError
 
 
@@ -105,10 +105,21 @@ def iterate(
                 break
             q += dq
         else:
+            detail = "Check restraints, step size and mesh."
+            if reference_load and correction < np.finfo(float).eps * 100:
+                # Local roundoff scale for the worst free equation. This
+                # is diagnostic only. It never changes the convergence test.
+                j = int(np.argmax(abs(residual / scale)))
+                rounding = np.finfo(float).eps * multiply(np.abs(K), np.abs(q))[j]
+                estimate = rounding / (scale[j] * reference_load)
+                detail = (
+                    f"Worst equation {j}, estimated relative rounding scale "
+                    f"{estimate:.3g}. Check the shortest elements and tolerance."
+                )
             raise ConvergenceError(
                 f"{case.name!r} failed at step {step}/{steps} after {max_iterations} "
                 f"iterations, relative residual {error:.3g}, correction {correction:.3g}. "
-                "Check restraints, step size and mesh."
+                f"{detail}"
             )
     constrained = np.zeros_like(total)
     constrained[fixed] = total[fixed]

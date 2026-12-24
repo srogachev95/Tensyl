@@ -282,6 +282,7 @@ def test_symmetry_breaking_under_combined_pressure_and_nonuniform_preload():
     assert coarse.status == "unresolved_equilibrium" and coarse.factor is None
     assert coarse.upper is not None
     assert max(s.equilibrium_residual for s in coarse.samples) > 0.1
+    assert coarse.max_residual == max(s.solve_residual for s in coarse.samples) <= coarse.tolerance
     result = study(8)
     assert result.status == "bracketed" and result.factor is not None
     assert result.upper_check is not None and result.lower_work is not None

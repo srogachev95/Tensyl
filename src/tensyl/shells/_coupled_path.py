@@ -24,6 +24,7 @@ class StabilitySample:
     residual: float
     equilibrium_residual: float
     dominant_order: int
+    solve_residual: float
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -48,6 +49,12 @@ class CoupledBuckling:
     samples: tuple[StabilitySample, ...] = field(repr=False)
     rejected: tuple[tuple[float, str], ...] = field(repr=False)
     equilibrium_tolerance: float
+    tolerance: float
+
+    @property
+    def max_residual(self) -> float:
+        """Maximum Newton residual on the retained equilibrium harmonics."""
+        return max(sample.solve_residual for sample in self.samples)
 
     @property
     def status(self) -> str:
@@ -94,6 +101,7 @@ def scan(
     max_factor,
     intervals,
     rtol,
+    tolerance,
     equilibrium_tolerance,
 ):
     preload = Case(name="unloaded") if preload is None else preload
@@ -122,7 +130,7 @@ def scan(
         nonlocal metric
         case = _combine(preload, increment, factor)
         actions = preload_loads + tuple(_scale(r, factor) for r in rings)
-        solution = model.solve(case, loads=actions, initial=initial, tolerance=1.0e-10)
+        solution = model.solve(case, loads=actions, initial=initial, tolerance=tolerance)
         tangent = CoupledTangent(solution, orders, angles, metric=metric)
         metric = tangent.metric
         check = tangent.minimum(tolerance=1.0e-8)
@@ -133,6 +141,7 @@ def scan(
                 check.residual,
                 check.equilibrium_residual,
                 check.dominant_order,
+                solution.residual,
             )
         )
         return _Point(solution, check, tangent), check.ratio <= 0.0
@@ -157,4 +166,5 @@ def scan(
         tuple(samples),
         rejected,
         equilibrium_tolerance,
+        tolerance,
     )

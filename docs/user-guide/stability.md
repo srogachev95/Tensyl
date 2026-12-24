@@ -34,6 +34,26 @@ circumferential restraints independently. Leaving an end free to slide
 circumferentially can admit a very different low-order mode. Pinning the
 radius alone does not fix the tangential displacement.
 
+## Choose two tolerances
+
+`tolerance` sets the relative force and displacement correction tests at
+each equilibrium. It defaults to \(10^{-10}\) on a buckling path. `rtol`
+sets the requested relative width of the load bracket and defaults to
+\(10^{-4}\). The [coupled search](coupled.md) also has a separate
+`equilibrium_tolerance` for imbalance in the wider perturbation space.
+
+On a tightly graded mesh the smallest element can set the attainable
+force balance. Bending forces from neighboring displacements can be much
+larger than their difference. If a solve stalls despite tiny corrections,
+inspect the shortest elements and the reported rounding scale. Compare
+a less aggressive grading and multiple equilibrium tolerances on a mesh
+where both converge. No tolerance changes automatically.
+
+For an axisymmetric path, `result.solve_residuals` parallels
+`result.samples`. For a coupled path each sample has a `solve_residual`.
+Both expose `max_residual` over the accepted solves and keep `rejected`
+steps separately.
+
 ## Read the evidence
 
 - `solution.stability(orders=...)` tests one nonlinear state. A returned

@@ -110,7 +110,7 @@ def critical(scan, *, wrt):
     mode = scan.modes[0]
     base = scan.lower_state.model
     case = _combine(scan.preload, scan.increment, factor)
-    s = base.solve(case, initial=scan.lower_state, tolerance=1.0e-10)
+    s = base.solve(case, initial=scan.lower_state, tolerance=scan.tolerance)
     if not s.positive_definite:
         raise ArithmeticError("The axisymmetric equilibrium lost regularity inside the bracket.")
     system = System(s)

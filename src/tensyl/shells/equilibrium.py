@@ -386,11 +386,14 @@ class PreparedAssembly:
         max_factor: float = 1.0,
         intervals: int = 8,
         rtol: float = 1.0e-4,
+        tolerance: float = 1.0e-10,
     ) -> BucklingResult:
         """Bracket a sampled loss of stability on the updated elastic branch.
 
         Hold preload fixed, then scale the increment from zero through
         max_factor. Test every requested order at each accepted state.
+        tolerance controls the equilibrium residual and correction separately
+        from the relative load bracket width rtol.
         Refine the first detected positive to nonpositive interval to
         relative width rtol. A coarse load grid can miss a narrow crossing.
         No empirical knockdown or material limit is applied here.
@@ -405,4 +408,5 @@ class PreparedAssembly:
             max_factor=max_factor,
             intervals=intervals,
             rtol=rtol,
+            tolerance=tolerance,
         )

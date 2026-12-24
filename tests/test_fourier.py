@@ -106,6 +106,12 @@ def test_pressure_preload_and_no_crossing_report():
     assert result.order is None and result.upper_state is None and not result.modes
     assert result.lower_state.case.pressure == -8.0
     assert len(result.samples) == 3
+    assert result.max_residual == max(result.solve_residuals) <= result.tolerance
+    assert len(result.solve_residuals) == len(result.samples)
+    trial = model.buckling(path, preload=preload, orders=[0], intervals=2, tolerance=1e-8)
+    assert trial.tolerance == 1e-8 and trial.max_residual <= trial.tolerance
+    with pytest.raises(ValueError, match="tolerance"):
+        model.buckling(path, orders=[1], tolerance=1.0)
     with pytest.raises(ValueError, match="Preload"):
         model.buckling(path, preload=ts.Case(name="overload", pressure=-23.0), orders=range(44, 54))
     with pytest.raises(ValueError, match="nonzero"):
