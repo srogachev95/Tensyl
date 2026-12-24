@@ -35,6 +35,8 @@ cases:
 probes:
   hoop: {part: barrel, u: 0.5, quantity: N22}
   tip: {part: barrel, u: 0.5, quantity: axial_stress, member: stringer, fiber: inward}
+  stringer_peak: {part: barrel, quantity: axial_stress, member: stringer, criterion: magnitude}
+  skin_peak: {part: barrel, quantity: von_mises, criterion: max}
 jobs:
   service:
     kind: solve

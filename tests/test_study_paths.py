@@ -44,11 +44,15 @@ def test_land_drawing_reaction_grids_and_trial_orders():
 def test_trace_with_probes_and_wider_stability():
     source = study.parse(study.example("cap")).model_dump()
     source["jobs"]["snap"]["mode_shapes"] = True
+    source["probes"]["skin"] = {"part": "cap", "quantity": "von_mises", "criterion": "max"}
     run = study.run(study.parse(source))
     job = json.loads(run.json())["jobs"]["snap"]
     assert job["status"] == "computed" and job["termination"] == "turn_limit"
     first, second = job["turns"]
     assert first["factor"] > second["factor"]
+    assert first["peak_locations"]["skin"]["fiber"] in ("inward", "outward")
+    assert first["probes"]["skin"] > 0
+    assert all(0 <= p["skin.u"] <= 1 and p["skin.theta"] == 0 for p in job["points"])
     assert first["probes"]["pole"] < second["probes"]["pole"]
     assert job["points"][0]["pole"] == 0
     loss = job["loss"]
@@ -79,3 +83,24 @@ def test_unavailable_region_or_incompatible_query(target, fields, match):
     data["probes" if target == "rib" else "jobs"][target].update(fields)
     with pytest.raises(ValueError, match=match):
         study.prepare(study.parse(data))
+
+
+def test_check_peak_region_and_repeat_the_active_fiber():
+    import tensyl as ts
+
+    source = study.parse(study.example("lands")).model_dump()
+    spec: dict[str, object] = {"part": "wall", "quantity": "von_mises", "criterion": "max"}
+    source["probes"]["hot"] = spec
+    with pytest.raises(ValueError, match="region"):
+        study.prepare(study.parse(source))
+    spec.update(region="land", angles=2)
+    with pytest.raises(ValueError, match="angles"):
+        study.prepare(study.parse(source))
+    spec["angles"] = 48
+    source["jobs"]["service"]["wrt"] = ["wall.land.thickness"]
+    run = study.run(study.parse(source), jobs="service")
+    result = run.report["jobs"]["service"]
+    assert result["status"] == "computed"
+    p = ts.Probe(**result["peak_locations"]["hot"])
+    assert p.region == "land" and p.fiber in ("inward", "outward")
+    assert p(run.objects["service"]) == pytest.approx(result["probes"]["hot"], rel=1e-9)

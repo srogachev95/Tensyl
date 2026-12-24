@@ -177,3 +177,15 @@ class Peak:
     def __call__(self, solution: Solution | HarmonicSolution) -> float:
         """Read the signed governing sample from one equilibrium."""
         return self.find(solution)[0]
+
+
+def readings(probes, state):
+    """Evaluate mixed fixed and peak requests. Keep replayable locations for each peak."""
+    values = {}
+    locations = {}
+    for name, target in probes.items():
+        if isinstance(target, Peak):
+            values[name], locations[name] = target.find(state)
+        else:
+            values[name] = target(state)
+    return values, locations

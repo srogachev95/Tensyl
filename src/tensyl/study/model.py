@@ -117,21 +117,34 @@ def _validate_target(base, probe, model):
     from tensyl.shells.probe import _FACE
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
-    radius = base.assembly.at(probe.part, u=probe.u).radius
     section = shell.section
     land = getattr(model, "lands", {}).get(probe.part)
-    if land is not None:
-        if land._region(radius, probe.theta, probe.region) == "land":
-            section = land.section
-    elif probe.region is not None:
+    if land is None and probe.region is not None:
         raise ValueError("Choose a region only on a part with longitudinal lands.")
-    if model is not base and radius == 0.0:
-        raise ValueError("Read coupled strains away from the pole.")
+    if isinstance(probe, ts.Peak):
+        if land is not None and probe.region is None:
+            raise ValueError("Choose region='land' or 'acreage' for a peak on this part.")
+        if land is not None and probe.region == "land":
+            section = land.section
+        if probe.angles is not None:
+            if model is base and probe.angles != 1:
+                raise ValueError("Use one angle for an axisymmetric peak.")
+            if model is not base and probe.angles < 4 * model.orders[-1] // model.repeats + 1:
+                raise ValueError("Increase the peak angles to resolve the retained harmonics.")
+        targets = probe._targets()
+    else:
+        radius = base.assembly.at(probe.part, u=probe.u).radius
+        if land is not None and land._region(radius, probe.theta, probe.region) == "land":
+            section = land.section
+        if model is not base and radius == 0.0:
+            raise ValueError("Read coupled strains away from the pole.")
+        targets = (probe,)
     if probe.quantity in _FACE or probe.quantity == "axial_stress":
         # A unit reading asks the actual section for the specified
         # feature and side. A supplied matrix may not carry a drawing.
         zero = section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))
-        probe._feature(zero)
+        for target in targets:
+            target._feature(zero)
 
 
 def _sweep(base, job):
@@ -165,7 +178,7 @@ class PreparedStudy:
     model: Any
     cases: dict[str, ts.Case]
     loads: dict[str, tuple]
-    probes: dict[str, ts.Probe]
+    probes: dict[str, ts.Probe | ts.Peak]
     sweeps: dict[str, Any]
 
     @property
@@ -286,7 +299,8 @@ def prepare(study: spec.Study) -> PreparedStudy:
     probes = {}
     for key, target in study.probes.items():
         try:
-            p = ts.Probe(**target.model_dump())
+            constructor = ts.Peak if isinstance(target, spec.Extremum) else ts.Probe
+            p = constructor(**target.model_dump())
             _validate_target(base, p, model)
             probes[key] = p
         except (ValueError, TypeError) as exc:

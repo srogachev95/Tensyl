@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from tensyl.shells.coupled import HarmonicSolution
     from tensyl.shells.path_stability import PathBuckling
-    from tensyl.shells.probe import Probe
+    from tensyl.shells.probe import Peak, Probe
     from tensyl.shells.solution import Solution
 
 
@@ -92,11 +92,11 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
 
         return first_loss(self, orders, angles, rtol, equilibrium_tolerance)
 
-    def table(self, probes: Mapping[str, Probe] | None = None) -> pl.DataFrame:
+    def table(self, probes: Mapping[str, Probe | Peak] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""
         import polars as pl
 
-        from tensyl.shells.probe import Probe
+        from tensyl.shells.probe import Peak, Probe, readings
 
         names = (
             "factor",
@@ -115,14 +115,25 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
                     not isinstance(name, str)
                     or not name.strip()
                     or name in data
-                    or not isinstance(p, Probe)
+                    or not isinstance(p, (Probe, Peak))
                 ):
-                    raise ValueError("Use unique, nonempty response names and Probe objects.")
+                    raise ValueError(
+                        "Use unique, nonempty response names and Probe or Peak objects."
+                    )
                 data[name] = []
+                if isinstance(p, Peak):
+                    for field_name in ("u", "theta", "side", "fiber"):
+                        key = f"{name}.{field_name}"
+                        if key in probes:
+                            raise ValueError(f"Peak location column {key!r} is already used.")
+                        data[key] = []
             for point in self.points:
-                state = point.solution()
-                for name, p in probes.items():
-                    data[name].append(p(state))
+                values, locations = readings(probes, point.solution())
+                for name, value in values.items():
+                    data[name].append(value)
+                for name, probe in locations.items():
+                    for field_name in ("u", "theta", "side", "fiber"):
+                        data[f"{name}.{field_name}"].append(getattr(probe, field_name))
         return pl.DataFrame(data)
 
 

@@ -609,7 +609,7 @@ function record() {
     else if (job.status !== "computed") errors.push(name + " — " + job.status);
     if (job.probes && Object.keys(job.probes).length) {
       const readings = Object.entries(job.probes).map(([name, value]) => {
-        const p = report.input.probes[name];
+        const p = job.peak_locations?.[name] ?? report.input.probes[name];
         return {
           name,
           part: p.part,
@@ -631,12 +631,14 @@ function record() {
         job.rows,
         true,
       );
+    if (job.equilibrium_check?.spectrum)
+      records(name + " · Equilibrium by Fourier order", job.equilibrium_check.spectrum, false);
     if (job.pickup) records(name + " · N11 load pickup", job.pickup, false);
     if (job.points) records(name + " · Equilibrium path · " + words(job.termination), job.points, false);
     if (job.turns?.length)
       records(
         name + " · Turning points",
-        job.turns.map(({ probes, ...point }) => ({ ...point, ...probes })),
+        job.turns.map(({ probes, peak_locations, ...point }) => ({ ...point, ...probes })),
         true,
       );
     if (job.loss) records(name + " · First loss · " + words(job.loss.status), job.loss.samples, false);

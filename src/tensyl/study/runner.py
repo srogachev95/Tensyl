@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from tensyl import __version__
+from tensyl.shells.probe import readings
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders, prepare
 
@@ -138,6 +139,7 @@ def _solution(bound, job, objects, checks, key, data):
     solution = bound.model.solve(bound.cases[job.case], **controls)
     objects[key] = solution
     data.update(_values(solution, "geometry", "iterations", "residual", "correction", "reactions"))
+    values, locations = readings(bound.probes, solution)
     data.update(
         case=job.case,
         equilibrium_positive=solution.positive_definite,
@@ -150,7 +152,8 @@ def _solution(bound, job, objects, checks, key, data):
             dict(joint=[loc.left, loc.right], **reaction._asdict())
             for loc, reaction in solution.support_reactions.items()
         ],
-        probes={name: p(solution) for name, p in bound.probes.items()},
+        probes=values,
+        peak_locations=locations,
     )
     args = dict(samples_per_element=job.samples_per_element, angles=job.angles)
     data["joints"] = solution.joints(angles=job.angles).to_dicts()
@@ -198,7 +201,9 @@ def _solution(bound, job, objects, checks, key, data):
             else (_values(check, "orders", "nonpositive", "positive_definite"))
         )
     if job.wrt:
-        data["derivatives"] = solution.linearize(bound.probes, wrt=job.wrt).table().to_dicts()
+        data["derivatives"] = (
+            solution.linearize({**bound.probes, **locations}, wrt=job.wrt).table().to_dicts()
+        )
 
 
 def _buckling(bound, job, objects, checks, key, data):
@@ -288,9 +293,8 @@ def _trace(bound, job, objects, checks, key, data):
     data["turns"] = []
     for turn in path.turns:
         state = turn.solution()
-        data["turns"].append(
-            dict(**_plain(turn), probes={name: p(state) for name, p in bound.probes.items()})
-        )
+        values, locations = readings(bound.probes, state)
+        data["turns"].append(dict(**_plain(turn), probes=values, peak_locations=locations))
     if job.orders is not None:
         loss = path.buckling(
             orders=orders(job.orders),

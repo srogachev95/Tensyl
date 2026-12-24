@@ -175,15 +175,28 @@ class Case(_Spec):
     loads: list[Action] = Field(default_factory=list)
 
 
-class Target(_Spec):
+class _Reading(_Spec):
     part: Name
     quantity: str = Field(json_schema_extra={"enum": list(_QUANTITIES)})
-    u: Annotated[float, Field(ge=0, le=1)]
-    theta: float = 0.0
     region: Literal["land", "acreage"] | None = None
-    side: Literal["left", "right"] = "right"
     member: Name | Annotated[int, Field(ge=0)] | None = None
     fiber: Literal["inward", "outward", "centroid"] | None = None
+
+
+class Target(_Reading):
+    """Read one fixed location."""
+
+    u: Annotated[float, Field(ge=0, le=1)]
+    theta: float = 0.0
+    side: Literal["left", "right"] = "right"
+
+
+class Extremum(_Reading):
+    """Search both element limits, retaining the signed governing sample."""
+
+    criterion: Literal["min", "max", "magnitude"]
+    samples_per_element: Annotated[int, Field(ge=3)] = 4
+    angles: PositiveInt | None = None
 
 
 class Through(_Spec):
@@ -304,7 +317,7 @@ class Study(_Spec):
     quadrature: Annotated[int, Field(ge=4, le=16)] = 5
     harmonics: Harmonics | None = None
     cases: dict[Name, Case] = Field(default_factory=dict)
-    probes: dict[Name, Target] = Field(default_factory=dict)
+    probes: dict[Name, Target | Extremum] = Field(default_factory=dict)
     jobs: dict[Name, Job] = Field(default_factory=dict)
 
     @model_validator(mode="after")

@@ -73,6 +73,47 @@ Only analysis can establish convergence. Use trusted study sizes. Reading a
 file never invokes user code or follows a model reference, but the requested
 mesh, Fourier orders and design population all consume local resources.
 
+## Track the governing location
+
+Use `u` for a single reading or `criterion` for a search. For example
+these three probes can share the same barrel calculation.
+
+```yaml
+probes:
+  hoop: {part: barrel, quantity: N22, u: 0.5}
+  compression: {part: barrel, quantity: axial_stress, member: stringer, criterion: min}
+  skin: {part: barrel, quantity: von_mises, criterion: max, samples_per_element: 6}
+```
+
+`min` and `max` compare signed values. `magnitude` returns the signed
+reading with the largest absolute value. A stress search tests both
+extreme fibers unless you select `fiber`. A part with longitudinal lands
+needs `region: land` or `region: acreage`. Set `angles` on the search
+to refine the angular sampling of a coupled solution. The maximum is a
+sampled value. Check convergence in the mesh and the sampling separately.
+
+The `solve` result includes `peak_locations`. Replay a result by passing
+the saved fields into `ts.Probe`. The tank study includes `stringer_peak`
+and `skin_peak`.
+
+```python
+import tensyl as ts
+from tensyl import study
+
+run = study.run(study.parse(study.example("tank")), jobs="service")
+job = run.report["jobs"]["service"]
+point = ts.Probe(**job["peak_locations"]["stringer_peak"])
+print(point, point(run.objects["service"]))
+```
+
+With `wrt`, Tensyl differentiates the selected reading at that **fixed**
+station, angle, element side and fiber. A tie or a change in governing
+location can make the envelope nonsmooth. Review the active location
+after each design change. Sweep rows keep the location in
+`<name>.u`, `<name>.side` and, for stresses, `<name>.fiber`. Path
+tables also keep `<name>.theta`, and every refined turn has its own
+`peak_locations`.
+
 ## Solve the study and keep the evidence
 
 ```python

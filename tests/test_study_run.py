@@ -44,13 +44,29 @@ def test_section_response_buckling_and_replayable_rows():
     assert hoop == pytest.approx(1.5 * 80000, rel=0.002)
     assert service["probes"]["tip"] == pytest.approx(10.0755e6, rel=1e-5)
     assert service["stability"]["positive_definite"]
-    assert len(service["derivatives"]) == 4 and len(service["joints"]) == 2
+    assert len(service["derivatives"]) == 8 and len(service["joints"]) == 2
     assert max(row["normal_gap"] for row in service["joints"]) < 1.0e-12
     assert service["strength"]
     rows = jobs["gauges"]["rows"]
     assert jobs["gauges"]["converged"] == len(rows) == 3
     assert rows[1]["hoop"] == pytest.approx(hoop, rel=1.0e-10)
     assert rows[1]["orders_positive"]
+    from tensyl import Probe
+
+    for name in ("stringer_peak", "skin_peak"):
+        location = service["peak_locations"][name]
+        point = Probe(**location)
+        assert point(run.objects["service"]) == pytest.approx(service["probes"][name], rel=1e-10)
+        assert rows[1][name] == pytest.approx(service["probes"][name], rel=1e-9)
+        assert rows[1][name + ".fiber"] == location["fiber"]
+        fixed = run.objects["service"].linearize({name: point}, wrt="pressure")
+        row = next(
+            x
+            for x in service["derivatives"]
+            if x["response"] == name and x["variable"] == "pressure"
+        )
+        assert row["derivative"] == pytest.approx(fixed.jacobian.item(), rel=1e-8)
+    assert abs(service["probes"]["stringer_peak"]) >= abs(service["probes"]["tip"])
     assert rows[0]["mass"] < rows[1]["mass"] < rows[2]["mass"]
     search = jobs["vacuum"]
     assert search["search"] == "bracketed" and search["order"] == 5
