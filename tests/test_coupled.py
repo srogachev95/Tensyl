@@ -223,6 +223,9 @@ def test_matrix_free_projection_and_pole_work(coupled):
         v_work = independent(v) @ multiply(state._tangent, independent(w))
         assert v @ (op @ w) == pytest.approx(v_work, rel=5.0e-10)
         assert w @ (op @ v) == pytest.approx(v_work, rel=5.0e-10)
+        op.prepare()
+        assert op._action is not None
+        assert v @ (op @ w) == pytest.approx(v_work, rel=5.0e-10)
     with pytest.raises(ValueError, match="every equilibrium order"):
         beam.stability(orders=[0, 1, 5])
     with pytest.raises(ValueError, match="angles"):

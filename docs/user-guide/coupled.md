@@ -212,10 +212,19 @@ Tensyl forms a narrow reference band for each wave and factors it by
 Cholesky. Let \(T\) apply the inverse adjoint of these factors, including
 boundary constraints and the factor \(\sqrt{2}\) for sine and cosine
 normalization. Then \(T^T K_0 T=I\). The symmetric eigensolver requests
-products \(T^T K(q) T v\). A directional derivative of the full angular
-residual evaluates the middle product without storing pairwise harmonic
-blocks. The work in this form is checked against direct assembly including
-pole constraints. For an axisymmetric load the tests compare both sides
+products \(T^T K(q) T v\). For repeated products Tensyl integrates
+the meridional stiffness conjugate to the 12 element values and their
+first and second angular derivatives. This gives a 36 by 36 physical
+matrix at each angle without storing pairs of harmonics. Where the
+angular grid and equilibrium share a repeated sector, apply that
+matrix to the independent perturbations in every copy. A tapered
+[land](lands.md) uses its own angle at each meridian station.
+
+The matrices belong to one equilibrium. Above 128 MiB of retained
+stiffness per operator, Tensyl uses directional differentiation of
+the residual instead. This limit excludes the mesh, solver workspace
+and compiled kernels. Tests compare the two products and check work
+against direct assembly including pole constraints. For an axisymmetric load the tests compare both sides
 of a pressure instability with the independent [order scan](stability.md).
 
 ## Follow a load path that can break symmetry
@@ -259,3 +268,23 @@ equilibrium at order two gives almost the same apparent pressure but a
 maximum relative imbalance of 0.185. Retaining the even orders through
 eight brings it below 5 × 10⁻⁷. `"unresolved_mode"` flags a missing signed
 witness. `"no_loss_sampled"` carries no multiplier.
+
+## Cost of a tangent product
+
+Run `uv run --extra solver python benchmarks/tangent.py`. The test uses
+24 elements and [Design 1](../validation/orthogrid-cylinders.md) with six
+axial lands under 1,500 kip compression. The equilibrium retains multiples
+of six. The perturbations include every order up to the listed maximum.
+
+| Highest order | Direct derivative (ms) | Reused stiffness (ms) | Setup (ms) | Stored blocks (MB) |
+|---:|---:|---:|---:|---:|
+| 12 | 2.97 | 0.61 | 4.57 | 4.48 |
+| 24 | 3.99 | 0.94 | 5.04 | 6.72 |
+| 48 | 5.43 | 1.51 | 7.86 | 11.20 |
+| 72 | 7.23 | 2.24 | 10.21 | 15.68 |
+
+These are separate warm medians for 30 applications and five setup
+runs on an Apple M5 Pro, Python 3.12.13 and JAX 0.12.2. The largest
+relative vector difference was \(2.2\times10^{-15}\). A full search
+also pays for compilation, equilibration, construction of the metric and
+eigensolver iterations.

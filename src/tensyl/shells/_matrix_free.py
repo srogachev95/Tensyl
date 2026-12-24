@@ -11,7 +11,7 @@ from scipy.linalg import cholesky_banded, get_blas_funcs
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
 from tensyl.core.validity import ValidityThresholds
-from tensyl.shells import _harmonics
+from tensyl.shells import _action, _harmonics
 from tensyl.shells._fourier import evaluate, orders_tuple, polynomial, restriction
 from tensyl.shells._mesh import Mesh
 from tensyl.shells._projection import Projection
@@ -162,6 +162,8 @@ class CoupledTangent(LinearOperator):
         if type(angles) is not int or angles < required:
             raise ValueError(f"Use at least {required} angles per perturbation sector.")
         self.angles = angles
+        self._copies = gcd(model.repeats // repeat, angles)
+        self._action: _action.Action | None = None
         base = model.base
         m = base._mesh
         if metric is not None and state.case.axial_force and 1 in self.orders:
@@ -208,12 +210,22 @@ class CoupledTangent(LinearOperator):
         total[self._indices[:, 6:]] += values[:, 6:]
         return total
 
+    def prepare(self):
+        """Cache local physical stiffness only for repeated applications."""
+        if self._action is None:
+            self._action = _action.prepare(
+                self._projection, self.local, self.args, self._temperature, self._copies
+            )
+
     def _matvec(self, x):
         self.products += 1
         q = self.metric.expand(np.ravel(x))
         v = q[self._indices].reshape(self.local.shape)
         direction = self.joint.direct(v) if self.joint else v
-        actions = self._projection.product(self.local, direction, self.args, self._temperature)
+        if self._action is None:
+            actions = self._projection.product(self.local, direction, self.args, self._temperature)
+        else:
+            actions = self._action.product(direction)
         if self.joint:
             actions = self.joint.adjoint(actions, base_force=self.raw, direction=v)
         return self.metric.adjoint(self._scatter(actions))
@@ -221,6 +233,7 @@ class CoupledTangent(LinearOperator):
     def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:
         if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
             raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
+        self.prepare()
         v0 = np.random.default_rng(1343).standard_normal(self.shape[0])
         try:
             values, vectors = eigsh(

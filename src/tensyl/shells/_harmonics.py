@@ -70,34 +70,42 @@ _hessian = jax.vmap(
 )
 
 
-def _local(q, shape, ref, weights, abd, offset, pressure, phi):
+def hessian(q, shape, ref, abd, offset, pressure, phi):
     dofs = q.reshape((12, phi.shape[-1]))
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
     field = fields(value[:, None], phi, jnp)
-    H = _hessian(field, ref, abd, offset, pressure).reshape((len(ref), phi.shape[-3], 18, 18))
+    return _hessian(field, ref, abd, offset, pressure).reshape((len(ref), phi.shape[-3], 18, 18))
+
+
+def blocks(H, shape, weights, phi):
+    """Meridian integrals for pairs of angular derivatives of order 0, 1 and 2."""
     F = shape.reshape((-1, 9, 12))
     # Differentiate the physical 18 entries once. Integrate the meridian
     # products before projecting each pair of angular derivatives. This
     # keeps high-dimensional nodal derivatives out of the JAX trace.
-    n = phi.shape[-1]
-    K = 0.0
     for i, (a, s) in enumerate([(0, 9), (9, 6), (15, 3)]):
         for j, (b, t) in enumerate([(0, 9), (9, 6), (15, 3)][: i + 1]):
             h = H[..., a : a + s, b : b + t]
             left = F[:, None, :s, :].swapaxes(-1, -2)
             products = left @ h @ F[:, None, :t, :]
-            projection = phi[..., i, :, None] * phi[..., j, None, :]
             if weights.ndim == 1:
                 v = jnp.sum(products * weights[:, None, None, None], axis=0)
             else:
                 v = products * weights[..., None, None]
                 if phi.ndim == 3:
                     v = jnp.sum(v, axis=0)
-            elem = jnp.einsum("...mn,...ij->imjn", projection, v).reshape((n * 12, n * 12))
-            K = K + (elem if i == j else elem + elem.T)
-    return _force(q, shape, ref, weights, abd, offset, pressure, phi), (
-        K / len(phi) if weights.ndim == 1 else K
-    )
+            yield i, j, (v / len(phi) if weights.ndim == 1 else v)
+
+
+def _local(q, shape, ref, weights, abd, offset, pressure, phi):
+    H = hessian(q, shape, ref, abd, offset, pressure, phi)
+    n = phi.shape[-1]
+    K = 0.0
+    for i, j, v in blocks(H, shape, weights, phi):
+        projection = phi[..., i, :, None] * phi[..., j, None, :]
+        elem = jnp.einsum("...mn,...ij->imjn", projection, v).reshape((n * 12, n * 12))
+        K = K + (elem if i == j else elem + elem.T)
+    return _force(q, shape, ref, weights, abd, offset, pressure, phi), K
 
 
 _variable_response = jax.jit(jax.vmap(_local))

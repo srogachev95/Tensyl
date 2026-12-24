@@ -150,6 +150,9 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
     reference = op.metric.expand(v).ravel() @ multiply(b._tangent, op.metric.expand(w).ravel())
     assert v @ (op @ w) == pytest.approx(reference, rel=1e-9)
     assert w @ (op @ v) == pytest.approx(reference, rel=1e-9)
+    op.prepare()
+    assert op._action is not None and op._copies == 3
+    assert w @ (op @ v) == pytest.approx(reference, rel=1e-9)
     wide = CoupledTangent(a, range(10))
     assert wide.equilibrium_residual > 1e-4
     assert a.equilibrium_error(orders=range(10)) == pytest.approx(wide.equilibrium_residual)
@@ -256,3 +259,31 @@ def test_strip_spatial_rates_exclude_taper_motion_and_other_strips():
     ds, hoop = _strip_rates(values, theta, radius, np.diff(radius, axis=1), 5)
     assert ds == pytest.approx(0.0, abs=1e-12)
     assert hoop == pytest.approx(2.0, abs=1e-12)
+
+
+def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
+    from tensyl.shells import _action
+    from tensyl.shells._matrix_free import CoupledTangent
+
+    parts = {
+        "a": ts.Shell(surface=ts.ConicalFrustum(1.0, 1.25, 2.0), section=PANEL, elements=4),
+        "b": ts.Shell(surface=ts.ConicalFrustum(1.25, 1.5, 2.0), section=WELD, elements=4),
+    }
+    base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
+    strip = replace(BANDS, count=6, angle=0.35)
+    shell = base.fourier(orders=[0, 3, 6], lands={"a": strip})
+    state = shell.solve(replace(FILL, delta_temperature=4.0))
+    # With 27 points the equilibrium repeats exactly on the evaluated
+    # grid. With 28, evaluate all points to avoid any interpolation.
+    for angles, copies in ((27, 3), (28, 1)):
+        op = CoupledTangent(state, range(7), angles=angles)
+        v = np.random.default_rng(72).normal(size=op.shape[0])
+        direct = op @ v
+        op.prepare()
+        assert op._copies == copies and op._action is not None
+        assert np.linalg.norm(op @ v - direct) < 1e-11 * np.linalg.norm(direct)
+    monkeypatch.setattr(_action, "_MAX_BYTES", 1)
+    op = CoupledTangent(state, range(7), angles=28)
+    op.prepare()
+    assert op._action is None
+    np.testing.assert_allclose(op @ v, direct, atol=1e-12)
