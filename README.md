@@ -35,6 +35,20 @@ Open `tank.html` to [inspect the shape, stress and mode](docs/user-guide/inspect
 The [study format](docs/user-guide/studies.md) supports strict inputs,
 selected jobs, JSON results and batches. You can [save one design](docs/user-guide/studies.md#save-one-design) from a Python model or a sweep.
 
+## Test a stage or an isolated component
+
+Use the [stage guide](docs/user-guide/stage.md) to define shared domes,
+pressure boundaries, sleeves and unpressurized hardware. Inspect reactions
+and nominal member stresses at an operating case, then vary one action
+from an unloaded or preloaded equilibrium. The [worked comparison](docs/validation/stage.md)
+shows the isolated dome, two installed conditions and an axial barrel test.
+
+```bash
+uv run --locked --extra solver tensyl example stage > stage.yaml
+uv run --locked --extra solver tensyl run stage.yaml --html stage.html --format text
+uv run --locked --extra solver tensyl example sleeve | uv run --locked --extra solver tensyl run - --format text
+```
+
 ## One vessel, two load cases
 
 Use metres, newtons, kilograms and pascals throughout this example.

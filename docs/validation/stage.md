@@ -1,0 +1,96 @@
+# Stage capability checks
+
+The [stage drawing](../user-guide/stage.md) has one common dome, two
+tanks, an unpressurized skirt and orthogrid barrels. The following numbers
+are calculations on that drawing. They illustrate how much the restraint,
+operating preload and spatial resolution affect a test. They contain no
+imperfection knockdown or flight margin.
+
+## Compare fixtures
+
+The isolated dome has a clamped rim. The two installed tests transmit
+pressure thrust through the lower barrel to the skirt support. Only the
+second installed test has propellant, dry inertia and ullage pressure.
+The pressure column is a change to the signed differential. The operating
+pressure varies over the wall. Read the total at the station of interest.
+
+| Test | Elements, coarse to fine | Coarse | Doubled | Quadrupled | Order |
+|---|---|---:|---:|---:|---:|
+| Isolated dome instability, MPa | 10, 20, 40 | −2.20545 | −2.18745 | −2.18649 | 2 |
+| Installed static divergence, MPa | 60, 120, 240 | −2.21166 | −2.19381 | −2.19285 | 2 |
+| Installed static divergence from ascent, MPa | 60, 120, 240 | −2.20733 | −2.18945 | −2.18849 | 2 |
+| Isolated lower barrel compression, MN | 12, 24, 48 | −17.08820 | −16.60125 | −16.56019 | 4 |
+| Shallow spherical cap instability, kPa | 16, 32, 64 | −258.622 | −258.620 | −258.620 | 2 |
+
+For the first four rows the study doubled the requested intervals from
+8 to 16 at fixed mesh, then extended the perturbation basis from 0–18
+to 0–28 at the doubled mesh. Both changes preserved the reported brackets.
+The shallow cap used 0–6 and 0–12. Every load bracket was narrower than
+one part in a million of the event load. Spatial error can be much larger.
+The first barrel refinement changed the load by 2.85%. The second
+changed it by 0.25%. The plateau in the number of circumferential waves
+does not establish the accuracy of the smeared grid. Check its pitch and
+member depth against the recovered wavelengths.
+
+The remote support leaves a pressure edge free to move radially and
+axially. The linearized load is nonsymmetric. The solver found a static
+singularity and checked the right and left residuals and the real
+two-phase displacement perturbation. This test cannot rule out a dynamic
+loss of stability. In the separate bounded job −50 kPa is only the last
+tested pressure. The search returns no event for that job.
+
+A coarse upper trial on the isolated dome first indicated orders zero
+and one. Rechecking every order at the intermediate states revealed
+the earlier order-two crossing. An algorithm that retained only orders
+zero and one during refinement missed that event. A loss and recovery
+between successive samples can still escape the search.
+
+## Reproduce the evidence
+
+Use the solver extra and the same interpreter for the tests and benchmarks.
+The drawing and solver used for refinement are in `c0c5726`. The following
+revision `3a204d6` adds tests for empty inventory, overfill, missing mass,
+wet transitions and recovery of the skin and rib loads.
+
+```bash
+uv run --locked --extra solver pytest -q tests/test_stage*.py
+uv run --locked --extra solver python benchmarks/stage_refine.py
+uv run --locked --extra solver python benchmarks/stage_comparison.py
+uv run --locked --extra solver python benchmarks/stage.py
+uv run --locked --extra solver python benchmarks/assembly.py
+uv run --locked --extra solver python benchmarks/pressurized_cylinder.py --refine
+```
+
+| Question | Evidence | Limit |
+|---|---|---|
+| Is the junction reduction safe? | Direct matrix assembly, back substitution and a zero crossing confined to the interior. | A positive ring matrix alone cannot exclude interior loss. |
+| Are pressure surfaces closed? | The aft volume is 2π m³. Equal face pressures cancel on the common dome. The cone test measures the axial projection of its wall. | Inspect the actual seal path and any unassigned gap. |
+| Does the inventory follow deformation? | Opposite accelerations reverse the support load. Central differences check the free-level derivative. One-sided tests place the level on a mesh node. | Single free plane, uniform density and monotone wet meridians. |
+| Can a cut support be reused? | A preloaded dome repeats the installed state. A small added load changes its displacement by the full-model increment within 10⁻⁵ relative. A parallel barrel supplies the analytic cross-cut stiffness. | Omitted hardware stays tangent-linear. A crossing liquid inventory needs a prescribed pressure reference. |
+| Is the local load split consistent? | Integrate the two skin stresses and add the centroid forces, moments and eccentricities of both grid families at u = 0.32. | Nominal section stresses exclude fillets, contact and local crippling. |
+| Are the shell results independent of this implementation? | [Full-circumference CalculiX fixtures](../theory/branched-shells.md#independent-shell-comparison) compare displacement, thrust, branch transfer and a buckling eigenpair. | The independent check covers linear response and an unloaded buckling prediction. |
+
+The existing [pressurized-cylinder check](pressurized-cylinder.md)
+at 20 psi reproduced 18,316.70 and 18,698.58 lbf/in for the inward grid,
+free and fixed rotation respectively. Both had order eight. These are
+externally applied line loads, separate from the pressure thrust.
+
+## Timing and replay
+
+On the development Mac with Python 3.12.13 and JAX CPU, the 160-element
+chain measured 449 warm design and load pairs per second at `87190cc`
+and 465 after adding the stage path. With the stability scan through
+order 80 the corresponding rates were 121 and 122. The stage benchmark
+uses a different problem and one probe. The 40-element five-part model
+measured 129 drawings per second for 256 gauges. Replaying each drawing
+individually agreed at the probe and gave essentially the same throughput.
+The table interface streams bounded groups and preserves drawing IDs.
+The nonlinear solves within a group run individually.
+
+At 40 and 320 elements, sparse direct corrections took about 0.07 and
+0.46 ms, compared with 0.65 and 1.35 ms for span elimination. The
+solver uses direct corrections through 2,048 free coordinates. It retains
+the separate interior and ring checks for stability. Setup, JAX compilation
+and each complete capability search have different costs. These timings
+are observations on one machine. Use the scripts on the target hardware
+before estimating an optimization campaign.

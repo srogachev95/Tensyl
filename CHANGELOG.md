@@ -8,6 +8,17 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Assemble branched Fourier shells at named rings, with elastic attachments
+  and per-branch forces, moments and relative motion around each ring.
+- Load multiple propellant cavities with signed acceleration, hydrostatic
+  head, controlled gas pressure and optional dry hardware inertia.
+- Test an entire stage or selected hardware with explicit or extracted
+  supports. Track the first sampled instability, a static divergence or a
+  tested bound, with optional continuation and linear prediction.
+- Run the common-dome and sleeve studies from Python or the CLI. Compare
+  section populations, replay selected designs and inspect the
+  [verification evidence](docs/validation/stage.md).
+
 ## 0.4.0 - 2026-09-29
 
 This release adds thermal loads, laminated rib sections, load recovery, design

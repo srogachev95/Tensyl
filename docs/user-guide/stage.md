@@ -1,5 +1,8 @@
 # Work with a stage
 
+See the [mesh and load refinement results](../validation/stage.md) for
+the complete example and its independent checks.
+
 A common dome belongs to two pressure boundaries and one structure. Name each
 part once. Attach a specific end of the part to a ring. All ends on the ring
 meet at one axial station. The pole of an aft-facing dome is its start. Its

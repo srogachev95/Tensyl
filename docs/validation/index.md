@@ -9,6 +9,7 @@ measured differences.
 
 | Quantity | Check |
 |---|---|
+| Full stage, common dome and pressure tests | [Fixed and moving inventory, cut stiffness and first instability](stage.md) |
 | Metric, curvature and pressure work | [Rigid rotation, exact meridians and volume potential](../theory/shell-energy.md) |
 | Interface force, torque and moment | [One-sided stretch and shear](../theory/shell-energy.md#tangent-plane-at-a-change-of-section) and [ring reactions](../user-guide/coupled.md#apply-a-load-between-the-ends) |
 | Placement and end restraint | [Three orthogrid cylinders with ribs on either face](orthogrid-cylinders.md) |

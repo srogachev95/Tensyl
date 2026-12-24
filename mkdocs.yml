@@ -52,6 +52,7 @@ nav:
       - Axes and Reference Surface: theory/conventions.md
       - Units: user-guide/units-and-consistency.md
       - Shell Energy: theory/shell-energy.md
+      - Branched Shells: theory/branched-shells.md
       - Modeling Choices: theory/validity.md
   - Building a Model:
       - Prepare a Wall: user-guide/prepared-wall.md
@@ -82,6 +83,7 @@ nav:
       - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - Verification:
       - Evidence Overview: validation/index.md
+      - Stage Capability: validation/stage.md
       - Compressed Orthogrids: validation/orthogrid-cylinders.md
       - Pressure and Compression: validation/pressurized-cylinder.md
       - CalculiX Skin Comparison: validation/calculix-skin.md
