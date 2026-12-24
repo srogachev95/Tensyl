@@ -29,7 +29,7 @@ class Metal(_Spec):
 
     E: PositiveFloat
     nu: Annotated[float, Field(gt=-1, lt=0.5)]
-    density: PositiveFloat | None = None
+    density: Annotated[float, Field(ge=0)] | None = None
     alpha: float | None = None
 
 
@@ -325,6 +325,15 @@ class Study(_Spec):
     probes: dict[Name, Target | Extremum] = Field(default_factory=dict)
     jobs: dict[Name, Job] = Field(default_factory=dict)
 
+    def yaml(self) -> str:
+        """Editable study input with defaults omitted. Keeps SI or in-lbf unchanged."""
+        return yaml.dump(
+            Dumper=_Dumper,
+            data=self.model_dump(mode="json", exclude_defaults=True),
+            sort_keys=False,
+            allow_unicode=True,
+        )
+
     @model_validator(mode="after")
     def _structure(self) -> Self:
         if not self.parts and (
@@ -372,6 +381,12 @@ _Loader.add_implicit_resolver(
     re.compile(r"^[-+]?[0-9]+(?:\.[0-9]*)?[eE][-+]?[0-9]+$"),
     list("-+0123456789"),
 )
+
+
+class _Dumper(yaml.SafeDumper):
+    """Quote names that our loader would otherwise read as exponents."""
+
+    yaml_implicit_resolvers = _Loader.yaml_implicit_resolvers
 
 
 def parse(data: str | Mapping, *, syntax: Literal["yaml", "json"] = "yaml") -> Study:

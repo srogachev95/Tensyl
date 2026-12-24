@@ -33,7 +33,7 @@ uv run --locked --extra solver tensyl run tank.yaml --html tank.html --format te
 
 Open `tank.html` to [inspect the shape, stress and mode](docs/user-guide/inspection.md).
 The [study format](docs/user-guide/studies.md) supports strict inputs,
-selected jobs, JSON results and batches.
+selected jobs, JSON results and batches. You can [save one design](docs/user-guide/studies.md#save-one-design) from a Python model or a sweep.
 
 ## One vessel, two load cases
 

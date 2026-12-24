@@ -15,7 +15,7 @@ import yaml
 from pydantic import ValidationError
 
 from tensyl import __version__
-from tensyl.study import Study, example, parse, read, run, validate
+from tensyl.study import Study, example, parse, prepare, read, run, validate
 from tensyl.study._examples import EXAMPLES
 from tensyl.study.runner import FORMAT
 
@@ -30,6 +30,11 @@ def _parser():
     ex = sub.add_parser("example", help="print an editable study")
     ex.add_argument("name", nargs="?", choices=EXAMPLES, default="tank")
     ex.add_argument("--json", action="store_true", help="print normalized JSON")
+    select = sub.add_parser("select", help="print one sweep candidate as a standalone study")
+    select.add_argument("file", help="local input path or - for stdin")
+    select.add_argument("--sweep", required=True, help="sweep job name")
+    select.add_argument("--candidate", type=int, required=True, help="global candidate ID")
+    select.add_argument("--json", action="store_true", help="print normalized JSON")
     sub.add_parser("schema", help="print the study JSON Schema")
     sub.add_parser("doctor", help="check the local installation")
     for name, explanation in [
@@ -231,6 +236,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             spec = read(args.file)
         name = spec.id
+        if args.command == "select":
+            try:
+                chosen = prepare(spec).candidate(args.sweep, args.candidate)
+            except IndexError as exc:
+                raise ValueError(str(exc)) from exc
+            print(chosen.model_dump_json(indent=2) if args.json else chosen.yaml().rstrip())
+            return 0
         if args.command == "validate":
             result = validate(spec)
         else:
@@ -240,6 +252,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = analysis.report
     except _ERRORS as exc:
         result = _error(exc, name)
+    if args.command == "select":
+        print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
+        return 1
     if getattr(args, "format", "json") == "text":
         print(_summary(result))
     else:

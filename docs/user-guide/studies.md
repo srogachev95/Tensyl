@@ -206,6 +206,53 @@ the study parses. Invalid fields have a path and reason. A partial or
 failed job returns process status one after the remaining jobs and lines.
 Use a sweep within a study when designs share geometry.
 
+## Save one design
+
+After screening a population, select a candidate by its original ID.
+The selected input has one independent nonlinear solve for each case in
+the sweep. The probes, mesh, steps, Newton tolerance and stability orders
+come with it. The command prepares the chosen drawing without running
+the population. It writes any selection error to standard error.
+
+```bash
+tensyl select tank.yaml --sweep gauges --candidate 2 > candidate.yaml
+tensyl run candidate.yaml --html candidate.html --format text
+```
+
+The Python equivalent is `study.prepare(spec).candidate("gauges", 2)`.
+IDs start at zero, before filtering or sorting. Selecting a candidate
+does not imply that it passed any screen. If two parts now have different
+dimensions, each gets its own wall even if both shared the original gauge.
+
+A design built directly in Python can also become a study. Here the aft head
+gets a thicker skin. Capture the changed drawing and a fresh pressure path.
+
+```python
+from pathlib import Path
+from tensyl import study
+
+tank = study.prepare(study.parse(study.example("tank")))
+changed = tank.base.resize({"aft.thickness": 0.0035})
+drawing = study.capture(
+    changed, id="heavier aft head", units="SI",
+    cases=tank.cases.values(), probes=tank.probes,
+    jobs={
+        "fill": {"kind": "solve", "case": "fill", "strength": True},
+        "vacuum": {"kind": "buckling", "increment": "external",
+                   "orders": {"through": 100}, "tolerance": 1e-8},
+    },
+)
+Path("changed.yaml").write_text(drawing.yaml(), encoding="utf-8")
+```
+
+Pass a Fourier model and `loads={"bend": [moment, shear]}` to preserve
+ring actions by case name. With no `jobs` argument each case gets an
+equilibrium solve. `capture` assigns names to equal materials and walls
+and keeps part and case names. It preserves the prepared drawing,
+restraints, quadrature and load definitions. It cannot save the optimizer,
+a Python callback, an initial guess, a custom validity context or the path
+taken to reach that drawing. Always supply the units used in Python.
+
 ## Follow a load transfer or a turning point
 
 Use `tensyl example lands > lands.yaml` to reproduce the coarse

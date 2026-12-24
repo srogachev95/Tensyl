@@ -54,18 +54,27 @@ def _wall(item, materials, system):
     )
 
 
+_SURFACES = {
+    "cylinder": ts.Cylinder,
+    "head": ts.EllipsoidalHead,
+    "cone": ts.ConicalFrustum,
+    "sphere": ts.Sphere,
+    "arc": ts.CircularArc,
+}
+
+_ACTIONS = {
+    "lateral": ts.LateralForce,
+    "moment": ts.BendingMoment,
+    "torque": ts.Torque,
+    "ring": ts.RingLoad,
+}
+
+
 def _surface(item):
     args = item.model_dump(exclude={"kind"})
     if item.kind == "cap":
         return ts.SphericalCap(item.radius, item.half_angle)
-    constructor = {
-        "cylinder": ts.Cylinder,
-        "head": ts.EllipsoidalHead,
-        "cone": ts.ConicalFrustum,
-        "sphere": ts.Sphere,
-        "arc": ts.CircularArc,
-    }
-    return constructor[item.kind](**args)
+    return _SURFACES[item.kind](**args)
 
 
 def _location(at):
@@ -73,13 +82,7 @@ def _location(at):
 
 
 def _action(item):
-    kinds = {
-        "lateral": ts.LateralForce,
-        "moment": ts.BendingMoment,
-        "torque": ts.Torque,
-        "ring": ts.RingLoad,
-    }
-    return kinds[item.kind](at=_location(item.at), **item.model_dump(exclude={"kind", "at"}))
+    return _ACTIONS[item.kind](at=_location(item.at), **item.model_dump(exclude={"kind", "at"}))
 
 
 def _assembly(study, sections):
@@ -184,6 +187,28 @@ class PreparedStudy:
     @property
     def coupled(self) -> bool:
         return self.model is not self.base
+
+    def candidate(self, job: str, index: int) -> spec.Study:
+        """Export a single physical drawing for the sweep's original load cases.
+
+        The index is the global candidate ID before filtering and sorting.
+        The new study contains independent nonlinear jobs, one per case, with
+        the same steps, tolerance, probes and order checks. No population is run.
+        """
+        from tensyl.study.capture import capture
+
+        sweep = _get(self.sweeps, job, "sweep")
+        settings = self.study.jobs[job]
+        assert isinstance(settings, spec.Sweep)
+        controls = settings.model_dump(include={"steps", "tolerance", "stability"})
+        return capture(
+            sweep.design(index),
+            id=f"{self.study.id} / {job} / {index}",
+            units=self.study.units,
+            cases=[self.cases[name] for name in settings.cases],
+            probes=self.probes,
+            jobs={name: dict(kind="solve", case=name, **controls) for name in settings.cases},
+        )
 
     def _job(self, name, item):
         if (
