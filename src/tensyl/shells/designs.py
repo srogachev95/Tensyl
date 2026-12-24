@@ -363,7 +363,8 @@ class DesignSweep:
             raise ValueError("Reserved probe name in refinement study.")
         tables = []
         for f in factors:
-            population = self if f == 1 else self.model.refine(f).designs(self.parts)
+            model = self.model if f == 1 else self.model.refine(f)
+            population = model.designs(self.parts)
             level = population.solve(
                 cases,
                 probes=probes,
@@ -373,26 +374,32 @@ class DesignSweep:
                 steps=steps,
                 max_iterations=max_iterations,
                 tolerance=tolerance,
+                accuracy=accuracy,
+                loads=loads,
             )
             tables.append(
                 level.with_columns(
                     pl.lit(f).alias("mesh_factor"),
-                    pl.lit(len(population.model._mesh.indices)).alias("elements"),
+                    pl.lit(len(model._mesh.indices)).alias("elements"),
                 )
             )
 
         def changed(name):
             value = pl.col(name)
-            return (value != value.shift(1)).over(["candidate", "case"])
+            ok = pl.col("converged")
+            return (
+                pl.when(ok & ok.shift(1)).then(value != value.shift(1)).over(["candidate", "case"])
+            )
 
         verdict = "positive_definite" if orders is None else "orders_positive"
         changes = [changed(verdict).alias("sign_changed")]
         if orders is not None:
             changes.append(changed("nonpositive_orders").alias("orders_changed"))
         changes.extend(
-            (pl.col(name) - pl.col(name).shift(1))
+            pl.when(pl.col("converged") & pl.col("converged").shift(1))
+            .then(pl.col(name) - pl.col(name).shift(1))
             .over(["candidate", "case"])
             .alias(name + ".change")
             for name in probes
         )
-        return pl.concat(tables).with_columns(changes)
+        return pl.concat(tables, how="diagonal_relaxed").with_columns(changes)

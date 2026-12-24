@@ -286,6 +286,14 @@ verdict over the requested orders, or order zero alone when no scan was
 requested. `orders_changed` compares the complete list of nonpositive
 orders. A comparison without two resolved results is null.
 
+When a chain or stage carries pad or sector loads, give both `solve` and
+`refinement` a `loads` mapping keyed by case name. `accuracy` controls
+the harmonic refinement independently at each level. An unresolved
+candidate still carries its readings and retained orders. The comparison
+columns stay null until both levels converge. A coupled loss involves a
+group of harmonics, so the list of individually nonpositive orders and
+its change are null for that check.
+
 On a single model, `model.refine(2)` prepares the doubled mesh. Repeat
 a full buckling path and check nearby competing orders on a finalist.
 

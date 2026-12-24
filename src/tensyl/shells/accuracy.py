@@ -254,12 +254,15 @@ def automatic(base, case, loads, accuracy, **options):
         try:
             start = previous or seed
             if (
-                stage
-                or options.get("steps", 1) > 1
+                options.get("steps", 1) > 1
                 or options.get("geometry") == "linear"
                 or (start and not set(getattr(start.model, "orders", ())) <= set(basis))
             ):
                 start = None
+            if stage and start is not None:
+                # Reuse displacement only. Every force, liquid level and
+                # stiffness is evaluated again on the enlarged basis.
+                start = replace(start, model=fixed, q=_lift(start, basis))
             state = fixed.solve(case, loads=loads, initial=start, **options)
             row = evidence(state, trial, previous)
         except (ArithmeticError, ConvergenceError, np.linalg.LinAlgError) as exc:

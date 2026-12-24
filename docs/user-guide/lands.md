@@ -306,7 +306,9 @@ The initial period follows the greatest common divisor of the counts on
 all regions, pads and load footprints and the applied harmonic numbers.
 Six seams and four pads permit even orders. One loaded pad also needs odd
 orders. Every nonzero order has a sine and cosine coefficient. Refinement
-keeps the meridional nodes fixed.
+keeps the meridional nodes fixed. A nonlinear stage solve carries the
+preceding displacements onto the richer basis. It evaluates the loads,
+liquid levels and tangent again at the new resolution.
 
 Each step checks additional test functions and solves for the corresponding
 motion correction in a positive reference stiffness. On a chain this metric

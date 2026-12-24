@@ -23,7 +23,7 @@ from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
     from tensyl.shells.continuation import EquilibriumPath
-    from tensyl.shells.coupled import HarmonicModel
+    from tensyl.shells.coupled import HarmonicModel, HarmonicSolution
     from tensyl.shells.designs import DesignSweep
     from tensyl.shells.lands import Land
     from tensyl.shells.stability import BucklingResult
@@ -407,7 +407,9 @@ class PreparedAssembly:
         *,
         geometry: Literal["linear", "nonlinear"] = "nonlinear",
         warm_start: bool = False,
-    ) -> dict[str, Solution]:
+        loads=None,
+        accuracy: Accuracy | None = None,
+    ) -> dict[str, Solution | HarmonicSolution]:
         """Solve in input order with stable unique case names. Warm starts are opt-in."""
         items = tuple(cases)
         for case in items:
@@ -416,10 +418,18 @@ class PreparedAssembly:
             raise ValueError("Case names must be unique within an envelope.")
         if warm_start and geometry != "nonlinear":
             raise ValueError("Only nonlinear cases use warm starts.")
+        loads = loads or {}
+        if set(loads) - {c.name for c in items}:
+            raise ValueError("Unknown case in loads.")
         results = {}
         previous = None
         for case in items:
-            result = self.solve(case, geometry=geometry, initial=previous)
+            actions = tuple(loads.get(case.name, ()))
+            if not actions and not self.assembly.patterned and not isinstance(previous, Solution):
+                previous = None
+            result = self.solve(
+                case, geometry=geometry, initial=previous, loads=actions, accuracy=accuracy
+            )
             if warm_start:
                 previous = result
             results[case.name] = result

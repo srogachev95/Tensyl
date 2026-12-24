@@ -120,7 +120,9 @@ assumptions are insufficient.
 The default solve updates the tangent at each Newton iteration.
 `geometry="linear"` uses the unloaded tangent. `steps` divides a
 nonlinear case into proportional load increments. `solve_many` keeps
-case names and order. Enable `warm_start` only for cases expected to
+case names and order. Supply the optional ring actions in a `loads`
+mapping keyed by case name. The `accuracy` controls apply to every
+angular solve in the sequence. Enable `warm_start` only for cases expected to
 follow the same branch. A warm start supplies a displacement guess,
 without superposing any loads from the preceding case.
 

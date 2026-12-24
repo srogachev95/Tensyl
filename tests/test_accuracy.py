@@ -114,3 +114,39 @@ def test_yaml_defaults_and_limit_survive_study_roundtrip():
         assert row["convergence"]["status"] == "order_limit"
         assert row["equilibrium_orders"] == [0, 3, 6]
         assert row["convergence"]["history"][0]["checked"] == [0, 3, 6, 9, 12]
+
+
+def test_selected_levels_keep_the_physical_arc_and_angular_budget():
+    chain, stage = models(contrast=1.5)
+    case = ts.Case(name="pull")
+    pattern = ts.Pattern(span=0.55)
+    ring = ts.RingLoad(at="end", pattern=pattern, cosine=(1200, 0, 0))
+    probe = ts.Probe("b", "N11", u=0.5, region="seam")
+    for model, action in [(chain, ring), (stage, ts.Action("b.end", axial=1200, pattern=pattern))]:
+        sweep = model.designs(
+            {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
+        )
+        control = ts.Accuracy(max_pairs=2)
+        loads = {case.name: [action]}
+        rows = sweep.refinement(
+            case,
+            candidates=[0],
+            factors=[1, 2],
+            loads=loads,
+            probes={"seam": probe},
+            accuracy=control,
+            orders=range(3),
+        )
+        assert rows["equilibrium_orders"].to_list() == [[0, 1, 2]] * 2
+        assert not any(rows["converged"])
+        assert rows["seam.change"].null_count() == 2
+        assert rows["elements"].to_list() == [3, 6]
+        for factor, value in zip([1, 2], rows["seam"], strict=True):
+            mesh = model if factor == 1 else model.refine(factor)
+            point = mesh.fourier(orders=range(3)).solve(case, loads=[action])
+            assert value == pytest.approx(probe(point), rel=1e-7)
+    sequence = chain.solve_many(
+        [case, ts.Case(name="next")], loads={case.name: [ring]}, accuracy=control, warm_start=True
+    )
+    assert sequence["pull"].model.orders == (0, 1, 2)
+    assert sequence["next"].model.orders == (0, 3, 6)

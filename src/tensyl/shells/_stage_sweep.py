@@ -29,6 +29,10 @@ class StageDesigns:
     def candidates(self, **kwargs):
         return self.catalog.candidates(**kwargs)
 
+    def refinement(self, cases, **kwargs):
+        """Replay selected drawings on each requested meridional mesh."""
+        return self.catalog.refinement(cases, **kwargs)
+
     def chunks(
         self,
         cases=None,
@@ -89,6 +93,10 @@ class StageDesigns:
                         residual=None,
                         positive_definite=None,
                     )
+                    if trial is not None:
+                        data.update(
+                            checked_orders=[], nonpositive_orders=None, orders_positive=None
+                        )
                     if test is not None:
                         data.update(
                             critical=None,
@@ -136,9 +144,25 @@ class StageDesigns:
                                     if hasattr(check, "ratio")
                                     else check.positive_definite,
                                 )
+                                if hasattr(check, "nonpositive"):
+                                    data["nonpositive_orders"] = list(check.nonpositive)
+                                elif (
+                                    hasattr(check, "blocks")
+                                    and all(len(group) == 1 for group in check.blocks)
+                                    and check.positive_definite is not None
+                                ):
+                                    data["nonpositive_orders"] = [
+                                        group[0]
+                                        for group, ok in zip(
+                                            check.blocks, check.positive, strict=True
+                                        )
+                                        if not ok
+                                    ]
                                 if getattr(check, "equilibrium_residual", 0) > 1e-5:
                                     data.update(
-                                        converged=False, diagnostic="unresolved_equilibrium"
+                                        converged=False,
+                                        status="unresolved_equilibrium",
+                                        diagnostic="unresolved_equilibrium",
                                     )
                         else:
                             run = model.capability(test, preload=case, preload_loads=f, **options)
