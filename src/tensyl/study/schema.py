@@ -349,7 +349,115 @@ class Sweep(_Spec):
     candidates: list[Annotated[int, Field(ge=0)]] | None = None
 
 
-type Job = Annotated[Solve | Buckling | Trace | Sweep, Field(discriminator="kind")]
+class Interface(_Spec):
+    axial: Literal["rigid", "free"] | float = "rigid"
+    radial: Literal["rigid", "free"] | float = "rigid"
+    circumferential: Literal["rigid", "free"] | float = "rigid"
+    rotation: Literal["rigid", "free"] | float = "rigid"
+    matrix: list[list[float]] | None = None
+
+
+class Junction(_Spec):
+    ends: list[Name]
+    radius: PositiveFloat | None = None
+    attachments: dict[Name, Interface] = Field(default_factory=dict)
+
+
+class Cavity(_Spec):
+    parts: list[Name]
+    seals: list[Name] = Field(default_factory=list)
+
+
+class Samples(_Spec):
+    stations: list[float]
+    values: list[float]
+
+
+class Face(_Spec):
+    pressure: float = 0.0
+    gradient: float = 0.0
+    reference: float = 0.0
+    head: float | Samples | None = None
+    profile: Samples | None = None
+
+
+class Inventory(_Spec):
+    density: PositiveFloat
+    ullage_pressure: float
+    mass: float | None = None
+    fraction: float | None = None
+    volume: float | None = None
+
+
+class RingAction(_Spec):
+    at: Name
+    axial: float = 0.0
+    radial: float = 0.0
+    circumferential: float = 0.0
+    rotation: float = 0.0
+    order: Annotated[int, Field(ge=0)] = 0
+    phase: float = 0.0
+
+
+type Ends = dict[Name, Literal["wall_only", "closed"]]
+type Mounts = dict[Name, Literal["clamped", "free"] | Restraint | Interface]
+
+
+class StageCase(_Spec):
+    cavities: dict[Name, float | Face | Inventory] = Field(default_factory=dict)
+    walls: dict[Name, float | Face | Samples] = Field(default_factory=dict)
+    ends: Ends = Field(default_factory=dict)
+    acceleration: float = 0.0
+    ambient_pressure: float = 0.0
+    dry_inertia: bool = False
+    masses: dict[Name, float] = Field(default_factory=dict)
+    increments: dict[Name, float] = Field(default_factory=dict)
+    delta_temperature: float = 0.0
+    fill_control: Literal["fixed_mass", "fixed_level"] = "fixed_mass"
+    loads: list[RingAction] = Field(default_factory=list)
+
+
+class Stage(_Spec):
+    rings: dict[Name, Junction]
+    cavities: dict[Name, Cavity] = Field(default_factory=dict)
+    supports: Mounts
+    orders: Orders = Field(default_factory=lambda: [0])
+    cases: dict[Name, StageCase] = Field(default_factory=dict)
+
+
+class Differential(_Spec):
+    target: Name | list[Name]
+    through: float
+    reaction: Name | list[Name] | None = None
+    ends: Ends = Field(default_factory=dict)
+
+
+class Service(_Spec):
+    kind: Literal["service"]
+    case: Name
+    steps: PositiveInt = 1
+    angles: list[float] = Field(default_factory=lambda: [0.0])
+    strength: bool = True
+
+
+class Capability(_Spec):
+    kind: Literal["capability"]
+    test: Differential | RingAction
+    parts: list[Name] | None = None
+    supports: Mounts | None = None
+    extract: bool = False
+    preload: Name | None = None
+    orders: Orders
+    steps: PositiveInt = 8
+    method: Literal["linear", "nonlinear"] = "nonlinear"
+    tolerance: Ratio = 1e-5
+    continuation: Annotated[int, Field(ge=0)] = 0
+    shape: bool = False
+
+
+type Job = Annotated[
+    Solve | Buckling | Trace | Sweep | Service | Capability, Field(discriminator="kind")
+]
 
 
 class Study(_Spec):
@@ -361,6 +469,7 @@ class Study(_Spec):
     """
 
     format: Literal["tensyl.study/v1"]
+    stage: Stage | None = None
     id: Name
     units: Literal["SI", "in-lbf"]
     materials: dict[Name, Metal] = Field(default_factory=dict)
@@ -385,6 +494,15 @@ class Study(_Spec):
 
     @model_validator(mode="after")
     def _structure(self) -> Self:
+        if self.stage is not None and (
+            not self.parts or self.cases or self.harmonics or self.pressure_offset or self.supports
+        ):
+            raise ValueError("Use stage.cases, stage.orders and stage.supports with stage parts.")
+        if any(
+            (self.stage is not None) != isinstance(j, (Service, Capability))
+            for j in self.jobs.values()
+        ):
+            raise ValueError("Choose service or capability jobs only with a stage.")
         if not self.parts and (
             self.jobs
             or self.harmonics

@@ -268,7 +268,9 @@ def search(
             else:
                 f = (a.factor + b.factor) / 2
                 state = path.solve(f, a.state)
-            mid = inspect(f, state, selected=b.losses)
+            # A mode can restabilize before the upper sample, or Newton
+            # can switch branches. Never prune the other orders here.
+            mid = inspect(f, state)
             if mid.losses:
                 b = mid
             else:
@@ -315,7 +317,7 @@ def search(
                             f = 1.0
                             s = path.solve(f, b.state)
                     else:
-                        f = min(1.0, b.factor + step)
+                        f = 1.0 if b.factor + step >= 1.0 - 1.0e-13 else b.factor + step
                         s = path.solve(f, b.state)
                     break
                 except failures as exc:

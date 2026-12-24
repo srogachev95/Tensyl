@@ -72,6 +72,11 @@ def _description(bound):
         input=json.loads(raw),
         sections=sections,
     )
+    if bound.study.stage is not None:
+        from tensyl.study.stage import describe
+
+        data["assembly"] = describe(bound)
+        return _plain(data)
     if bound.base is not None:
         assembly = bound.base.assembly
         lands = getattr(bound.model, "lands", {})
@@ -440,6 +445,10 @@ def run(study: spec.Study | PreparedStudy, *, jobs: Iterable[str] | str | None =
     results: dict[str, Any] = {}
     checks: dict[str, Any] = {}
     execute = {"solve": _solution, "buckling": _buckling, "sweep": _sweep, "trace": _trace}
+    if bound.study.stage is not None:
+        from tensyl.study.stage import execute as stage_job
+
+        execute.update(service=stage_job, capability=stage_job)
     for key in selected:
         job = choices[key]
         data = {"kind": job.kind, "status": "computed"}

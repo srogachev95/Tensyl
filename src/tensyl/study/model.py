@@ -140,6 +140,10 @@ def _assembly(study, sections):
         )
         for p in study.parts
     }
+    if study.stage is not None:
+        from tensyl.study.stage import prepare_stage
+
+        return prepare_stage(study, parts)
     boundaries: dict[Any, ts.Edge] = {}
     for support in study.supports:
         key = _location(support.at)
@@ -369,6 +373,10 @@ def prepare(study: spec.Study) -> PreparedStudy:
     if not study.parts:
         return PreparedStudy(study, sections, None, None, {}, {}, {}, {})
     model = base = _assembly(study, sections)
+    if study.stage is not None:
+        from tensyl.study.stage import bind
+
+        return bind(study, sections, model)
     if study.harmonics:
         h = study.harmonics
         lands = {

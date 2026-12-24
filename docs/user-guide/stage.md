@@ -232,3 +232,37 @@ read the event state. Otherwise they read the last stable state when one
 exists. Save the test, order range and preload with the table. A mode
 switch, moving wet boundary or change of connectivity needs independent
 perturbation checks. The stage interface does not offer analytic gradients.
+
+## Run the packaged drawings
+
+```bash
+tensyl example stage > stage.yaml
+tensyl validate stage.yaml
+tensyl run stage.yaml --format text --html stage.html
+tensyl run stage.yaml > stage.json
+tensyl example sleeve | tensyl run - --format text
+```
+
+The common-dome study includes an unpressurized skirt, two propellants,
+service strength, an isolated dome, two installed pressure bounds, a
+frozen support and a barrel compression test. The shorter sleeve study
+joins the inner flange and outer tube at two rings. The upper ring has
+an annular seal. The lid carries pressure and the top ring carries axial
+compression. Inspect the same studies in Python with
+`uv run --extra solver python docs/examples/scripts/stage.py` in the checkout.
+
+In `tensyl.study/v1` use `stage.rings`, `stage.cavities`, `stage.supports`,
+`stage.orders` and `stage.cases` together. Each service job names a case.
+A capability job can name a preload and a selection of parts with explicit
+supports or extraction. The report includes the source digest, normalized
+input, oriented faces, applied actions, reactions per radian, mode evidence
+and missing-result diagnostics. For a pressure test, see the three sampled
+stations in the event and stable point records. Reconstruct a full field
+with `study.run(study.parse(report["input"])).objects`. The HTML file displays
+service fields and the event or last stable equilibrium for each test.
+
+SI study files use m/s². In-lbf study files use lbm and in/s². The study
+reader divides acceleration by 9.80665/0.0254 in that system for force and
+head calculations. With the direct Python API use coherent units throughout.
+The packaged meshes illustrate setup. Refine them before using the loads
+in a sizing comparison.

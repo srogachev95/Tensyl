@@ -121,7 +121,12 @@ def _fields(view, s, missing):
     for k, key in enumerate(("axial", "radial", "circumferential")):
         _field(view, key.capitalize(), "Translation", key, "displacement")
         values[key] = s.displacement[..., k]
-    if view["case"].caps or view["case"].pressure or view["case"].pressure_gradient:
+    if (
+        view["case"].stage_inputs
+        or view["case"].caps
+        or view["case"].pressure
+        or view["case"].pressure_gradient
+    ):
         _field(view, "Pressure", "Loading", "pressure", "pressure")
         values["pressure"] = s.pressure
     for k, component in enumerate(("11", "22", "12")):
@@ -319,7 +324,13 @@ def _study(path, run):
     views = []
     for key, result in run.objects.items():
         job = run.bound.study.jobs[key]
-        if job.kind == "solve":
+        if job.kind == "service":
+            views += _views(key, result)
+        elif job.kind == "capability":
+            point = result.event or result.last_stable
+            if point is not None:
+                views += _views(key, point.state)
+        elif job.kind == "solve":
             views += _views(key, result, job.samples_per_element, job.angles)
         elif job.kind == "buckling":
             views += _views(key, result)

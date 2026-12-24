@@ -1,0 +1,36 @@
+format: tensyl.study/v1
+id: two-ring-sleeve
+units: SI
+materials:
+  metal: {E: 70000000000, nu: 0.3, density: 2700}
+walls:
+  sheet: {kind: skin, material: metal, thickness: 0.01}
+parts:
+  - {name: outer, surface: {kind: cylinder, radius: 1, length: 0.15}, wall: sheet, elements: 6}
+  - {name: sleeve, surface: {kind: cylinder, radius: 0.985, length: 0.15}, wall: sheet, elements: 6}
+  - {name: lid, surface: {kind: head, radius: 0.985, depth: 0.5, end: start}, wall: sheet, elements: 8}
+  - {name: barrel, surface: {kind: cylinder, radius: 1, length: 2}, wall: sheet, elements: 14}
+  - {name: front, surface: {kind: head, radius: 1, depth: 0.5, end: end}, wall: sheet, elements: 8}
+stage:
+  rings:
+    lower:
+      ends: [outer.start, sleeve.start, lid.end]
+      attachments: {outer.start: {axial: 1000000000, rotation: 1000000}}
+    upper:
+      ends: [outer.end, sleeve.end, barrel.start]
+      attachments: {sleeve.end: {axial: 3000000000, rotation: free}}
+    top: {ends: [barrel.end, front.start]}
+  cavities:
+    tank: {parts: [lid, sleeve, barrel, front], seals: [upper]}
+  supports: {lower: clamped}
+  cases:
+    proof:
+      cavities: {tank: 120000}
+      loads: [{at: top, axial: -300000}]
+jobs:
+  joints: {kind: service, case: proof, angles: [0.0, 1.57, 3.14]}
+  compression:
+    kind: capability
+    test: {at: top, axial: -1000000}
+    orders: {through: 8}
+    steps: 2

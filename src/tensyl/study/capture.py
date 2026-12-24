@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicModel
     from tensyl.shells.equilibrium import PreparedAssembly
     from tensyl.shells.loads import RingAction
+    from tensyl.shells.stage import PreparedStage
 
 
 def _tag(values, collection, prefix):
@@ -96,7 +97,7 @@ _ACTIONS_INVERSE = {value: key for key, value in _ACTIONS.items()}
 
 
 def capture(
-    model: PreparedAssembly | HarmonicModel,
+    model: PreparedAssembly | HarmonicModel | PreparedStage,
     *,
     id: str,
     units: Literal["SI", "in-lbf"],
@@ -115,8 +116,9 @@ def capture(
     """
     from tensyl.shells.coupled import HarmonicModel
     from tensyl.shells.equilibrium import PreparedAssembly
+    from tensyl.shells.stage import PreparedStage
 
-    if not isinstance(model, (HarmonicModel, PreparedAssembly)):
+    if not isinstance(model, (HarmonicModel, PreparedAssembly, PreparedStage)):
         raise TypeError("Capture a prepared assembly or its Fourier model.")
     base = model.base if isinstance(model, HarmonicModel) else model
     materials, walls = {}, {}
@@ -134,6 +136,10 @@ def capture(
         )
         for name, shell in base.assembly.parts.items()
     ]
+    if isinstance(base, PreparedStage):
+        from tensyl.study.stage import capture_stage
+
+        return capture_stage(model, id, units, materials, walls, parts, cases, loads, probes, jobs)
     supports = [
         dict(at=_place(at), edge=asdict(edge))
         for at, edge in [("start", base.start), ("end", base.end), *base.supports.items()]

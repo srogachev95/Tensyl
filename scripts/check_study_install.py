@@ -18,7 +18,13 @@ def check(solver: bool) -> None:
         page = section.write_html(work / "wall.html")
         assert section.report["status"] == "computed" and 'id="data">' in page.read_text()
         assert all(package not in sys.modules for package in ("jax", "polars", "scipy"))
+        stage = study.parse(study.example("stage"))
+        sleeve = study.parse(study.example("sleeve"))
         if solver:
+            result = study.run(stage, jobs=["service", "installed"])
+            assert result.report["status"] == "computed"
+            assert result.report["jobs"]["installed"]["bound"] == -50000
+            assert study.run(sleeve, jobs="joints").report["status"] == "computed"
             analysis = study.run(study.parse(study.example("tank")), jobs=["service", "vacuum"])
             page = analysis.write_html(work / "tank.html")
             data = json.loads(page.read_text().split('id="data">', 1)[1].split("</script>", 1)[0])

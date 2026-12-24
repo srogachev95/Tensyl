@@ -138,6 +138,11 @@ def _summary(data):
                 lines.append("  " + "".join(f"{v:14.6g}" for v in row))
     for name, job in data["jobs"].items():
         lines.append(f"\n{name}    {job['kind']}    {job['status']}")
+        if "outcome" in job:
+            lines.append(f"  {job['method']}    {job['outcome']}    {job['diagnostic']}")
+            for field in ("critical", "prediction", "bracket", "bound", "findings"):
+                if job[field] is not None and job[field] != []:
+                    lines.append(f"  {field}    {job[field]}")
         if "residual" in job:
             lines.append(f"  Relative residual {job['residual']:.3g}")
         for probe, value in job.get("probes", {}).items():
