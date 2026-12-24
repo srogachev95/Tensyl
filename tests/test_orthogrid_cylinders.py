@@ -74,3 +74,20 @@ def test_smeared_acreage_and_explicit_angular_lands(monkeypatch):
         assert 1000 * check.factor < CHECK["STAGS"][side][0]
         assert state.equilibrium_error(orders=range(0, 61, 6)) > 0.01
         assert state.pickup("wall", u=0.5)["pickup"][0] > 2.0
+
+
+def test_clustered_sector_modes_on_the_updated_branch(monkeypatch):
+    # Four work ratios in [0.547025, 0.547098] at this intermediate
+    # compression stalled restarted Lanczos with its default basis.
+    # The lowest pair differ by roughly 1e-8. Compare with a separate
+    # four-vector extraction and allow either orientation of that pair.
+    from dataclasses import replace
+
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    suite = runpy.run_path(str(root / "weld_lands.py"))
+    model = suite["drawing"]("inward", elements=48, order=48)
+    case = replace(suite["INCREMENT"], axial_force=-3e6 * 0.28251000646294)
+    result = model.solve(case).stability(orders=range(49), tolerance=1.0e-8)
+    assert result.ratio == pytest.approx(0.547025185551, abs=1.0e-7)
+    assert result.residual < 1.0e-7

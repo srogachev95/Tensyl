@@ -147,3 +147,36 @@ This check keeps the smeared acreage and cannot measure the effect of
 individual stiffener placement. Keep that difference in view when
 comparing with the last row of the table. The published detailed results
 are lower than the Fourier predictions for both placements.
+
+### Can the branch turn before a different mode appears?
+
+Run `uv run --extra solver python benchmarks/weld_lands.py --trace --study`.
+This second calculation traces the [updated elastic branch](../user-guide/continuation.md)
+to its first turning point. At each accepted state it tests every order
+from zero to the listed cutoff and refines the first loss of positive work.
+The load is a compression magnitude in kip. These are Tensyl predictions
+for the six axial lands, without end bands.
+
+| Elements | Highest order | Inward loss at turn | Outward first loss | Outward turn |
+|---:|---:|---:|---:|---:|
+| 24 | 24 | 2757.80 | 3999.13 | 4000.66 |
+| 24 | 48 | 2684.79 | 3869.48 | 3872.53 |
+| 48 | 48 | 2684.35 | 3868.24 | 3871.29 |
+| 24 | 96 | 2615.09 | 3806.23 | 3809.54 |
+| 48 | 96 | 2614.66 | 3804.84 | 3808.11 |
+
+For inward ribs the first sampled loss coincides with the turn. The
+dominant order is 12. For outward ribs order 9 dominates and appears
+before the turn. A perturbation restricted to sixfold symmetry would
+exclude this mode. The gap to the turn is smaller than the change with
+angular refinement. Even in the final row the next two multiples of six
+give residuals of 1.00% and 1.16% just before loss. Use this exercise to
+choose the trial space. The critical loads remain sensitive to truncation.
+
+The first 48-element runs at cutoff 48 stalled in the mode search. At
+847.53 kip with inward ribs the first four normalized work ratios span
+0.547025–0.547098. The lowest two differ by about 0.00000001. The
+restarted Lanczos search now retains up to 72 vectors on zoned shells,
+with a size-dependent limit for larger models. It still checks the
+residual against the original tangent. The regression checks the lowest
+work ratio and allows the two nearly coincident modes to exchange order.

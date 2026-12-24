@@ -266,7 +266,7 @@ class _Shifted(LinearOperator):
         return self.operator @ x + self.shift * x
 
 
-def extremal_vector(operator, *, largest, scale, start, tolerance, max_iterations):
+def extremal_vector(operator, *, largest, scale, start, tolerance, max_iterations, subspace=None):
     # A relative test at lambda near zero can return a well-converged
     # *second* mode. Move the sought end of the spectrum away from zero.
     # In the acreage metric the unloaded quotient is one. Two keeps both
@@ -278,6 +278,7 @@ def extremal_vector(operator, *, largest, scale, start, tolerance, max_iteration
             k=1,
             which="LA" if largest else "SA",
             v0=start,
+            ncv=subspace,
             tol=tolerance * 0.2,
             maxiter=max_iterations,
         )
@@ -320,6 +321,12 @@ class CoupledTangent(TrialSpace, LinearOperator):
             raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
         self.prepare()
         v0 = np.random.default_rng(1343).standard_normal(self.shape[0])
+        # Close groups of sector modes can stall the default 20-vector
+        # Lanczos restart. Give them more room on a zoned shell while
+        # limiting the extra retained basis on a large problem.
+        subspace = None
+        if self._projection.strips:
+            subspace = min(self.shape[0], 72, max(20, (64 * 1024**2) // v0.nbytes))
         v = extremal_vector(
             self,
             largest=False,
@@ -327,6 +334,7 @@ class CoupledTangent(TrialSpace, LinearOperator):
             start=v0,
             tolerance=tolerance,
             max_iterations=max_iterations,
+            subspace=subspace,
         )
         work = self @ v
         ratio = float(np.dot(v, work) / np.dot(v, v))
