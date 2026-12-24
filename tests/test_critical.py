@@ -107,3 +107,70 @@ def test_actual_smeared_orthogrid_under_vacuum_and_thermal_preload():
         assert result.gradient[k] == pytest.approx(
             (perturbed[1] - perturbed[0]) / (2 * h), rel=2.0e-4
         )
+
+
+def test_competing_orders_keep_the_original_load_scale_and_skip_prior_orders():
+    drawing = runpy.run_path(str(EXAMPLE))
+    model, step, pressure = drawing["model"], drawing["compression"], drawing["pressure"]
+    options = dict(preload=pressure, intervals=4, rtol=1.0e-6)
+    scan = model.buckling(step, orders=range(35), **options)
+    assert scan.order == 11
+    extra = scan.competitors(relative_gap=0.007, rtol=1.0e-6)
+    assert [entry.order for entry in extra] == [12, 10, 13]
+    assert scan.competitors(relative_gap=1.0e-5) == ()
+    previous = scan
+    for other in extra:
+        # Independent re-solve from preload, retaining only the tested order.
+        direct = model.buckling(step, orders=[other.order], **options)
+        assert abs(secant(other) - secant(direct)) < 2.0e-8
+        assert other.samples[0][0] == previous.upper
+        assert previous.order not in other.orders and 0 in other.orders
+        assert other.preload == scan.preload and other.increment == scan.increment
+        assert other.lower >= previous.upper and other.upper <= scan.upper * 1.007
+        assert other.modes[0].lower_work > 0 > other.modes[0].upper_work
+        previous = other
+    with pytest.raises(ValueError, match="relative_gap"):
+        scan.competitors(relative_gap=0.0)
+    with pytest.raises(ValueError, match="order zero"):
+        model.buckling(step, orders=[11], **options).competitors(relative_gap=0.1)
+    with pytest.raises(ValueError, match="first loss"):
+        model.buckling(step, orders=[0, 11], max_factor=0.1, **options).competitors(
+            relative_gap=0.1
+        )
+
+
+def test_wider_search_survives_yaml_json_and_inspection(tmp_path):
+    from tensyl import study
+    from tensyl.study.cli import _summary
+    from tests.test_inspection import payload
+
+    drawing = runpy.run_path(str(EXAMPLE))
+    step, preload = drawing["compression"], drawing["pressure"]
+    doc = study.capture(
+        drawing["model"],
+        id="neighbors",
+        units="SI",
+        cases=[step, preload],
+        jobs={
+            "scan": {
+                "kind": "buckling",
+                "preload": preload.name,
+                "increment": step.name,
+                "orders": {"through": 20},
+                "intervals": 4,
+                "rtol": 1.0e-6,
+                "relative_gap": 0.001,
+                "mode_shapes": True,
+            }
+        },
+    )
+    result = study.run(study.parse(doc.yaml()))
+    scan = result.report["jobs"]["scan"]
+    assert scan["order"] == 11
+    (other,) = scan["competitors"]
+    assert other["order"] == 12 and other["factor"] == result.checks["scan"][0].factor
+    assert other["upper"] <= scan["competition_limit"]
+    assert "Competing order 12" in _summary(result.report)
+    a, b = payload(result.write_html(tmp_path / "modes.html"))["views"]
+    assert a["order"] == 11 and b["order"] == 12 and b["at"] == "Competing"
+    assert b["factor"] == other["factor"]

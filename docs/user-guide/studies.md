@@ -165,6 +165,13 @@ A `validated` record stops at preparation. Missing numerical entries are
   the real part. A coupled upper check gives a real array indexed by node,
   component and Fourier coefficient, constant followed by cosine and sine
   for each positive order. Scaling and phase are arbitrary.
+- For an axisymmetric `buckling` job include zero and set
+  `relative_gap: 0.05` to look for [competing modes](stability.md#check-for-a-change-of-governing-order)
+  up to 5% beyond the first upper factor. The extra searches use the
+  same `intervals` and `rtol`. Each `competitors` entry includes its own
+  bracket, trial orders, samples and resolution checks. The inspector
+  shows each additional mode as **Competing**. Check for a first
+  bracket before interpreting an empty list.
 - A sweep keeps invalid drawings as rows with a diagnostic. Inspect
   `valid`, `converged`, `diagnostic` and any requested order scan per row.
   Use [Python chunks](design-sweeps.md) for large studies. The report

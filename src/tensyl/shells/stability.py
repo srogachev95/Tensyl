@@ -118,6 +118,61 @@ class BucklingResult:
         """Largest relative equilibrium residual among the accepted load samples."""
         return max(self.solve_residuals)
 
+    def competitors(
+        self,
+        *,
+        relative_gap: float,
+        intervals: int = 4,
+        rtol: float = 1.0e-5,
+    ) -> tuple[BucklingResult, ...]:
+        """Find additional order crossings near the first loss on this branch.
+
+        Continue the same axisymmetric equilibrium through upper*(1+relative_gap).
+        At each new crossing, remove its orders and test the remaining ones.
+        Results contain additional brackets only. Orders tied at the first
+        bracket are already in self.modes. Each order appears at most once.
+        The equilibrium must stay regular in order zero. These are ideal
+        competing modes on the primary path, never postbuckling predictions.
+        """
+        gap = positive_number(relative_gap, name="relative_gap")
+        if self.upper is None or self.upper_state is None:
+            raise ValueError("Bracket a first loss before searching for competitors.")
+        if (
+            0 not in self.orders
+            or not self.upper_state.positive_definite
+            or any(m.order == 0 for m in self.modes)
+        ):
+            raise ValueError("Include order zero and retain regular axisymmetric equilibrium.")
+        stop = self.upper * (1.0 + gap)
+        if not np.isfinite(stop) or stop <= self.upper:
+            raise ValueError("Choose a resolvable finite relative_gap.")
+        # All untouched orders were positive at the previous upper end.
+        # Reuse its equilibrium and the original physical load coordinate.
+        results = []
+        previous = self
+        while previous.upper is not None and previous.upper < stop:
+            assert previous.upper_state is not None
+            passed = {m.order for m in previous.modes}
+            remaining = tuple(n for n in previous.orders if n not in passed)
+            if not any(remaining):
+                break
+            trial = search(
+                self.upper_state.model,
+                self.increment,
+                preload=self.preload,
+                orders=remaining,
+                max_factor=stop,
+                intervals=intervals,
+                rtol=rtol,
+                tolerance=self.tolerance,
+                start=(previous.upper, previous.upper_state),
+            )
+            if trial.upper is None:
+                break
+            results.append(trial)
+            previous = trial
+        return tuple(results)
+
     def linearize(
         self, *, wrt: Iterable[Parameter] | Parameter | None = None
     ) -> CriticalSensitivity:
@@ -254,7 +309,7 @@ def _combine(preload: Case, increment: Case, factor: float) -> Case:
     )
 
 
-def _bracket(test, max_factor, intervals, rtol):
+def _bracket(test, max_factor, intervals, rtol, *, start=0.0):
     """Advance monotonically until a signed loss, then bisect from the stable side."""
     limit = positive_number(max_factor, name="max_factor")
     tolerance = positive_number(rtol, name="rtol")
@@ -263,7 +318,7 @@ def _bracket(test, max_factor, intervals, rtol):
     if isinstance(intervals, bool) or not isinstance(intervals, int) or intervals < 1:
         raise ValueError("intervals must be a positive integer.")
     rejected = []
-    lo = 0.0
+    lo = start
     positive, failed = test(lo, None)
     if failed:
         raise ValueError("Preload already has a nonpositive tangent.")
@@ -286,7 +341,7 @@ def _bracket(test, max_factor, intervals, rtol):
                 trial = lo + (trial - lo) / 2
 
     for step in range(1, intervals + 1):
-        target = limit * (step / intervals)
+        target = limit if step == intervals else start + (limit - start) * (step / intervals)
         while lo < target:
             hi, negative, failed = advance(target)
             if failed:
@@ -308,7 +363,7 @@ def _bracket(test, max_factor, intervals, rtol):
     return lo, hi, positive, negative, failed, tuple(rejected)
 
 
-def _recenter(test, lo, hi, positive, max_factor, rtol):
+def _recenter(test, lo, hi, positive, max_factor, rtol, *, start=0.0):
     """Leave a margin at each end without exceeding the requested bracket.
 
     A bisection midpoint can coincide with the root to working precision.
@@ -326,7 +381,7 @@ def _recenter(test, lo, hi, positive, max_factor, rtol):
     # The inner interval spans at most 1/8 of the original tolerance.
     # The new endpoints add at most 3/4 of the tolerance at the new load.
     margin = 0.375 * rtol * hi
-    a = max(0.0, lo - margin)
+    a = max(start, lo - margin)
     b = min(max_factor, hi + margin)
     left, earlier = test(a, positive.solution)
     right, failed = test(b, left.solution)
@@ -345,6 +400,7 @@ def search(
     intervals: int,
     rtol: float,
     tolerance: float,
+    start: tuple[float, Solution] | None = None,
 ) -> BucklingResult:
     orders = orders_tuple(orders)
     if preload is None:
@@ -361,19 +417,30 @@ def search(
         )
     ):
         raise ValueError("Specify a nonzero load increment.")
+    origin = 0.0 if start is None else start[0]
     samples = []
     residuals = []
 
     def test(factor, initial):
         case = _combine(preload, increment, factor)
-        solution = model.solve(case, initial=initial, tolerance=tolerance)
+        solution = (
+            start[1]
+            if start is not None and factor == origin
+            else model.solve(case, initial=initial, tolerance=tolerance)
+        )
+        if start is not None and not solution.positive_definite:
+            raise ArithmeticError(
+                f"Lost order-zero stability at factor {factor:g} while checking competitors."
+            )
         residuals.append(solution.residual)
         tangent = FourierTangent(solution)
         failed = tangent.unstable(orders)
         samples.append((factor, failed))
         return tangent, failed
 
-    lo, hi, positive, negative, failed, rejected = _bracket(test, max_factor, intervals, rtol)
+    lo, hi, positive, negative, failed, rejected = _bracket(
+        test, max_factor, intervals, rtol, start=origin
+    )
     if hi is None:
         return BucklingResult(
             preload,
@@ -394,7 +461,9 @@ def search(
         modes = tuple(_mode(positive, negative, n) for n in failed)
     except _UnresolvedWork:
         unresolved = (lo, hi)
-        lo, hi, positive, negative, modes = _recenter(test, lo, hi, positive, max_factor, rtol)
+        lo, hi, positive, negative, modes = _recenter(
+            test, lo, hi, positive, max_factor, rtol, start=origin
+        )
     return BucklingResult(
         preload,
         increment,

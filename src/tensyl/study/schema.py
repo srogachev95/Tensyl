@@ -297,6 +297,7 @@ class Solve(_Spec):
 class Buckling(_Spec):
     solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["buckling"]
+    relative_gap: PositiveFloat | None = None
     cyclic: bool = False
     increment: Name
     preload: Name | None = None

@@ -237,6 +237,20 @@ def _solution(bound, job, objects, checks, key, data):
         )
 
 
+def _axisymmetric_bracket(result, shape):
+    return dict(
+        order=result.order,
+        unresolved_bracket=result.unresolved_bracket,
+        modes=[_mode(mode, shape) for mode in result.modes],
+        samples=[
+            dict(factor=factor, nonpositive=failed, solve_residual=residual)
+            for (factor, failed), residual in zip(
+                result.samples, result.solve_residuals, strict=True
+            )
+        ],
+    )
+
+
 def _buckling(bound, job, objects, checks, key, data):
     controls = dict(
         orders=orders(job.orders),
@@ -277,19 +291,22 @@ def _buckling(bound, job, objects, checks, key, data):
         if result.upper_check is not None:
             data["upper_check"] = _coupled(result.upper_check, shape=job.mode_shapes)
     else:
-        data.update(
-            order=result.order,
-            unresolved_bracket=result.unresolved_bracket,
-            samples=[
-                dict(factor=factor, nonpositive=failed, solve_residual=residual)
-                for (factor, failed), residual in zip(
-                    result.samples, result.solve_residuals, strict=True
-                )
-            ],
-        )
-        data["modes"] = [_mode(mode, job.mode_shapes) for mode in result.modes]
+        data.update(_axisymmetric_bracket(result, job.mode_shapes))
     if job.mode_shapes and result.upper_state is not None:
         data["nodes"] = bound.base._mesh.nodes[:, :2]
+    if job.relative_gap is not None and result.upper is not None:
+        others = result.competitors(
+            relative_gap=job.relative_gap, intervals=job.intervals, rtol=job.rtol
+        )
+        checks[key] = others
+        data["competition_limit"] = result.upper * (1 + job.relative_gap)
+        data["competitors"] = [
+            {
+                **_values(entry, "lower", "upper", "orders", "factor", "max_residual", "rejected"),
+                **_axisymmetric_bracket(entry, job.mode_shapes),
+            }
+            for entry in others
+        ]
     if job.wrt:
         data["derivatives"] = result.linearize(wrt=job.wrt).table().to_dicts()
 

@@ -330,7 +330,13 @@ def _study(path, run):
                 field.update(at=label, path_factor=point.factor)
                 views.append(field)
         if key in run.checks:
-            views += _views(key, run.checks[key])
+            if job.kind == "buckling":
+                for other in run.checks[key]:
+                    for view in _views(key, other):
+                        view.update(at="Competing", search="competing order")
+                        views.append(view)
+            else:
+                views += _views(key, run.checks[key])
     return _save(path, run.report["id"], run.report["units"], views, run.report)
 
 

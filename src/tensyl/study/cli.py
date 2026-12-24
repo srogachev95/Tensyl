@@ -192,6 +192,15 @@ def _summary(data):
                 lines.append(f"  Dominant order {job['upper_check']['dominant_order']}")
             for mode in job.get("modes", []):
                 lines.append(f"  Order {mode['order']}    residual {mode['residual']:.3g}")
+            if "competition_limit" in job:
+                lines.append(
+                    f"  Competing orders checked through factor {job['competition_limit']:.8g}"
+                )
+                for trial in job["competitors"]:
+                    for m in trial["modes"]:
+                        lines.append(
+                            f"  Competing order {m['order']}    factor {trial['factor']:.8g}"
+                        )
         if "rows" in job:
             lines.append(
                 f"  {job['converged']}/{len(job['rows'])} converged, {job['invalid']} invalid rows"
@@ -199,6 +208,7 @@ def _summary(data):
         for entry in [
             job,
             *job.get("modes", []),
+            *(m for c in job.get("competitors", []) for m in c["modes"]),
             job.get("upper_check", {}),
             job.get("stability", {}),
             job.get("linear_buckling", {}),

@@ -54,6 +54,39 @@ For an axisymmetric path, `result.solve_residuals` parallels
 Both expose `max_residual` over the accepted solves and keep `rejected`
 steps separately.
 
+## Check for a change of governing order
+
+Two different orders can lose stiffness at nearly the same increment.
+A stress or gauge change can reverse their order. The first bracket
+alone can hide a shorter wave that the grid cannot resolve.
+
+```python
+if scan.upper is not None and scan.order not in (None, 0):
+    for other in scan.competitors(relative_gap=0.025, intervals=4, rtol=1e-5):
+        print(other.lower, other.upper)
+        for mode in other.modes:
+            print(mode.order, mode.resolution())
+```
+
+Start from an axisymmetric equilibrium search that includes order zero.
+The original bracket retains its ties. Continue along the same symmetric
+branch from its upper factor to 1.025 times that value. This explicitly
+extends the requested load range, even if the first crossing was near
+`max_factor`. At each step test all remaining orders together, bracket
+the next sampled loss and remove those orders. The returned tuple holds
+only additional crossings. Each bracket records the orders still under
+test, the original preload and increment, the actual samples, residuals
+and signed mode work. An empty tuple means no additional crossing was
+found in the specified window. Refine the number of intervals to check
+for missed losses. Order zero must remain regular or the search stops
+with an error.
+
+These are alternative instabilities of the symmetric branch. The actual
+structure could leave it at the first loss. The search cannot find a
+second shape at an order already removed. For a single order,
+[critical gradients](sensitivity.md) also test eigenvalue separation
+within that order. Recheck the whole spectrum at a new design.
+
 ## Read the evidence
 
 - `solution.stability(orders=...)` tests one nonlinear state. A returned

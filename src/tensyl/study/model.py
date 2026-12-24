@@ -295,6 +295,14 @@ class PreparedStudy:
                 item.angles is not None or item.equilibrium_tolerance != 1.0e-5
             ):
                 raise ValueError("Angular stability controls require a coupled equilibrium.")
+            if (
+                isinstance(item, spec.Buckling)
+                and item.relative_gap is not None
+                and (self.coupled or 0 not in check)
+            ):
+                raise ValueError(
+                    "A competing order search requires axisymmetric equilibrium and order zero."
+                )
             if isinstance(item, spec.Trace):
                 if check and 0 not in check:
                     raise ValueError("Include order zero to test the traced branch.")
