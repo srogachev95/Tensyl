@@ -111,3 +111,25 @@ def test_paired_comparisons_against_independent_patch_solution():
                 accepted += 1
                 assert (new[1] - new[0]) * (ref[1] - ref[0]) > 0
         assert accepted == (15 if basis == "Enriched" else 0)
+
+
+def test_stringer_peak_decisions_hold_on_wider_pilot():
+    import json
+
+    root = Path(__file__).parents[1] / "benchmarks"
+    peaks = [json.loads(line) for line in (root / "sizing_peaks.jsonl").read_text().splitlines()]
+    pilot = [json.loads(line) for line in (root / "sizing_pilot.jsonl").read_text().splitlines()]
+    assert [row["drawing"] for row in peaks] == [row["drawing"] for row in pilot[1::3]]
+    assert sum(row["quality"] == "settled" for row in peaks) == 3
+    assert peaks[-1]["quality"] == "settled"  # Held-out narrow land
+    for row in peaks:
+        if row["quality"] == "settled":
+            assert row["value"] == pytest.approx(row["reference"], rel=0.005)
+            assert not row["edge_transition"]
+        if abs(row["reference"] / row["value"] - 1) > 0.005:
+            assert row["quality"] == "estimate"
+    # Comparing the extrema alone would have missed the moving compression peak.
+    for row in peaks[:2]:
+        assert abs(row["value"] - row["coarse"]) < 0.005 * abs(row["value"]) < row["cross_change"]
+        assert row["reason"] == "changing"
+    assert peaks[5]["reason"] == "edge_transition"

@@ -374,3 +374,77 @@ cannot establish the peak stress, nonlinear capacity or the cause of
 every archived flag. The earlier archive at `dbefef0` used a different
 force normalization. Compare motion directly and keep its force counts
 separate. Use `benchmarks/six-lands.yaml` for the nonlinear service example.
+
+### Compare the compressive stringer peak
+
+Run `uv run --locked --extra solver python benchmarks/sizing_peaks.py`.
+The stored comparison in `benchmarks/sizing_peaks.jsonl` uses the
+production solver at `389a0a9`. It searches the acreage at both stringer
+fibers, including both limits at each element boundary. Each field uses
+256 angles per repeat and four points per element. The order 48 field
+also uses a separate grid of 512 angles and seven points per element to
+check for missed extrema. Compression is negative.
+
+| Drawing, width × thickness (in) | Peak at 48 (psi) | Peak at 96 (psi) | Decision at 48 |
+| --- | ---: | ---: | --- |
+| 1 inward, 4 × 0.300 | −11,969 | −11,992 | Changing at competing locations |
+| 1 inward, 4 × 0.325 | −11,890 | −11,925 | Changing at competing locations |
+| 3 inward, 4 × 0.325, eccentricity 1 | −24,754 | −24,447 | New correction warning |
+| 2 inward, 1 × 0.150 | −9,226 | −9,225 | Settled |
+| 2 inward, 4 × 0.325 | −9,119 | −9,141 | Settled |
+| 1 outward, 4 × 0.325 | −22,828 | −22,875 | In the edge transition |
+| 3 inward, 1 × 0.400, held out | −26,015 | −26,020 | Settled |
+
+On Design 1 with a 0.325 in inward land the order 24 and 48 extrema
+differed by 5.3 psi. Comparing the fields at both peak positions gave
+69.6 psi, above the ordinary 0.5% tolerance. Increasing the reporting
+density on the same field changed the peak by less than 0.02 psi.
+More reporting points alone would have missed the problem.
+
+Three peaks settled. Each changed by less than 0.25% at order 96.
+The eccentric Design 3 peak changed by 1.24% and remained an estimate.
+Across these same seven linear cases, the largest order 48 to 96
+mid-bay changes in N11, M11 and inward skin stress were 0.012 lbf/in,
+0.0004 lbf·in/in and 0.157 psi, rounded up. These comparisons measure
+angular sensitivity at fixed meridian mesh. They cannot establish
+physical accuracy at the weld toe, local buckling capacity or adequacy
+of a particular allowable.
+
+### Recheck the nonlinear service readings
+
+In `benchmarks/six-lands.yaml`, the order 24 prediction put the largest
+correction one element in from the end of the wall. Order 48 put it one
+element in from the start. The same two radial slopes were tied at each
+level. The predicted correction fell from 0.755% to 0.164% and the observed
+change at order 48 was 0.783%. The strict motion threshold is 0.1%.
+
+| Midspan reading under 1,000 kip | Order 24 | Order 48 | Order 96 replay |
+| --- | ---: | ---: | ---: |
+| Land center N11 (lbf/in) | −3250.847 | −3250.842 | −3250.841 |
+| Bay center N11 (lbf/in) | −1407.256 | −1407.259 | −1407.262 |
+| Inward stringer fiber at bay center (psi) | −9982.349 | −9982.359 | −9982.363 |
+
+All three readings settled at 48. Of 92 sampled strength extrema,
+31 settled, 45 intersected an edge transition, 13 needed denser
+reporting and three changed too much. For the wider independent
+comparison set `max_order: 96`, `min_pairs: 16` and `max_pairs: 16`
+on the service job. A comparison of the readings above still leaves
+the meridian mesh and the smeared constitutive law unchanged.
+
+### Cost of a service sweep
+
+Use `uv run --locked --extra solver python benchmarks/enriched_sweep.py --verify`.
+The baseline used the same eight drawings and pull case at `dbc3e66`.
+The check at twelve pairs runs after timing and memory measurement.
+
+| Local arm64 run | Candidate evaluations | Equilibrium solves | First (s) | Warm median (s) | Peak RSS (GB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original stopping rule | 24 | 64 | 13.19 | 2.79 | 1.67 |
+| Independent readings, `389a0a9` | 16 | 32 | 7.57 | 1.29 | 1.13 |
+
+The warm time is the median of two repeats after the first call.
+Three drawings previously stayed pending. The new rule verified all
+eight rim displacement constraints and selected candidate 0, the
+lightest. At twelve pairs all eight were still feasible and the largest
+relative change in rim displacement was 0.0051%. This is one service
+workload on one machine. Timings exclude the independent replay.
