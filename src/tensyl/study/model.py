@@ -179,6 +179,12 @@ class PreparedStudy:
             if item.preload is not None:
                 _get(self.cases, item.preload, "preload")
             check = orders(item.orders)
+            if not self.coupled and (
+                item.angles is not None or item.equilibrium_tolerance != 1.0e-5
+            ):
+                raise ValueError("Angular stability controls require a coupled equilibrium.")
+            if item.wrt is not None and not item.wrt:
+                raise ValueError("Supply at least one variable for derivatives.")
             if self.coupled and item.wrt is not None:
                 raise ValueError(
                     "Critical derivatives currently require an axisymmetric equilibrium."

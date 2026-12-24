@@ -14,7 +14,7 @@ parts:
 supports:
   - {at: start, edge: clamped}
   - {at: end, edge: free}
-harmonics: {orders: [0, 1, 2, 3, 4]}
+harmonics: {orders: {through: 6}}
 cases:
   bend:
     loads:
@@ -26,6 +26,6 @@ jobs:
   combined:
     kind: solve
     case: bend
-    stability: {through: 8}
+    stability: {through: 20}
     strength: true
     wrt: [tube.thickness, load.0.scale]

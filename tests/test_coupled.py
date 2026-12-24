@@ -288,6 +288,11 @@ def test_symmetry_breaking_under_combined_pressure_and_nonuniform_preload():
     assert result.upper_check is not None and result.lower_work is not None
     assert result.lower_work > 0.0 > result.upper_check.ratio
     assert result.upper_check.dominant_order == 3
+    q = result.upper_check.coefficients
+    assert not q.flags.writeable
+    theta = 0.48
+    phi = np.array([1.0] + [f(n * theta) for n in range(1, 11) for f in (np.cos, np.sin)])
+    np.testing.assert_allclose(q @ phi, result.upper_check.at(theta), atol=1e-14)
     assert result.upper is not None and result.upper - result.lower <= 0.002 * result.upper
     assert result.upper_state is not None
     assert result.upper_state.loads == (direction,) and result.lower_state.loads == (direction,)

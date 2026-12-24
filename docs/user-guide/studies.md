@@ -67,3 +67,65 @@ references against actual walls, support locations and probe capabilities.
 Only analysis can establish convergence. Use trusted study sizes. Reading a
 file never invokes user code or follows a model reference, but the requested
 mesh, Fourier orders and design population all consume local resources.
+
+## Solve the study and keep the evidence
+
+```python
+from tensyl import study
+
+spec = study.parse(study.example("tank"))
+run = study.run(spec)
+print(run.report["status"])
+for name, job in run.report["jobs"].items():
+    print(name, job["status"], job.get("error"))
+fill = run.objects["service"]
+print(fill.at("barrel", u=0.5).membrane_force)
+rows = run.objects["gauges"]
+print(rows.select("candidate", "mass", "tip", "diagnostic"))
+```
+
+Use `study.validate(spec)` for a description without a solve, or
+`study.run(spec, jobs=["service", "gauges"])` to narrow the work. Supply a
+prepared study to reuse its mesh. When changing the drawing, edit the input
+and prepare it again. The result keeps the original solution, buckling
+search or Polars table for every job that reached that point.
+
+`run.json()` writes `tensyl.result/v1`. It includes the normalized `input`,
+its SHA-256 over `spec.model_dump_json().encode("utf-8")`, the package
+version, units, matrices, capabilities, section warnings and model size.
+Use `study.parse(report["input"])` to replay the input. The digest describes
+the calculation requested. Store the source revision with any engineering
+record made from a development checkout.
+
+Read `status` first. `computed` means the requested calculations ran.
+`partial` retains completed results when a later request such as a
+derivative failed. `error` gives a failure without a usable result.
+A `validated` record stops at preparation. Missing numerical entries are
+`null`. Every result still needs engineering review.
+
+- A solve includes residual, probes, reactions, joint mismatch and strain
+  variation. `equilibrium_positive` applies to the retained equilibrium
+  coordinates. Request `stability` to test the specified trial orders.
+  A positive coupled work ratio needs checks for both the Ritz residual
+  and the extra equilibrium residual in that wider space.
+- A buckling job reports `search` separately. Read the samples, rejected
+  steps, bracket, mode work and spacing checks. `no_loss_sampled` gives no
+  critical factor. An unresolved coupled check withholds its factor.
+  With `mode_shapes: true`, `nodes` gives axial position and radius.
+  Each axisymmetric mode gives real and imaginary displacement components
+  in axial, radial, positive azimuth order. Multiply by exp(i n θ) and take
+  the real part. A coupled upper check gives a real array indexed by node,
+  component and Fourier coefficient, constant followed by cosine and sine
+  for each positive order. Scaling and phase are arbitrary.
+- A sweep keeps invalid drawings as rows with a diagnostic. Inspect
+  `valid`, `converged`, `diagnostic` and any requested order scan per row.
+  Use [Python chunks](design-sweeps.md) for large studies. The report
+  collects the full result table.
+
+In `bend` the midspan compressive skin stress changes by about 37 Pa out
+of 22.4 MPa as the highest equilibrium order rises from four to six. At
+order six the wider-space residual is about 5.75 × 10⁻⁷. Keeping that same
+state, the smallest work ratio changes from 0.71216 at trial order eight to
+0.69775 at 20. The dominant order changes from six to seven. Extending to
+60 gives the same ratio to ten decimal places on this 32-element mesh.
+Check equilibrium order, search range and meridional mesh independently.

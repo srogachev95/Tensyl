@@ -46,6 +46,13 @@ class CoupledStability:
     _local: np.ndarray | None = field(repr=False)
 
     @property
+    def coefficients(self) -> np.ndarray:
+        """Relative translations [node, component, harmonic] with columns 0, cos, sin, ..."""
+        nodal = self._amplitude[self._mesh.translations]
+        nodal.setflags(write=False)
+        return nodal
+
+    @property
     def dominant_order(self) -> int:
         """Order carrying most of the reference elastic energy of the mode."""
         return self.orders[int(np.argmax(self.energy_fractions))]
@@ -61,7 +68,7 @@ class CoupledStability:
     def at(self, theta):
         """Relative nodal perturbation in axial, radial, positive azimuthal order."""
         basis = _harmonics.basis(self.orders, _real(theta, "theta"))
-        nodal = self._amplitude[self._mesh.translations]
+        nodal = self.coefficients
         return np.einsum("...k,ijk->...ij", basis[..., 0, :], nodal)
 
 

@@ -93,7 +93,9 @@ def linearize(state, probes, *, wrt, method):
     else:
         variables = (wrt,) if isinstance(wrt, str) else tuple(wrt)
     if not variables or len(set(variables)) != len(variables) or not set(variables) <= keys.keys():
-        raise ValueError(f"Choose distinct variables available for this case from {tuple(keys)}.")
+        raise ValueError(
+            f"Received {variables!r}. Choose distinct variables for this case from {tuple(keys)}."
+        )
     if not probes:
         raise ValueError("Choose at least one named Probe.")
     locations = locate(system.base, probes)

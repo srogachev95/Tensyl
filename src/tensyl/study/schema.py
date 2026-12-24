@@ -221,6 +221,8 @@ class Buckling(_Spec):
     tolerance: Ratio = 1.0e-10
     wrt: list[Name] | None = None
     mode_shapes: bool = False
+    angles: PositiveInt | None = None
+    equilibrium_tolerance: Ratio = 1.0e-5
 
 
 class Sweep(_Spec):
