@@ -15,8 +15,15 @@ uv run --locked --extra solver python docs/examples/scripts/sizing.py --output /
 ```
 
 Open `stock.html` to inspect the pressure fields and governing shape.
+Compare `candidate-290.html`, including its **Competing** mode.
+Each file has matching YAML input and a JSON record. Reproduce
+either independently with `tensyl run stock.yaml --format text` or
+`tensyl run candidate-290.yaml --format text`. The two files capture
+the selected drawings and load checks. The Python script owns the
+stock list, screening rules and optimization.
 `stock.parquet` holds the entire population, including excluded rows.
-`iterations.csv` holds the continuous design evaluations. In the latter
+`rechecks.csv` gives the refined factors, spacing and strain warnings
+for each candidate examined in mass order. `iterations.csv` holds the continuous design evaluations. In the latter
 table the three design variables are in mm, mass in kg and peak stress in
 Pa. The optimizer uses mm to keep the variables of similar size.
 
@@ -55,30 +62,47 @@ Filter on the verdicts explicitly.
 
 Of 2,000 combinations, 1,220 meet the shop rules. 694 pass the first
 screen. 255 also pass the second. All requested solves completed in
-this run. The first screen through both loads took 10.3 s on the Apple
+this run. The first screen through both loads took 11.1 s on the Apple
 M5 Pro test machine including compilation. This timing excludes path
-searches and optimization. A fully solved path is more expensive.
+searches and optimization. Rechecking the first 43 survivors took another 25.6 s.
 
-Take the lightest survivor **at each stringer count** in mass order.
-Double the mesh to 192 elements, sample ten stations per element, check
-orders 0–160 and trace both load ranges with updated equilibrium. Stop
-at the first of those leaders that resolves the retained **mode** scales,
-clears the sampled stress screen and has a verified lower bracket above
-1.10. The load factor below multiplies 42 kPa.
+Recheck the survivors **in mass order**, keeping their original IDs.
+Double the mesh to 192 elements, sample ten stations per element, test
+orders 0–160 and trace both load ranges with updated equilibrium. Require
+the sampled stress bound, a verified lower vacuum factor of at least
+1.10 and no spacing warnings on the governing mode. The vacuum factor
+multiplies 42 kPa. On drawings that meet those conditions, check
+[competing orders](stability.md#check-for-a-change-of-governing-order)
+within another **5%** of the first upper factor. Apply the same modal
+spacing checks to these as well. Five percent is an illustrative
+sensitivity study. It has no calibration as an allowable or a knockdown.
 
-| ID | Stringers | Mass (kg) | Peak (MPa) | Vacuum factor | Pitches per hoop half wave |
-|---:|---:|---:|---:|---:|---:|
-| 262 | 84 | 439.11 | 103.36 | 1.14877 | 8.4 |
-| 266 | 132 | 464.64 | 103.45 | 1.15629 | 13.2 |
-| 270 | 168 | 483.79 | 103.50 | 1.16183 | 16.8 |
-| 274 | 204 | 502.93 | 103.55 | 1.16727 | 20.4 |
+| ID | Stringers | Depth (mm) | Mass (kg) | Peak (MPa) | Vacuum factor | Order | Pitches per hoop half wave |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 262 | 84 | 27 | 439.11 | 103.36 | 1.14877 | 5 | 8.4 |
+| 266 | 132 | 27 | 464.64 | 103.45 | 1.15629 | 5 | 13.2 |
+| 270 | 168 | 27 | 483.79 | 103.50 | 1.16183 | 5 | 16.8 |
+| 290 | 168 | 30 | 499.09 | 102.04 | 1.48636 | 4 | 21.0 |
+| 274 | 204 | 27 | 502.93 | 103.55 | 1.16727 | 5 | 20.4 |
 
-All four have order five, 30 ring bays, 2 mm heads, 2 mm barrel skin
-and 27 mm stock depth. The [spacing test](resolution.md) compares the
-hoop pitch with \(\pi r/5\). The extra 63.83 kg between the first and
-fourth rows buys a small increase in ideal buckling pressure. It also
-changes how well smearing can describe that mode. This selection rule
-compares four leaders. A detailed check could justify a lighter design.
+These five drawings have 30 ring bays and 2 mm head and skin gauges.
+The [spacing test](resolution.md) compares hoop pitch with \(\pi r/n\).
+The 38th drawing examined, 290, is the first to meet the conditions
+on the **first** mode. Taking only the lightest design at each
+stringer count would have missed it. The difference from drawing 270
+is a 3 mm increase in stock depth. The controlling order changes.
+
+The order-four bracket on drawing 290 stays within 1.48635–1.48637
+at 96, 192, 288 and 384 elements. Solving order five separately gives
+1.51402–1.51404 at 192 and 384 elements, only 1.86% higher. It has
+16.8 pitches per hoop half wave and triggers a spacing check. If that
+shape matters, resolve it in a detailed analysis.
+
+Drawing 274 is the 43rd candidate examined. It has no additional sampled
+crossing in the 5% window. The script carries it forward under the
+illustrative screening rule. It weighs 3.85 kg more than drawing 290 and
+has a lower predicted instability load, so both merit a closer look. A model
+resolution warning alone cannot tell us which structure is stronger.
 
 **A strength warning remains.** At proof on drawing 274 the meridional
 pitch is about 0.30 times the characteristic strain length. Investigate

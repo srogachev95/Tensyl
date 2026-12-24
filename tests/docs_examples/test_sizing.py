@@ -46,3 +46,34 @@ def test_continuous_solution_keeps_counts_rechecks_both_constraints_and_flags_sc
     assert loss.order == 5 and loss.factor == pytest.approx(study["required"], rel=0.0001)
     assert not loss.modes[0].resolution()[1].needs_review
     assert "meridian_pitch_over_strain_length" in state.resolution()[1].findings
+
+
+def test_mass_ordered_review_preserves_the_shorter_competing_wave(tmp_path):
+    from tensyl import study as api
+
+    trade, stock = study["population"](24)
+    ids = [274, 290, 270]
+    drawings = trade.candidates().join(stock, on="candidate").filter(pl.col("candidate").is_in(ids))
+    checks = study["inspect_stock"](trade, drawings)
+    assert checks["candidate"].to_list() == [270, 290, 274]
+    assert checks["primary"].to_list() == [False, True, True]
+    assert checks["selected"].to_list() == [False, False, True]
+    assert checks["order"].to_list() == [5, 4, 5]
+    assert "n5" in checks["competitors"][1]
+    assert "hoop_pitch_over_half_wave" in checks["other_findings"][1]
+    assert "meridian_pitch_over_strain_length" in checks["strength_findings"][2]
+    study["export"](tmp_path, trade, checks.row(1, named=True))
+    saved = api.read(tmp_path / "candidate-290.yaml")
+    model = api.prepare(saved)
+    assert model.model.dimensions["barrel.total_height"] == 0.03
+    import json
+
+    job = json.loads((tmp_path / "candidate-290.json").read_text())["jobs"]["vacuum"]
+    (other,) = job["competitors"]
+    assert job["order"] == 4 and other["order"] == 5
+    assert 1.018 < other["factor"] / job["factor"] < 1.019
+    # One hoop half wavelength spans exactly count/(2n) stringer pitches.
+    for item in (job, other):
+        ratio = item["modes"][0]["resolution"][1]["p_over_response"][1]
+        assert 1 / ratio == pytest.approx(168 / (2 * item["order"]), rel=1.0e-10)
+    assert (tmp_path / "candidate-290.html").is_file()

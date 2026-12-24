@@ -108,7 +108,7 @@ def screen(trade, drawing, *, size=32):
     return ranked.sort("mass", "candidate")
 
 
-def replay(model, *, samples=10):
+def replay(model, *, samples=10, verbose=True):
     """Recheck both paths on a finer model, including the first loss under vacuum."""
     controls = dict(orders=range(161), intervals=10, tolerance=1.0e-8)
     first = model.buckling(proof, **controls)
@@ -121,17 +121,128 @@ def replay(model, *, samples=10):
         raise ArithmeticError(f"Check vacuum search coverage or competing modes: {loss.status}.")
     queries = targets(samples)
     peak = max(abs(p(state)) for p in queries.values() for state in (service, outside))
-    print(
-        f"{model.assembly.mass:.4f} kg, peak {peak / 1.0e6:.5f} MPa, "
-        f"vacuum [{loss.lower:.7f}, {loss.upper:.7f}], order {loss.order}"
-    )
-    for report in (
-        service.resolution(samples_per_element=samples),
-        outside.resolution(samples_per_element=samples),
-        loss.modes[0].resolution(),
-    ):
-        print(report[1].response, report[1].p_over_response, report[1].findings)
+    if verbose:
+        print(
+            f"{model.assembly.mass:.4f} kg, peak {peak / 1.0e6:.5f} MPa, "
+            f"vacuum [{loss.lower:.7f}, {loss.upper:.7f}], order {loss.order}"
+        )
+        for report in (
+            service.resolution(samples_per_element=samples),
+            outside.resolution(samples_per_element=samples),
+            loss.modes[0].resolution(),
+        ):
+            print(report[1].response, report[1].p_over_response, report[1].findings)
     return service, outside, loss, peak
+
+
+def inspect_stock(trade, shortlist, *, relative_gap=0.05):
+    """Recheck survivors by mass until the chosen mode spacing rule is met.
+
+    The window is a study choice. Keep strength warnings even if the
+    candidate clears the sampled stress and modal checks.
+    """
+    history = []
+    for row in shortlist.sort("mass", "candidate").iter_rows(named=True):
+        index = row["candidate"]
+        model = trade.design(index).refine(2)
+        service, outside, loss, peak = replay(model, verbose=False)
+        modes = loss.modes[0].resolution()
+        primary = (
+            loss.lower >= required and peak <= limit and not any(r.needs_review for r in modes)
+        )
+        # Only pay for the extra branch when it can affect this selection.
+        others = loss.competitors(relative_gap=relative_gap, intervals=10) if primary else ()
+        concerns = [
+            f"n{m.order} {r.part} {finding}"
+            for other in others
+            for m in other.modes
+            for r in m.resolution()
+            for finding in r.findings
+        ]
+        strength = [
+            f"{name} {r.part} {finding}"
+            for name, state in (("proof", service), ("factored", outside))
+            for r in state.resolution(samples_per_element=10)
+            for finding in r.findings
+        ]
+        history.append(
+            dict(
+                candidate=index,
+                mass=row["mass"],
+                stringers=row["stringers"],
+                bays=row["bays"],
+                peak=peak,
+                order=loss.order,
+                lower=loss.lower,
+                upper=loss.upper,
+                mode_findings=", ".join(
+                    f"{r.part} {finding}" for r in modes for finding in r.findings
+                ),
+                strength_findings=", ".join(strength),
+                primary=primary,
+                checked_through=loss.upper * (1 + relative_gap) if primary else None,
+                competitors=", ".join(
+                    f"n{m.order} [{other.lower:.8g}, {other.upper:.8g}]"
+                    for other in others
+                    for m in other.modes
+                )
+                if primary
+                else None,
+                other_findings=", ".join(concerns) if primary else None,
+                selected=primary and not concerns,
+            )
+        )
+        if history[-1]["selected"]:
+            return pl.DataFrame(history, infer_schema_length=None)
+    raise ArithmeticError("No survivor cleared the refined stress and modal screen.")
+
+
+def stock_study(model, index, *, relative_gap=0.05):
+    """Freeze a refined drawing and explicit load paths for independent replay."""
+    path = dict(kind="buckling", orders={"through": 160}, intervals=10, tolerance=1e-8)
+    field = dict(kind="solve", strength=True, samples_per_element=10, stability={"through": 160})
+    return study.capture(
+        model,
+        id=f"Stock {index}",
+        units="SI",
+        cases=[proof, check_load, vacuum],
+        probes=targets(10),
+        jobs={
+            "proof": dict(**field, case=proof.name),
+            "factored": dict(**field, case=check_load.name),
+            "vacuum": dict(
+                **path,
+                increment=vacuum.name,
+                max_factor=1.8,
+                rtol=1e-5,
+                relative_gap=relative_gap,
+                mode_shapes=True,
+            ),
+            "proof_path": dict(**path, increment=proof.name),
+        },
+    )
+
+
+def export(output, trade, record):
+    """Reopen the saved input before writing the HTML and JSON evidence."""
+    name = "stock" if record["selected"] else f"candidate-{record['candidate']}"
+    index = record["candidate"]
+    spec = stock_study(trade.design(index).refine(2), index)
+    file = output / f"{name}.yaml"
+    file.write_text(spec.yaml(), encoding="utf-8")
+    analysis = study.run(study.read(file))
+    if analysis.report["status"] != "computed":
+        raise ArithmeticError(f"Check the replay of {name}.")
+    result = analysis.objects["vacuum"]
+    if (
+        analysis.objects["proof_path"].upper is not None
+        or result.order != record["order"]
+        or result.lower != record["lower"]
+        or result.upper != record["upper"]
+    ):
+        raise ArithmeticError(f"Replaying {name} changed its stability check.")
+    (output / f"{name}.json").write_text(analysis.json(indent=2), encoding="utf-8")
+    analysis.write_html(output / f"{name}.html")
 
 
 def refine(model):
@@ -226,27 +337,21 @@ def main():
     if args.output:
         args.output.mkdir(parents=True, exist_ok=True)
         rows.write_parquet(args.output / "stock.parquet")
-    # Retest the lightest candidate at each stringer count. No promise
-    # that other combinations would have the same controlling order.
-    leaders = shortlist.unique(subset=["stringers"], keep="first", maintain_order=True)
-    for row in leaders.iter_rows(named=True):
-        i = row["candidate"]
-        print("Stock", i, "stringers", row["stringers"], "ring bays", row["bays"])
-        model = trade.design(i)
-        service, outside, loss, peak = replay(model.refine(2))
-        if (
-            loss.lower >= required
-            and peak <= limit
-            and not loss.modes[0].resolution()[1].needs_review
-        ):
-            break
-    else:
-        raise ArithmeticError("All leaders require another design or a finer stability model.")
+    start = perf_counter()
+    checks = inspect_stock(trade, shortlist)
+    print(f"Rechecked {len(checks)} survivors in mass order in {perf_counter() - start:.3f} s")
+    print(
+        checks.filter("primary").select(
+            "candidate", "mass", "order", "lower", "competitors", "selected"
+        )
+    )
+    i = checks["candidate"][-1]
+    model = trade.design(i)
     print("Stock model for follow-up", i)
     if args.output:
-        ts.write_html(
-            args.output / "stock.html", service, outside, loss, title=f"Stock {i}", units="SI"
-        )
+        checks.write_csv(args.output / "rechecks.csv")
+        for record in checks.filter("primary").iter_rows(named=True):
+            export(args.output, trade, record)
     start = perf_counter()
     relaxed, history = refine(model)
     print(
