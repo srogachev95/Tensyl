@@ -134,12 +134,15 @@ def _solution(bound, job, objects, checks, key, data):
     controls = dict(geometry=job.geometry, steps=job.steps, tolerance=job.tolerance)
     if bound.coupled:
         controls["loads"] = bound.loads[job.case]
+        controls["solver"] = job.solver
     solution = bound.model.solve(bound.cases[job.case], **controls)
     objects[key] = solution
     data.update(_values(solution, "geometry", "iterations", "residual", "correction", "reactions"))
     data.update(
         case=job.case,
         equilibrium_positive=solution.positive_definite,
+        solver=job.solver,
+        products=getattr(solution, "products", 0),
         volume_change=solution.volume_change()
         if solution.case.caps or bound.base.assembly.closed
         else None,
@@ -209,6 +212,7 @@ def _buckling(bound, job, objects, checks, key, data):
     )
     if bound.coupled:
         controls.update(
+            solver=job.solver,
             loads=bound.loads[job.increment],
             preload_loads=bound.loads.get(job.preload, ()),
             equilibrium_tolerance=job.equilibrium_tolerance,
@@ -220,6 +224,7 @@ def _buckling(bound, job, objects, checks, key, data):
         _values(result, "lower", "upper", "factor", "rejected", "max_residual", "tolerance")
     )
     data.update(
+        solver=job.solver,
         search=result.status,
         orders=controls["orders"],
         increment=job.increment,

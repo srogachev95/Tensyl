@@ -27,7 +27,7 @@ class Linearization:
     variables: tuple[str, ...]
     method: str
     residual: float
-    positive_definite: bool
+    positive_definite: bool | None
     inputs: FloatArray = field(repr=False)
     values: FloatArray = field(repr=False)
     direct: FloatArray = field(repr=False)
@@ -59,7 +59,9 @@ class Linearization:
                 "derivative": self.jacobian.ravel(),
                 "method": [self.method] * (n * p),
                 "residual": np.full(n * p, self.residual),
-                "positive_definite": np.full(n * p, self.positive_definite),
+                "positive_definite": pl.Series(
+                    [self.positive_definite] * (n * p), dtype=pl.Boolean
+                ),
             }
         )
 
@@ -117,11 +119,22 @@ def linearize(state, probes, *, wrt, method):
     R[system.band.fixed] = 0.0
     if method == "auto":
         method = "adjoint" if len(locations) <= len(variables) else "direct"
+    rhs = G.T if method == "adjoint" else -R
+    if state._tangent is None:
+        from tensyl.shells._krylov import Krylov
+
+        model = state.model
+        operator = Krylov(
+            model, state.case, state.geometry, system.layout, model._forces(state.case, state.loads)
+        )
+        x, residual = operator.sensitivities(state, rhs)
+    else:
+        x, residual = _solve(state._tangent, rhs)
     if method == "adjoint":
-        z, residual = _solve(state._tangent, G.T)
+        z = x
         correction = -z.T @ R
     else:
-        dq, residual = _solve(state._tangent, -R)
+        dq = x
         correction = G @ dq
     return Linearization(
         state.case.name,

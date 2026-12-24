@@ -118,3 +118,36 @@ def prepare(projection, local, args, temperature, copies, kernels=_build):
         _term(local, main, copies, kernels),
         tuple((s, _term(local[s], data, copies, kernels)) for s, data in strips),
     )
+
+
+def elastic_strips(projection, local, *, copies=1, used=0):
+    """Preintegrate the linear land contrast in the remaining local cache."""
+    terms = []
+    for strip in projection.strips:
+        span = strip.indices
+        args = strip.args(0.0)
+        used += _size(args, copies)
+        cache = _term(np.zeros_like(local[span]), args, copies) if used <= _MAX_BYTES else None
+        terms.append((span, args, cache))
+    return terms
+
+
+def elastic_action(terms, direction):
+    """Work of the linear contrast alone. Add the uniform response once outside."""
+    force = np.zeros_like(direction)
+    for span, args, cache in terms:
+        v = direction[span]
+        force[span] += cache.product(v) if cache else _harmonics.product(np.zeros_like(v), v, *args)
+    return force
+
+
+def tangent_action(raw, joint, force, cache, projection, local, args, temperature):
+    """Consistent constrained action for a Newton direction or a stability vector."""
+    direction = joint.direct(raw) if joint else raw
+    if cache is not None:
+        result = cache.product(direction)
+    else:
+        result = projection.product(local, direction, args, temperature)
+    if joint:
+        result = joint.adjoint(result, base_force=force, direction=raw)
+    return result

@@ -63,7 +63,7 @@ class FieldQueries:
         def _local(self) -> np.ndarray: ...
 
         model: Any
-        positive_definite: bool
+        positive_definite: bool | None
         _q: np.ndarray
         case: Case
         geometry: Literal["linear", "nonlinear"]

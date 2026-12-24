@@ -125,7 +125,7 @@ class _Metric:
                 q[:, 0] = dtbsv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
         return q
 
-    def constrain(self, w):
+    def constrain(self, w, *, keep_fixed=False):
         w = w.copy()
         for j, (bc, _) in enumerate(self.blocks):
             if j:
@@ -133,7 +133,8 @@ class _Metric:
                 for a, b, ratio in bc.ties:
                     w[a, c + 1] += ratio.imag * w[b, c]
                     w[a, c] -= ratio.imag * w[b, c + 1]
-        w[~self.free] = 0.0
+        if not keep_fixed:
+            w[~self.free] = 0.0
         return w
 
     def adjoint(self, w):
@@ -333,13 +334,16 @@ class CoupledTangent(TrialSpace, LinearOperator):
         self.products += 1
         q = self.metric.expand(np.ravel(x))
         v = q[self._indices].reshape(self.local.shape)
-        direction = self.joint.direct(v) if self.joint else v
-        if self._action is None:
-            actions = self._projection.product(self.local, direction, self.args, self._temperature)
-        else:
-            actions = self._action.product(direction)
-        if self.joint:
-            actions = self.joint.adjoint(actions, base_force=self.raw, direction=v)
+        actions = _action.tangent_action(
+            v,
+            self.joint,
+            self.raw,
+            self._action,
+            self._projection,
+            self.local,
+            self.args,
+            self._temperature,
+        )
         return self.metric.adjoint(self._scatter(actions))
 
     def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:

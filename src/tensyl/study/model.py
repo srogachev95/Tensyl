@@ -173,6 +173,12 @@ class PreparedStudy:
         return self.model is not self.base
 
     def _job(self, name, item):
+        if (
+            isinstance(item, (spec.Solve, spec.Buckling))
+            and item.solver == "krylov"
+            and not self.coupled
+        ):
+            raise ValueError("Krylov equilibrium requires a coupled Fourier model.")
         if isinstance(item, spec.Solve):
             _get(self.cases, item.case, "case")
             check = orders(item.stability)

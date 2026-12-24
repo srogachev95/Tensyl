@@ -103,6 +103,7 @@ def scan(
     rtol,
     tolerance,
     equilibrium_tolerance,
+    solver,
 ):
     preload = Case(name="unloaded") if preload is None else preload
     if not isinstance(preload, Case) or not isinstance(increment, Case):
@@ -130,7 +131,9 @@ def scan(
         nonlocal metric
         case = _combine(preload, increment, factor)
         actions = preload_loads + tuple(_scale(r, factor) for r in rings)
-        solution = model.solve(case, loads=actions, initial=initial, tolerance=tolerance)
+        solution = model.solve(
+            case, loads=actions, initial=initial, tolerance=tolerance, solver=solver
+        )
         tangent = CoupledTangent(solution, orders, angles, metric=metric)
         metric = tangent.metric
         check = tangent.minimum(tolerance=1.0e-8)

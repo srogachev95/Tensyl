@@ -145,7 +145,9 @@ def strength(
         for report in reports:
             rows, missing = by_part[report.part, report.region]
             flags = [*report.findings, *missing]
-            if not solution.positive_definite:
+            if solution.positive_definite is None:
+                flags.append("equilibrium_tangent_unchecked")
+            elif not solution.positive_definite:
                 flags.append("nonpositive_equilibrium_tangent")
             ratios = report.p_over_response or (None, None)
             mesh = base_model(solution)._mesh

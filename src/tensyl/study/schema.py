@@ -212,6 +212,7 @@ class Harmonics(_Spec):
 
 
 class Solve(_Spec):
+    solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["solve"]
     case: Name
     geometry: Literal["linear", "nonlinear"] = "nonlinear"
@@ -230,6 +231,7 @@ class Solve(_Spec):
 
 
 class Buckling(_Spec):
+    solver: Literal["direct", "krylov"] = "direct"
     kind: Literal["buckling"]
     increment: Name
     preload: Name | None = None

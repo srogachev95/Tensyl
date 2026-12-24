@@ -472,7 +472,10 @@ function update() {
   detail(mode ? "Mode residual" : "Relative residual", number(view.residual, 3));
   const flags = [];
   const search = source.report?.jobs[view.name]?.stability;
-  if (!mode && !view.equilibrium_positive) flags.push("The retained tangent is not positive definite.");
+  if (!mode && view.equilibrium_positive == null)
+    flags.push("Check the retained tangent with a stability solve.");
+  if (!mode && view.equilibrium_positive === false)
+    flags.push("The retained tangent is not positive definite.");
   if (search?.nonpositive?.length)
     flags.push("Nonpositive orders " + search.nonpositive.join(", ") + ".");
   if (search?.ratio != null) {

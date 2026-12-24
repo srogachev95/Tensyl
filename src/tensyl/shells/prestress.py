@@ -119,28 +119,19 @@ class _Pencil(TrialSpace, LinearOperator):
             self._copies,
             _initial_blocks,
         )
-        self._corrections = []
-        size = self._action.nbytes if self._action else 0
-        for strip in self._projection.strips:
-            data = strip.args(0.0)
-            size += _action._size(data, self._copies)
-            cache = None
-            if size <= _action._MAX_BYTES:
-                cache = _action._term(np.zeros_like(self.local[strip.indices]), data, self._copies)
-            self._corrections.append((strip.indices, data, cache))
+        self._corrections = _action.elastic_strips(
+            self._projection,
+            self.local,
+            copies=self._copies,
+            used=self._action.nbytes if self._action else 0,
+        )
 
     def elastic(self, x):
         v = x.ravel()
         if not self._corrections:
             return v
         q = self.metric.expand(v)[self._indices].reshape(self.local.shape)
-        f = np.zeros_like(q)
-        for span, args, cache in self._corrections:
-            f[span] += (
-                cache.product(q[span])
-                if cache
-                else _harmonics.product(np.zeros_like(q[span]), q[span], *args)
-            )
+        f = _action.elastic_action(self._corrections, q)
         return v + self.metric.adjoint(self._scatter(f))
 
     def _matvec(self, x):

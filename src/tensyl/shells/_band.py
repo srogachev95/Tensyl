@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import numpy as np
 from scipy.linalg import solve_banded, solveh_banded
 
@@ -19,15 +21,26 @@ class Band:
         self.fixed = fixed
         self.size = size
         self.width = int(np.max(indices[:, -1] - indices[:, 0])) + 1
-        self.i, self.j = np.tril_indices(indices.shape[1])
+
+    @cached_property
+    def _triangle(self) -> tuple[np.ndarray, np.ndarray]:
+        return np.tril_indices(self.indices.shape[1])
+
+    @cached_property
+    def bins(self) -> np.ndarray:
+        """Defer quadratic storage until an assembled tangent is requested."""
+        i, j = self._triangle
+        indices = self.indices
         if self.width == indices.shape[1]:
-            self.bins = ((self.i - self.j) * size + indices[:, self.j]).ravel()
-        else:
-            col = indices[:, self.j]
-            self.bins = ((indices[:, self.i] - col) * size + col).ravel()
-        blocked = np.zeros(size + self.width, dtype=bool)
-        blocked[fixed] = True
-        self.mask = blocked[np.arange(self.width)[:, None] + np.arange(size)] | blocked[:size]
+            return ((i - j) * self.size + indices[:, j]).ravel()
+        col = indices[:, j]
+        return ((indices[:, i] - col) * self.size + col).ravel()
+
+    @cached_property
+    def mask(self) -> np.ndarray:
+        blocked = np.zeros(self.size + self.width, dtype=bool)
+        blocked[self.fixed] = True
+        return blocked[np.arange(self.width)[:, None] + np.arange(self.size)] | blocked[: self.size]
 
     def scatter(self, local):
         """Assemble a force vector, retaining constrained reactions."""
@@ -35,7 +48,8 @@ class Band:
 
     def assemble(self, local, *, diagonal=1.0):
         """Assemble a real symmetric or complex Hermitian element tangent."""
-        values = local[:, self.i, self.j].ravel()
+        i, j = self._triangle
+        values = local[:, i, j].ravel()
         real = np.bincount(self.bins, weights=values.real, minlength=self.width * self.size)
         if np.iscomplexobj(values):
             real = real + 1j * np.bincount(self.bins, weights=values.imag, minlength=real.size)

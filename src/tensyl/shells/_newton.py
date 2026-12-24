@@ -16,10 +16,10 @@ class Equilibrium(NamedTuple):
     iterations: int
     residual: float
     correction: float
-    positive: bool
+    positive: bool | None
     constrained: FloatArray
     q: FloatArray
-    tangent: FloatArray
+    tangent: FloatArray | None
 
 
 def controls(steps, max_iterations, tolerance):
@@ -46,11 +46,12 @@ def iterate(
     load_scale,
     extension_index,
     initial,
+    iterative=False,
 ):
     """Solve the reference linearization or the updated geometric equations.
 
     assemble(q, fraction) returns the full unbalanced nodal actions and
-    the local stiffness blocks in the same coordinates. Fixed reactions
+    the local stiffness blocks or a matrix-free operator. Fixed reactions
     stay available until the displacement correction has been applied.
     """
     if geometry not in ("linear", "nonlinear"):
@@ -72,8 +73,8 @@ def iterate(
         for _ in range(max_iterations):
             count += 1
             total, k = assemble(q, fraction)
-            K = band.assemble(k)
-            if not (np.isfinite(total).all() and np.isfinite(K).all()):
+            K = None if iterative else band.assemble(k)
+            if not np.isfinite(total).all() or (K is not None and not np.isfinite(K).all()):
                 raise ConvergenceError(f"{case.name!r} reached a non-finite shell state.")
             residual = total.copy()
             residual[fixed] = 0.0
@@ -82,7 +83,12 @@ def iterate(
                 reference_load = force_norm
             error = force_norm / reference_load if reference_load else force_norm
             try:
-                dq, positive = solve(K, -residual)
+                if K is not None:
+                    dq, positive = solve(K, -residual)
+                else:
+                    dq = k.correction(-residual, error, tolerance)
+                    # Only the direct solve factors the full updated tangent.
+                    positive = True if geometry == "linear" else None
             except np.linalg.LinAlgError as exc:
                 raise ConvergenceError(
                     f"{case.name!r} has a singular tangent at step {step}."
@@ -92,7 +98,10 @@ def iterate(
             correction = float(np.max(abs(dq * scale))) / length
             if geometry == "linear":
                 q += dq
-                total += band.scatter(np.einsum("eij,ej->ei", k, dq[band.indices]))
+                if K is not None:
+                    total += band.scatter(np.einsum("eij,ej->ei", k, dq[band.indices]))
+                else:
+                    total, _ = assemble(q, fraction)
                 residual = total.copy()
                 residual[fixed] = 0.0
                 norm = float(np.max(abs(residual / scale)))
@@ -106,7 +115,7 @@ def iterate(
             q += dq
         else:
             detail = "Check restraints, step size and mesh."
-            if reference_load and correction < np.finfo(float).eps * 100:
+            if K is not None and reference_load and correction < np.finfo(float).eps * 100:
                 # Local roundoff scale for the worst free equation. This
                 # is diagnostic only. It never changes the convergence test.
                 j = int(np.argmax(abs(residual / scale)))

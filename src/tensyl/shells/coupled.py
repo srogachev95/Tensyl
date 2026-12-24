@@ -40,6 +40,7 @@ class _Layout:
         m = model._mesh
         width = 2 * len(orders) - 1
         self.width = width
+        self.metric = None
         self.size = m.size * width
         self.ties = []
         fixed = []
@@ -90,7 +91,9 @@ class HarmonicSolution(FieldQueries):
     """One finite Fourier equilibrium, with both phases at every nonzero order.
 
     positive_definite refers to the retained coupled subspace. Higher
-    orders can still contain unstable modes. Reactions are generalized
+    orders can still contain unstable modes. For nonlinear Krylov
+    equilibrium the sign is unknown (None). Use stability() to test it.
+    products counts Krylov tangent applications. Reactions are generalized
     forces at the two cuts, conjugate to 1, cos, sin, ... in model order.
     """
 
@@ -101,11 +104,16 @@ class HarmonicSolution(FieldQueries):
     iterations: int
     residual: float
     correction: float
-    positive_definite: bool
+    positive_definite: bool | None
     reactions: FloatArray = field(repr=False)
     support_reactions: Mapping[Joint, RingReaction] = field(repr=False)
     _q: FloatArray = field(repr=False)
-    _tangent: FloatArray = field(repr=False)
+    _tangent: FloatArray | None = field(repr=False)
+    products: int = 0
+
+    @property
+    def solver(self) -> str:
+        return "krylov" if self._tangent is None else "direct"
 
     def pickup(
         self,
@@ -437,7 +445,7 @@ class HarmonicModel:
         forces, K = layout.reduce(F, K)
         return band.scatter(forces) - fraction * applied, K
 
-    def _solution(self, case, result, geometry, loads, layout):
+    def _solution(self, case, result, geometry, loads, layout, products=0):
         base = self.base
         support = result.constrained.reshape(-1, self.width)
         reactions = 2 * np.pi * np.stack([support[:6], support[-6:]])
@@ -453,7 +461,8 @@ class HarmonicModel:
             _readonly(reactions),
             base._joint_reactions(support),
             _readonly(layout.expand(result.q)),
-            _readonly(result.tangent),
+            None if result.tangent is None else _readonly(result.tangent),
+            products,
         )
 
     def solve(
@@ -466,12 +475,17 @@ class HarmonicModel:
         max_iterations: int = 24,
         tolerance: float = 1e-8,
         initial: Solution | HarmonicSolution | None = None,
+        solver: Literal["direct", "krylov"] = "direct",
     ) -> HarmonicSolution:
         """Solve simultaneous Fourier equilibrium from zero or a compatible equilibrium.
 
         Supply the axisymmetric case and reference ring loads. An axisymmetric
         initial solution can seed pressure before applying nonuniform actions.
+        The direct solver factors a coupled band. For many harmonics,
+        solver="krylov" applies the same tangent without storing order pairs.
         """
+        if solver not in ("direct", "krylov"):
+            raise ValueError("Choose solver='direct' or 'krylov'.")
         base = self.base
         base._check_case(case)
         if case.delta_temperature and any(b.section.thermal is None for b in self.lands.values()):
@@ -490,7 +504,15 @@ class HarmonicModel:
             else:
                 raise ValueError("Start from this model or its original axisymmetric preparation.")
 
+        system = None
+        if solver == "krylov":
+            from tensyl.shells._krylov import Krylov
+
+            system = Krylov(self, case, geometry, layout, applied)
+
         def assemble(q, fraction):
+            if system is not None:
+                return system.assemble(q, fraction)
             return self._assemble(q, case, fraction, geometry, layout, applied)
 
         result = iterate(
@@ -506,8 +528,11 @@ class HarmonicModel:
             load_scale=max(base._load_scale(case), float(np.max(abs(applied)))),
             extension_index=-6 * self.width,
             initial=q0,
+            iterative=system is not None,
         )
-        return self._solution(case, result, geometry, loads, layout)
+        return self._solution(
+            case, result, geometry, loads, layout, 0 if system is None else system.products
+        )
 
     def trace(
         self,
@@ -563,6 +588,7 @@ class HarmonicModel:
         rtol: float = 1.0e-4,
         tolerance: float = 1.0e-10,
         equilibrium_tolerance: float = 1.0e-5,
+        solver: Literal["direct", "krylov"] = "direct",
     ) -> CoupledBuckling:
         """Find a sampled loss of stiffness under combined axisymmetric and ring loads.
 
@@ -588,4 +614,5 @@ class HarmonicModel:
             rtol=rtol,
             tolerance=tolerance,
             equilibrium_tolerance=equilibrium_tolerance,
+            solver=solver,
         )

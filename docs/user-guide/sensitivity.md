@@ -173,12 +173,15 @@ For a [longitudinal land](lands.md#how-does-the-response-change-when-the-land-mo
 the derivative includes the change in integration limits when the
 strip rotates or changes width.
 
-The symmetric tangent allows the same band factorization for every
-right hand side. With `method="direct"` solve \(Kq_x=-R_x\) and use
+The direct solver shares the symmetric band factorization across all
+right hand sides. With `method="direct"` solve \(Kq_x=-R_x\) and use
 \(J_x+J_q q_x\). With `method="adjoint"` solve for the multipliers
 instead. The default chooses the smaller number of right hand sides.
-`residual` gives the worst relative infinity-norm residual of the
-linear systems. This measures numerical balance, not conditioning.
+The direct `residual` is the worst relative infinity norm of the
+linear system residuals. A [Krylov equilibrium](coupled.md#choose-the-equilibrium-solver)
+uses the same operator for its sensitivities and reports the worst relative
+Euclidean residual in the unloaded elastic metric. Neither residual
+measures conditioning.
 
 The result is a derivative on the current regular equilibrium branch.
 Recheck near buckling, where the tangent can become singular. A fixed

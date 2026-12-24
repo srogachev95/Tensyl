@@ -143,6 +143,87 @@ this direct coupled solve for a small set of important harmonics.
 Use the [independent order scan](stability.md) for high-order buckling
 about an axisymmetric equilibrium.
 
+## Choose the equilibrium solver
+
+The default `solver="direct"` factors a symmetric band. This is efficient
+for a few interacting orders and gives a definiteness test on that space.
+A high-order [weld-land](lands.md) solution can spend most of its time
+building and factoring interactions between pairs of harmonics.
+
+```python
+result = model.solve(
+    ts.Case(name="bend"), loads=[ts.BendingMoment(moment=3e6)], solver="krylov"
+)
+print(result.iterations, result.products, result.residual)
+check = result.stability(orders=range(21))
+print(check.ratio, check.equilibrium_residual)
+```
+
+`solver="krylov"` uses the same constrained residual and stopping checks.
+The operator applies the Hessian in physical space and integrates against
+the Fourier basis. It includes the forces acting on the second variation
+of joint rotation. A per-order Cholesky transformation \(T\) satisfies
+\(T^T K_{\mathrm{acreage}} T=I\) for the unloaded uniform reference.
+The solve for a Newton increment uses
+\(T^T K T y=-T^T R\), with \(\Delta q=T y\).
+This keeps the symmetry of the tangent. The only per-order factors have
+the bandwidth of the meridian, independent of the number of harmonics.
+For many applications of one tangent the solver caches integrated
+physical blocks up to 128 MiB. The basis, fields, compiler and work
+arrays need additional memory.
+
+For geometrically linear response use [conjugate gradients](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.cg.html).
+Only the land corrections are needed in addition to the identity. For
+updated equilibrium use [MINRES](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.minres.html),
+which permits indefinite iterates. Normalize each transformed right
+hand side, including stress adjoints. `products` counts the applications
+of the transformed tangent, including explicit residual checks.
+The outer convergence test always checks the original equations.
+A failed Krylov direction raises `ConvergenceError`. Inspect the load
+step and compare against a smaller direct solve.
+
+An iterative nonlinear solve leaves `positive_definite=None` and
+records `equilibrium_tangent_unchecked` in strength results. Convergence
+alone gives no sign test. `stability` and `buckling` still search for
+loss of stiffness in the requested trial orders. Select `solver` in
+`solve` and `buckling`, including [study jobs](studies.md). Response
+sensitivities follow the equilibrium solver. Arc-length tracing uses
+the direct band.
+
+### Measured cost of high-order equilibrium
+
+Run `uv run --extra solver python benchmarks/krylov.py --study`.
+The problem is [Design 1 with six lands](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands),
+inward ribs, 24 elements, −1,000 kip axial load and no pressure. Keep
+multiples of six. The table gives the median of three nonlinear solves
+after the first at each size, using a relative tolerance of \(10^{-9}\).
+The two methods use separate model instances. Results are from an
+Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1 and JAX 0.12.2.
+
+| Highest order | Free coordinates | Direct (s) | Krylov (s) | Direct band (MB) | Midspan pickup | Wider imbalance |
+|---:|---:|---:|---:|---:|---:|---:|
+| 24 | 1,279 | 0.0268 | 0.0332 | 1.17 | 2.31642 | 0.0208 |
+| 96 | 4,687 | 0.1677 | 0.1062 | 15.68 | 2.30511 | 0.0149 |
+| 192 | 9,231 | 0.8148 | 0.2047 | 60.84 | 2.30596 | 0.0220 |
+| 384 | 18,319 | — | 0.4368 | 239.63 | 2.30517 | 0.0230 |
+| 768 | 36,495 | — | 0.9324 | 951.11 | 2.30489 | 0.0316 |
+| 1,152 | 54,671 | — | 1.6220 | 2,134.44 | 2.30484 | 0.0415 |
+| 1,536 | 72,847 | — | 2.4173 | 3,789.63 | 2.30480 | 0.0239 |
+
+The band size is calculated for one array in float64. The benchmark
+skips the large direct jobs. Cumulative high-water resident memory for
+the entire process, including earlier direct solves and compilation, was
+3.00 GB. First Krylov solves ranged from 0.88 to 3.20 s. The largest
+relative difference in the full solution vector across the three pairs
+was \(4.82\times10^{-12}\).
+
+At the last two levels, pickup differs by less than 0.002%, but the
+inward land-edge hoop stress moves from 301 to 293 psi. The check adds
+the next two multiples of six. That imbalance persists even with a tiny
+Newton residual. More angular terms alone do not establish edge stress
+accuracy. These timings cover equilibrium only. Buckling requires
+additional equilibrium and stability calculations.
+
 ## Check the answer
 
 Run `uv run --extra solver python benchmarks/coupled.py`. This example

@@ -60,6 +60,11 @@ the file. Labels never rescale a number.
   of one across the other axes. `product` varies the last listed dimension
   fastest. Preserve mapping order when exchanging candidate IDs.
 
+Coupled `solve` and `buckling` jobs accept
+[`solver: krylov`](coupled.md#choose-the-equilibrium-solver) for large
+angular expansions. The default is `direct`. A nonlinear Krylov solve
+records a null `equilibrium_positive` and the number of tangent `products`.
+
 The reader rejects duplicate keys, unknown fields and YAML aliases. Quote
 names such as `"on"` and `"off"` that YAML would otherwise interpret as
 Booleans. The schema describes shape and types. Preparation also checks
