@@ -1,0 +1,251 @@
+"""Bind named inputs to the same physical objects used by Python studies."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+import tensyl as ts
+from tensyl.study import schema as spec
+
+
+def orders(selection):
+    if selection is None:
+        return None
+    from tensyl.shells._fourier import orders_tuple
+
+    raw = range(selection.through + 1) if isinstance(selection, spec.Through) else selection
+    return orders_tuple(raw)
+
+
+def _get(mapping, name, entity):
+    if name not in mapping:
+        raise ValueError(f"Unknown {entity} {name!r}. Choose from {tuple(mapping)}.")
+    return mapping[name]
+
+
+def _wall(item, materials, system):
+    if isinstance(item, spec.Import):
+        from tensyl.io import from_schema
+
+        data = from_schema(item.data)
+        scales = ("m", "N", "kg", "K") if system == "SI" else ("in", "lbf", "lbm", "degF")
+        units = item.data.get("units") or {}
+        for key, expected in zip(("length", "force", "mass", "temperature"), scales, strict=True):
+            if key in units and units[key] != expected:
+                raise ValueError(f"Expected {expected} for {key} in a {system} study.")
+        if not isinstance(data, (ts.CanonicalUnitCell, ts.ABDStiffness)):
+            raise ValueError("Use an inline canonical_unit_cell or abd_stiffness artifact.")
+        return ts.prepare(data)
+    m = _get(materials, item.material, "material")
+    if isinstance(item, spec.Sheet):
+        return ts.prepare(ts.Skin(thickness=item.thickness, material=m))
+    return ts.prepare(
+        ts.Orthogrid(
+            material=m,
+            skin_thickness=item.skin_thickness,
+            total_height=item.total_height,
+            side=item.side,
+            stringers=ts.Ribs(**item.stringers.model_dump()),
+            rings=ts.Ribs(**item.rings.model_dump()),
+        )
+    )
+
+
+def _surface(item):
+    args = item.model_dump(exclude={"kind"})
+    if item.kind == "cap":
+        return ts.SphericalCap(item.radius, item.half_angle)
+    constructor = {
+        "cylinder": ts.Cylinder,
+        "head": ts.EllipsoidalHead,
+        "cone": ts.ConicalFrustum,
+        "sphere": ts.Sphere,
+        "arc": ts.CircularArc,
+    }
+    return constructor[item.kind](**args)
+
+
+def _location(at):
+    return ts.Joint(*at) if isinstance(at, list) else at
+
+
+def _action(item):
+    kinds = {
+        "lateral": ts.LateralForce,
+        "moment": ts.BendingMoment,
+        "torque": ts.Torque,
+        "ring": ts.RingLoad,
+    }
+    return kinds[item.kind](at=_location(item.at), **item.model_dump(exclude={"kind", "at"}))
+
+
+def _assembly(study, sections):
+    parts = {
+        p.name: ts.Shell(
+            surface=_surface(p.surface),
+            section=_get(sections, p.wall, "wall"),
+            elements=p.elements,
+            cluster=p.cluster,
+        )
+        for p in study.parts
+    }
+    boundaries: dict[Any, ts.Edge] = {}
+    for support in study.supports:
+        key = _location(support.at)
+        if key in boundaries:
+            raise ValueError(f"Duplicate support at {key!r}.")
+        item = support.edge
+        if item == "clamped":
+            edge = ts.Edge.clamped()
+        elif item == "free":
+            edge = ts.Edge()
+        else:
+            edge = ts.Edge(**item.model_dump())
+        boundaries[key] = edge
+    return ts.Assembly(parts).prepare(
+        start=boundaries.pop("start", None),
+        end=boundaries.pop("end", None),
+        supports={key: value for key, value in boundaries.items()},
+        quadrature=study.quadrature,
+    )
+
+
+def _validate_target(base, probe, coupled):
+    from tensyl.shells.probe import _FACE
+
+    shell = _get(base.assembly.parts, probe.part, "probe part")
+    if coupled and base.assembly.at(probe.part, u=probe.u).radius == 0.0:
+        raise ValueError("Read coupled strains away from the pole.")
+    if probe.quantity in _FACE or probe.quantity == "axial_stress":
+        # A unit reading asks the actual section for the specified
+        # feature and side. A supplied matrix may not carry a drawing.
+        zero = shell.section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))
+        probe._feature(zero)
+
+
+def _sweep(base, job):
+    count = len(job.dimensions)
+    updates = {}
+    available = base.dimensions
+    for i, (name, values) in enumerate(job.dimensions.items()):
+        _get(available, name, "dimension")
+        part, _, dim = name.rpartition(".")
+        a = np.asarray(values)
+        if job.layout == "product":
+            shape = [1] * count
+            shape[i] = len(a)
+            a = a.reshape(shape)
+        updates.setdefault(part, {})[dim] = a
+    parts = {}
+    for part, axes in updates.items():
+        wall = base.assembly.parts[part].section.wall
+        ctor = ts.SkinSweep if isinstance(wall, ts.Skin) else ts.OrthogridSweep
+        parts[part] = ctor(wall, **axes)
+    return base.designs(parts)
+
+
+@dataclass(slots=True)
+class PreparedStudy:
+    """A bound local study. Retain the drawing for replay and inspection."""
+
+    study: spec.Study
+    sections: dict[str, ts.PreparedSection]
+    base: Any
+    model: Any
+    cases: dict[str, ts.Case]
+    loads: dict[str, tuple]
+    probes: dict[str, ts.Probe]
+    sweeps: dict[str, Any]
+
+    @property
+    def coupled(self) -> bool:
+        return self.model is not self.base
+
+    def _job(self, name, item):
+        if isinstance(item, spec.Solve):
+            _get(self.cases, item.case, "case")
+            check = orders(item.stability)
+            if item.geometry == "linear" and (check or item.steps != 1):
+                raise ValueError(
+                    "Linear equilibrium takes one step without an updated stability check."
+                )
+            if item.wrt is not None and (not self.probes or not item.wrt):
+                raise ValueError("Derivatives require named probes and at least one variable.")
+        elif isinstance(item, spec.Buckling):
+            _get(self.cases, item.increment, "increment")
+            if item.preload is not None:
+                _get(self.cases, item.preload, "preload")
+            check = orders(item.orders)
+            if self.coupled and item.wrt is not None:
+                raise ValueError(
+                    "Critical derivatives currently require an axisymmetric equilibrium."
+                )
+        else:
+            if self.coupled:
+                raise ValueError("A sweep requires axisymmetric equilibrium.")
+            if len(set(item.cases)) != len(item.cases):
+                raise ValueError("Sweep case names must be unique.")
+            for case in item.cases:
+                _get(self.cases, case, "case")
+            orders(item.stability)
+            sweep = _sweep(self.base, item)
+            if item.candidates is not None and (
+                not item.candidates
+                or len(set(item.candidates)) != len(item.candidates)
+                or max(item.candidates) >= len(sweep)
+            ):
+                raise ValueError(f"Select unique candidate IDs between zero and {len(sweep) - 1}.")
+            self.sweeps[name] = sweep
+            return
+        if self.coupled and check and not set(self.model.orders) <= set(check):
+            raise ValueError("Stability must include every retained equilibrium order.")
+
+
+def prepare(study: spec.Study) -> PreparedStudy:
+    """Validate references, dimensions, supports and load actions without solving."""
+    if not isinstance(study, spec.Study):
+        raise TypeError("Pass a Study from read() or parse().")
+    study = study.model_copy(deep=True)
+    materials = {key: ts.IsotropicMaterial(**m.model_dump()) for key, m in study.materials.items()}
+    sections = {}
+    for key, wall in study.walls.items():
+        try:
+            sections[key] = _wall(wall, materials, study.units)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"walls.{key} — {exc}") from exc
+    if not study.parts:
+        return PreparedStudy(study, sections, None, None, {}, {}, {}, {})
+    model = base = _assembly(study, sections)
+    if study.harmonics:
+        model = base.fourier(orders=orders(study.harmonics.orders), angles=study.harmonics.angles)
+    cases = {}
+    loads = {}
+    for key, item in study.cases.items():
+        try:
+            case = ts.Case(name=key, **item.model_dump(exclude={"loads"}))
+            base._check_case(case)
+            cases[key] = case
+            loads[key] = tuple(_action(a) for a in item.loads)
+            if study.harmonics:
+                model._layout(case)
+                model._forces(case, loads[key])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"cases.{key} — {exc}") from exc
+    probes = {}
+    for key, target in study.probes.items():
+        try:
+            p = ts.Probe(**target.model_dump())
+            _validate_target(base, p, study.harmonics is not None)
+            probes[key] = p
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"probes.{key} — {exc}") from exc
+    bound = PreparedStudy(study, sections, base, model, cases, loads, probes, {})
+    for key, job in study.jobs.items():
+        try:
+            bound._job(key, job)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"jobs.{key} — {exc}") from exc
+    return bound

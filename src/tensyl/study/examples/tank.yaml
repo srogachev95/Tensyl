@@ -1,0 +1,56 @@
+format: tensyl.study/v1
+id: joined-tank
+units: SI
+materials:
+  aluminum: {E: 70000000000, nu: 0.33, density: 2700}
+walls:
+  sheet: {kind: skin, material: aluminum, thickness: 0.003}
+  grid:
+    kind: orthogrid
+    material: aluminum
+    side: inward
+    skin_thickness: 0.002
+    total_height: 0.027
+    stringers: {width: 0.002, pitch: 0.100}
+    rings: {width: 0.002, pitch: 0.150}
+parts:
+  - name: aft
+    surface: {kind: head, radius: 1.5, depth: 1.5, end: start}
+    wall: sheet
+    elements: 40
+    cluster: end
+  - name: barrel
+    surface: {kind: cylinder, radius: 1.5, length: 4.0}
+    wall: grid
+    elements: 80
+    cluster: both
+  - name: forward
+    surface: {kind: head, radius: 1.5, depth: 1.5, end: end}
+    wall: sheet
+    elements: 40
+    cluster: start
+cases:
+  fill: {pressure: 80000}
+  external: {pressure: -80000}
+probes:
+  hoop: {part: barrel, u: 0.5, quantity: N22}
+  tip: {part: barrel, u: 0.5, quantity: axial_stress, member: stringer, fiber: inward}
+jobs:
+  service:
+    kind: solve
+    case: fill
+    strength: true
+    stability: {through: 80}
+    wrt: [barrel.skin_thickness, pressure]
+  vacuum:
+    kind: buckling
+    increment: external
+    tolerance: 1.0e-8
+    orders: {through: 80}
+  gauges:
+    kind: sweep
+    cases: [fill]
+    dimensions:
+      barrel.skin_thickness: [0.0018, 0.002, 0.0022]
+    size: 4
+    stability: {through: 80}

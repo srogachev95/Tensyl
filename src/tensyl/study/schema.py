@@ -1,0 +1,330 @@
+"""Versioned, declarative input for a Tensyl study. No execution or file references."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Any, Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
+
+from tensyl.shells.probe import _QUANTITIES
+
+type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
+type Ratio = Annotated[float, Field(gt=0, lt=1)]
+type Triple = Annotated[list[float], Field(min_length=3, max_length=3)]
+type Place = Literal["start", "end"] | Annotated[list[Name], Field(min_length=2, max_length=2)]
+type Orders = Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | Through
+
+
+class _Spec(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+
+
+class Metal(_Spec):
+    """Isotropic linear elastic material. Supply alpha for thermal analysis."""
+
+    E: PositiveFloat
+    nu: Annotated[float, Field(gt=-1, lt=0.5)]
+    density: PositiveFloat | None = None
+    alpha: float | None = None
+
+
+class Blades(_Spec):
+    width: PositiveFloat
+    pitch: PositiveFloat
+
+
+class Sheet(_Spec):
+    kind: Literal["skin"]
+    material: Name
+    thickness: PositiveFloat
+
+
+class Grid(_Spec):
+    """Total height includes the skin. Stringers run along the meridian."""
+
+    kind: Literal["orthogrid"]
+    material: Name
+    side: Literal["inward", "outward"]
+    skin_thickness: PositiveFloat
+    total_height: PositiveFloat
+    stringers: Blades
+    rings: Blades
+
+
+class Import(_Spec):
+    """Inline a Tensyl external_workflow canonical cell or plate stiffness."""
+
+    kind: Literal["artifact"]
+    data: dict[str, Any]
+
+
+type Wall = Annotated[Sheet | Grid | Import, Field(discriminator="kind")]
+
+
+class Cylinder(_Spec):
+    kind: Literal["cylinder"]
+    radius: PositiveFloat
+    length: PositiveFloat
+
+
+class Head(_Spec):
+    """Depth before cutting. A zero cut radius leaves a smooth pole."""
+
+    kind: Literal["head"]
+    radius: PositiveFloat
+    depth: PositiveFloat
+    end: Literal["start", "end"]
+    cut_radius: Annotated[float, Field(ge=0)] = 0.0
+
+
+class Cone(_Spec):
+    kind: Literal["cone"]
+    radius_start: PositiveFloat
+    radius_end: PositiveFloat
+    length: PositiveFloat
+
+
+class Sphere(_Spec):
+    kind: Literal["sphere"]
+    radius: PositiveFloat
+
+
+class Cap(_Spec):
+    kind: Literal["cap"]
+    radius: PositiveFloat
+    half_angle: PositiveFloat
+
+
+class Arc(_Spec):
+    kind: Literal["arc"]
+    radius_start: PositiveFloat
+    radius: PositiveFloat
+    angle_start: float
+    angle_end: float
+
+
+class Part(_Spec):
+    name: Name
+    surface: Annotated[Cylinder | Head | Cone | Sphere | Cap | Arc, Field(discriminator="kind")]
+    wall: Name
+    elements: PositiveInt = 32
+    cluster: Literal["start", "end", "both"] | None = None
+
+
+class Restraint(_Spec):
+    axial: bool = False
+    radial: bool = False
+    circumferential: bool = False
+    rotation: bool = False
+
+
+class Support(_Spec):
+    """At an open end or a pair of adjacent part names in increasing x order."""
+
+    at: Place
+    edge: Literal["free", "clamped"] | Restraint
+
+
+class Bending(_Spec):
+    kind: Literal["moment"]
+    at: Place = "end"
+    moment: float
+    angle: float = 0.0
+
+
+class Lateral(_Spec):
+    kind: Literal["lateral"]
+    at: Place = "end"
+    force: float
+    angle: float = 0.0
+
+
+class Torque(_Spec):
+    kind: Literal["torque"]
+    at: Place = "end"
+    torque: float
+
+
+class Ring(_Spec):
+    """Reference force per radian in the axial, radial, positive azimuthal frame."""
+
+    kind: Literal["ring"]
+    at: Place = "end"
+    order: Annotated[int, Field(ge=0)]
+    cosine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    sine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+
+
+type Action = Annotated[Bending | Lateral | Torque | Ring, Field(discriminator="kind")]
+
+
+class Case(_Spec):
+    """Positive internal pressure, tensile axial force and axial extension."""
+
+    pressure: float = 0.0
+    caps: bool = False
+    axial_force: float = 0.0
+    extension: float = 0.0
+    delta_temperature: float = 0.0
+    loads: list[Action] = Field(default_factory=list)
+
+
+class Target(_Spec):
+    part: Name
+    quantity: str = Field(json_schema_extra={"enum": list(_QUANTITIES)})
+    u: Annotated[float, Field(ge=0, le=1)]
+    theta: float = 0.0
+    side: Literal["left", "right"] = "right"
+    member: Name | Annotated[int, Field(ge=0)] | None = None
+    fiber: Literal["inward", "outward", "centroid"] | None = None
+
+
+class Through(_Spec):
+    """Include every order from zero through this value, inclusive."""
+
+    through: Annotated[int, Field(ge=0)]
+
+
+class Harmonics(_Spec):
+    """Retained equilibrium orders. Include zero and at least one other order."""
+
+    orders: Orders
+    angles: PositiveInt | None = None
+
+
+class Solve(_Spec):
+    kind: Literal["solve"]
+    case: Name
+    geometry: Literal["linear", "nonlinear"] = "nonlinear"
+    steps: PositiveInt = 1
+    tolerance: Ratio = 1.0e-8
+    stability: Orders | None = None
+    strength: bool = False
+    samples_per_element: Annotated[int, Field(ge=3)] = 4
+    angles: PositiveInt | None = None
+    wrt: list[Name] | None = None
+
+
+class Buckling(_Spec):
+    kind: Literal["buckling"]
+    increment: Name
+    preload: Name | None = None
+    orders: Orders
+    max_factor: PositiveFloat = 1.0
+    intervals: PositiveInt = 8
+    rtol: Annotated[float, Field(ge=1.0e-10, lt=1)] = 1.0e-4
+    tolerance: Ratio = 1.0e-10
+    wrt: list[Name] | None = None
+    mode_shapes: bool = False
+
+
+class Sweep(_Spec):
+    """Pairs broadcast by default. A product varies the last axis fastest."""
+
+    kind: Literal["sweep"]
+    cases: Annotated[list[Name], Field(min_length=1)]
+    dimensions: Annotated[
+        dict[Name, Annotated[list[float], Field(min_length=1)]], Field(min_length=1)
+    ]
+    layout: Literal["paired", "product"] = "paired"
+    size: PositiveInt = 32
+    steps: PositiveInt = 1
+    tolerance: Ratio = 1.0e-8
+    stability: Orders | None = None
+    candidates: list[Annotated[int, Field(ge=0)]] | None = None
+
+
+type Job = Annotated[Solve | Buckling | Sweep, Field(discriminator="kind")]
+
+
+class Study(_Spec):
+    """One named study in consistent units. All angles are in radians.
+
+    SI uses metres, newtons, kilograms and temperature differences in K.
+    The in-lbf system uses inches, lbf, lbm and temperature differences
+    in degrees Fahrenheit. No implicit conversion takes place.
+    """
+
+    format: Literal["tensyl.study/v1"]
+    id: Name
+    units: Literal["SI", "in-lbf"]
+    materials: dict[Name, Metal] = Field(default_factory=dict)
+    walls: Annotated[dict[Name, Wall], Field(min_length=1)]
+    parts: list[Part] = Field(default_factory=list)
+    supports: list[Support] = Field(default_factory=list)
+    quadrature: Annotated[int, Field(ge=4, le=16)] = 5
+    harmonics: Harmonics | None = None
+    cases: dict[Name, Case] = Field(default_factory=dict)
+    probes: dict[Name, Target] = Field(default_factory=dict)
+    jobs: dict[Name, Job] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _structure(self) -> Self:
+        if not self.parts and (
+            self.jobs or self.harmonics or self.cases or self.probes or self.supports
+        ):
+            raise ValueError("Add parts for a shell calculation, or keep only materials and walls.")
+        if len({p.name for p in self.parts}) != len(self.parts):
+            raise ValueError("Each part needs a unique name.")
+        if not self.harmonics and any(c.loads for c in self.cases.values()):
+            raise ValueError("Include harmonics for ring actions.")
+        return self
+
+
+def _unique(items):
+    result = {}
+    for key, value in items:
+        if not isinstance(key, str):
+            raise ValueError("Study keys must be strings.")
+        if key in result:
+            raise ValueError(f"Duplicate key {key!r}.")
+        result[key] = value
+    return result
+
+
+class _Loader(yaml.SafeLoader):
+    """Fail on duplicate keys, merge keys and alias references in study files."""
+
+    def construct_mapping(self, node, deep=False):
+        return _unique(self.construct_pairs(node, deep=deep))
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise ValueError("YAML aliases are unsupported. Reference materials and walls by name.")
+        return super().compose_node(parent, index)
+
+
+# PyYAML's implicit float tag otherwise misses 70e9 and JSON's 1.2e7.
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^[-+]?[0-9]+(?:\.[0-9]*)?[eE][-+]?[0-9]+$"),
+    list("-+0123456789"),
+)
+
+
+def parse(data: str | Mapping, *, syntax: Literal["yaml", "json"] = "yaml") -> Study:
+    """Parse strict study data. The format identifier and unit declaration are required."""
+    if isinstance(data, Mapping):
+        return Study.model_validate(data)
+    if syntax == "json":
+        payload = json.loads(data, object_pairs_hook=_unique)
+    elif syntax == "yaml":
+        payload = yaml.load(data, Loader=_Loader)
+    else:
+        raise ValueError("Choose syntax='json' or 'yaml'.")
+    return Study.model_validate(payload)
+
+
+def read(path: str | Path) -> Study:
+    """Read one local .json, .yaml or .yml study. Never follows model references."""
+    p = Path(path)
+    if p.suffix.lower() not in (".json", ".yaml", ".yml"):
+        raise ValueError("Use a .json, .yaml or .yml file.")
+    return parse(
+        p.read_text(encoding="utf-8"), syntax="json" if p.suffix.lower() == ".json" else "yaml"
+    )

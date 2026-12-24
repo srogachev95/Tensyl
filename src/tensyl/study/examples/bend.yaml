@@ -1,0 +1,31 @@
+format: tensyl.study/v1
+id: bending
+units: SI
+materials:
+  metal: {E: 70000000000, nu: 0.33, density: 2700, alpha: 0.000023}
+walls:
+  skin: {kind: skin, material: metal, thickness: 0.010}
+parts:
+  - name: tube
+    surface: {kind: cylinder, radius: 1.2, length: 6.0}
+    wall: skin
+    elements: 32
+    cluster: both
+supports:
+  - {at: start, edge: clamped}
+  - {at: end, edge: free}
+harmonics: {orders: [0, 1, 2, 3, 4]}
+cases:
+  bend:
+    loads:
+      - {kind: moment, moment: 1200000}
+      - {kind: lateral, force: 70000, angle: 0.4}
+probes:
+  compression: {part: tube, u: 0.5, theta: 3.141592654, quantity: sigma11, fiber: inward}
+jobs:
+  combined:
+    kind: solve
+    case: bend
+    stability: {through: 8}
+    strength: true
+    wrt: [tube.thickness, load.0.scale]

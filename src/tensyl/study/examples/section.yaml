@@ -1,0 +1,15 @@
+format: tensyl.study/v1
+id: basic-section
+units: SI
+materials:
+  aluminum: {E: 70000000000, nu: 0.33, density: 2700}
+walls:
+  plate: {kind: skin, material: aluminum, thickness: 0.002}
+  inward:
+    kind: orthogrid
+    material: aluminum
+    side: inward
+    skin_thickness: 0.002
+    total_height: 0.027
+    stringers: {width: 0.002, pitch: 0.100}
+    rings: {width: 0.002, pitch: 0.150}
