@@ -22,6 +22,16 @@ class Equilibrium(NamedTuple):
     tangent: FloatArray
 
 
+def controls(steps, max_iterations, tolerance):
+    for name, value in (("steps", steps), ("max_iterations", max_iterations)):
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(f"{name} must be a positive integer.")
+    tolerance = positive_number(tolerance, name="tolerance")
+    if tolerance >= 1.0:
+        raise ValueError("Use a relative tolerance below 1.")
+    return tolerance
+
+
 def iterate(
     assemble,
     *,
@@ -45,12 +55,7 @@ def iterate(
     """
     if geometry not in ("linear", "nonlinear"):
         raise ValueError("geometry must be 'linear' or 'nonlinear'.")
-    for name, value in (("steps", steps), ("max_iterations", max_iterations)):
-        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-            raise ValueError(f"{name} must be a positive integer.")
-    tolerance = positive_number(tolerance, name="tolerance")
-    if tolerance >= 1.0:
-        raise ValueError("Use a relative tolerance below 1.")
+    tolerance = controls(steps, max_iterations, tolerance)
     if geometry == "linear" and (steps != 1 or initial is not None):
         raise ValueError("A linear solve takes one step from the reference.")
     if initial is not None and steps != 1:

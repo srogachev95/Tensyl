@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from math import prod
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from tensyl.shells.loads import Case
+from tensyl.shells.probe import Probe
 from tensyl.walls.population import (
     Population,
     Rows,
@@ -113,7 +115,125 @@ class DesignSweep:
 
         if stop is None:
             stop = len(self)
-        if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= len(self):
-            raise ValueError(f"Choose a nonempty candidate interval in [0, {len(self)}).")
+        self._interval(start, stop)
         data = self._batch(np.arange(start, stop))
         return pl.DataFrame(data.columns(), nan_to_null=True)
+
+    def _interval(self, start, stop):
+        if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= len(self):
+            raise ValueError(f"Choose a nonempty candidate interval in [0, {len(self)}).")
+
+    def chunks(
+        self,
+        cases: Case | Iterable[Case],
+        *,
+        probes: Mapping[str, Probe] | None = None,
+        size: int = 32,
+        start: int = 0,
+        stop: int | None = None,
+        steps: int = 1,
+        max_iterations: int = 24,
+        tolerance: float = 1e-8,
+    ) -> Iterator[pl.DataFrame]:
+        """Stream nonlinear order-zero solutions, at most size design/case pairs at a time.
+
+        Vary cases fastest. Convergence and definiteness apply to each
+        equilibrium individually. Missing data and failed solves keep their
+        ID and diagnostic. Use design(i) to replay a selected design.
+        """
+        import polars as pl
+
+        from tensyl.shells._batch import equilibrate, inputs
+        from tensyl.shells._batch_probe import locate, readings
+        from tensyl.shells._newton import controls
+
+        items = (cases,) if isinstance(cases, Case) else tuple(cases)
+        if not items or any(not isinstance(case, Case) for case in items):
+            raise ValueError("Supply at least one Case.")
+        if len({case.name for case in items}) != len(items):
+            raise ValueError("Use unique case names within a sweep.")
+        for case in items:
+            # Expansion is checked on the actual candidate, not on the template.
+            self.model._check_case(replace(case, delta_temperature=0.0))
+        if type(size) is not int or size < 1:
+            raise ValueError("Batch size must be a positive integer.")
+        tolerance = controls(steps, max_iterations, tolerance)
+        stop = len(self) if stop is None else stop
+        self._interval(start, stop)
+        probes = {} if probes is None else probes
+        locations = locate(self.model, probes)
+        reserved = set(self._batch(np.array([start])).columns())
+        reserved.update(
+            ("case", "iterations", "residual", "correction", "converged", "positive_definite")
+        )
+        if reserved.intersection(probes):
+            raise ValueError(
+                f"Probe names collide with columns {sorted(reserved.intersection(probes))}."
+            )
+        limit = stop * len(items)
+        for first in range(start * len(items), limit, size):
+            # Pad just the final chunk. One compiled shape per size and mesh.
+            count = min(size, limit - first)
+            index = np.minimum(first + np.arange(size), limit - 1)
+            batch = self._batch(index // len(items))
+            group = tuple(items[i] for i in index % len(items))
+            coefficients, axial, extension, error = inputs(self.model, batch, group)
+            error[count:] = "padding"
+            state = equilibrate(
+                self.model,
+                coefficients,
+                axial,
+                extension,
+                error,
+                steps=steps,
+                max_iterations=max_iterations,
+                tolerance=tolerance,
+            )
+            results, missing = readings(self.model, locations, batch, group, coefficients, state)
+            ok = state.error == ""
+            data = batch.columns()
+            data.update(
+                case=[c.name for c in group],
+                converged=ok,
+                iterations=state.iterations,
+                residual=state.residual,
+                correction=state.correction,
+                positive_definite=[
+                    bool(p) if valid else None for p, valid in zip(state.positive, ok, strict=True)
+                ],
+                diagnostic=[
+                    str(e or gap).strip() for e, gap in zip(state.error, missing, strict=True)
+                ],
+            )
+            data.update(results)
+            yield pl.DataFrame(
+                data, nan_to_null=True, schema_overrides={"positive_definite": pl.Boolean}
+            ).head(count)
+
+    def solve(
+        self,
+        cases: Case | Iterable[Case],
+        *,
+        probes: Mapping[str, Probe] | None = None,
+        size: int = 32,
+        start: int = 0,
+        stop: int | None = None,
+        steps: int = 1,
+        max_iterations: int = 24,
+        tolerance: float = 1e-8,
+    ) -> pl.DataFrame:
+        """Collect candidate, mass, convergence and requested scalar outputs in one table."""
+        import polars as pl
+
+        return pl.concat(
+            self.chunks(
+                cases,
+                probes=probes,
+                size=size,
+                start=start,
+                stop=stop,
+                steps=steps,
+                max_iterations=max_iterations,
+                tolerance=tolerance,
+            )
+        )

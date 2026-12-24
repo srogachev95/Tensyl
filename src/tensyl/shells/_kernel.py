@@ -81,3 +81,13 @@ def modal_coefficients(q, shape, reference, weights, abd, offset, pressure):
     """Return real coefficients H0, H1, ..., H4, with odd powers multiplied by i."""
     with jax.enable_x64():
         return np.asarray(_modal(q, shape, reference, weights, abd, offset, pressure))
+
+
+_batch = jax.jit(jax.vmap(_response, in_axes=(0, None, None, None, 0, 0, 0)))
+
+
+def batch_derivatives(q, shape, reference, weights, abd, thermal, pressure):
+    """Share quadrature and interpolation over each candidate/case pair."""
+    with jax.enable_x64():
+        forces, matrices = _batch(q, shape, reference, weights, abd, thermal, pressure)
+        return np.asarray(forces), np.asarray(matrices)

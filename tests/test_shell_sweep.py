@@ -116,3 +116,147 @@ def test_empty_invalid_and_mismatched_populations():
         .candidates()["valid"]
         .any()
     )
+
+
+def test_stream_nonlinear_cases_and_replay_physical_probes():
+    population = study()
+    cases = [
+        ts.Case(name="pressure", pressure=40000),
+        ts.Case(name="thermal", delta_temperature=-30),
+    ]
+    probes = {
+        "joint": ts.Probe("barrel", "N11", u=0.0),
+        "tip": ts.Probe("barrel", "axial_stress", u=0.1, member="ring", fiber="outward"),
+        "root": ts.Probe("barrel", "axial_stress", u=0.1, member="stringer", fiber="inward"),
+        "head": ts.Probe("aft", "von_mises", u=0.8, fiber="inward"),
+        "pole": ts.Probe("forward", "strain22", u=1.0),
+        "movement": ts.Probe("barrel", "radial", u=0.5),
+        "change": ts.Probe("barrel", "curvature11", u=0.5, side="left"),
+    }
+    chunks = list(population.chunks(cases, size=7, probes=probes))
+    assert list(map(len, chunks)) == [7, 7, 7, 3]
+    table = pl.concat(chunks)
+    assert table["candidate"].to_list() == np.repeat(np.arange(12), 2).tolist()
+    assert table["case"].to_list() == ["pressure", "thermal"] * 12
+    assert table["converged"].sum() == 18
+    assert table["positive_definite"].null_count() == 6
+    assert table["movement"].null_count() == 6
+    # A different final chunk can place a matrix product on another SIMD lane.
+    from polars.testing import assert_frame_equal
+
+    assert_frame_equal(
+        population.solve(cases, size=7, probes=probes, start=2, stop=6),
+        table.slice(4, 8),
+        rel_tol=1e-12,
+        abs_tol=1e-12,
+    )
+    for i in (0, 5, 10):
+        model = population.design(i)
+        for j, case in enumerate(cases):
+            row = table.row(2 * i + j, named=True)
+            direct = model.solve(case)
+            assert row["iterations"] == direct.iterations
+            assert row["positive_definite"] == direct.positive_definite
+            assert row["mass"] == pytest.approx(model.assembly.mass)
+            for key, probe in probes.items():
+                # Different assembly ordering only affects roundoff. Stresses
+                # close to zero after thermal subtraction need an absolute tolerance.
+                atol = 5e-6 if key in ("tip", "root", "head") else 1e-10
+                assert row[key] == pytest.approx(probe(direct), rel=5e-10, abs=atol)
+    bad = table.row(7, named=True)
+    assert bad["diagnostic"] == "barrel.skin_thickness_nonpositive" and bad["iterations"] == 0
+    assert all(bad[key] is None for key in probes)
+
+
+def test_cell_catalog_preserves_missing_recovery_and_thermal_capabilities():
+    table = ts.SectionSweep(
+        [
+            ts.prepare(GRID),
+            ts.prepare(SKIN),
+            ts.prepare(ts.ABDStiffness.from_tangent(ts.isotropic_plate(SKIN.material, 0.003).C8)),
+        ]
+    )
+    sweep = tank().designs({"barrel": table})
+    direction = ts.Probe("barrel", "axial_stress", u=0.5, member="ring", fiber="inward")
+    ref = ts.Probe("barrel", "sigma11", u=0.5, fiber="inward")
+    cases = [ts.Case(name="proof", pressure=50000), ts.Case(name="cold", delta_temperature=-10.0)]
+    data = sweep.solve(cases, probes={"rib": direction, "skin": ref}, size=7)
+    assert data["valid"].all()
+    assert data["converged"].to_list() == [True] * 5 + [False]
+    assert data["diagnostic"][5] == "barrel.missing_expansion"
+    assert data["diagnostic"][2] == "rib.unavailable"
+    assert data["diagnostic"][4] == "rib.unavailable skin.unavailable"
+    assert data["rib"][0] == pytest.approx(direction(sweep.design(0).solve(cases[0])))
+    assert data["skin"][3] == pytest.approx(ref(sweep.design(1).solve(cases[1])), abs=1e-6)
+    assert data["mass"].null_count() == 2
+    bare = tank().designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.003])})
+    missing = bare.solve(cases[0], size=7, probes={"rib": direction, "skin": ref})
+    assert missing["converged"].all() and missing["rib"].null_count() == 2
+    assert missing["diagnostic"].to_list() == ["rib.unavailable"] * 2
+
+
+def test_failure_is_per_row_and_never_reports_an_unequilibrated_value():
+    pop = study()
+    cases = [ts.Case(name="zero"), ts.Case(name="pressure", pressure=20000)]
+    data = pop.solve(
+        cases, probes={"value": ts.Probe("aft", "radial", u=0.5)}, max_iterations=1, size=7
+    )
+    for row in data.iter_rows(named=True):
+        if not row["valid"]:
+            assert row["iterations"] == 0 and row["value"] is None
+        elif row["case"] == "zero":
+            assert row["value"] == 0 and row["converged"]
+        else:
+            assert not row["converged"] and row["positive_definite"] is None
+            assert row["value"] is None and row["diagnostic"] == "iteration_limit_step_1"
+    with pytest.raises(ValueError, match="collide"):
+        pop.solve(cases, probes={"mass": ts.Probe("aft", "M22", u=0.5)})
+    with pytest.raises(ValueError, match="unique"):
+        pop.solve(cases * 2)
+    with pytest.raises(ValueError, match="tolerance"):
+        pop.solve(cases, tolerance=1.0)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_steps_and_frozen_component_and_axial_end_control(held):
+    surface = ts.Cylinder(2.0, 4.0)
+    part = ts.Shell(surface=surface, section=ts.prepare(GRID), elements=16)
+    model = ts.Assembly({"wall": part, "fixed": replace(part, section=ts.prepare(SKIN))}).prepare(
+        start=ts.Edge.clamped(), end=ts.Edge(axial=held)
+    )
+    load = ts.Case(
+        name="push", extension=-0.003 if held else 0.0, axial_force=0.0 if held else -500000.0
+    )
+    sweep = model.designs(
+        {"wall": ts.OrthogridSweep(replace(GRID, side="outward"), ring_pitch=[0.2, 0.3, 0.4])}
+    )
+    probes = {
+        "axial": ts.Probe("fixed", "axial", u=1.0),
+        "stress": ts.Probe("fixed", "sigma11", u=0.6, fiber="outward"),
+        "rib": ts.Probe("wall", "axial_stress", u=0.5, fiber="centroid", member=0),
+    }
+    results = sweep.solve(load, probes=probes, steps=3, size=7)
+    for i, row in enumerate(results.iter_rows(named=True)):
+        check = sweep.design(i).solve(load, steps=3)
+        assert row["mass"] == pytest.approx(check.model.assembly.mass)
+        assert row["iterations"] == check.iterations
+        assert row["converged"]
+        for name, probe in probes.items():
+            assert row[name] == pytest.approx(probe(check), rel=1e-10, abs=1e-12)
+
+
+def test_batched_lower_band_equals_independent_dense_residual_derivative():
+    from tensyl.shells._batch import bands
+
+    b = tank(n=4)._band
+    rng = np.random.default_rng(29)
+    k = rng.normal(size=(3, len(b.indices), 12, 12))
+    k = k + k.swapaxes(-2, -1)
+    for local, band in zip(k, bands(k, b), strict=True):
+        dense = np.zeros((b.size, b.size))
+        for indices, block in zip(b.indices, local, strict=True):
+            dense[np.ix_(indices, indices)] += block
+        dense[:, b.fixed] = dense[b.fixed, :] = 0.0
+        dense[b.fixed, b.fixed] = 1.0
+        for d in range(12):
+            np.testing.assert_array_equal(band[d, : b.size - d], np.diag(dense, -d))

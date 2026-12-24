@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from tensyl.core._validation import finite_number
-from tensyl.walls.state import von_mises
+from tensyl.walls.state import SectionState, von_mises
 
 if TYPE_CHECKING:
     from tensyl.shells.coupled import HarmonicSolution
@@ -85,6 +85,10 @@ class Probe:
         if name in _RESULTANT:
             j = _RESULTANT.index(name)
             return (state.membrane_force if j < 3 else state.moment)[..., j % 3]
+        return self._feature(state)
+
+    def _feature(self, state: SectionState):
+        name = self.quantity
         assert self.fiber is not None
         if name == "axial_stress":
             return state.recover().axial_stress(fiber=self.fiber, member=self.member)

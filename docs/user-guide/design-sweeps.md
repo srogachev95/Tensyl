@@ -127,3 +127,63 @@ in that catalog. For example, `ts.SectionSweep([ts.prepare(cell) for cell
 in cells])` accepts any of the [named patterns](rib-patterns.md).
 Call `trade.design(i)` to inspect the full drawing and run a selected
 design with the same equilibrium, stability and strength tools.
+
+## Solve many tanks at nonlinear equilibrium
+
+Use the [same scalar probes](strength.md#follow-one-response-through-many-cases)
+on a full sweep or a single candidate. Request just the quantities needed
+for a design decision. Each equilibrium uses the full coupled ABD relation
+on the order-zero meridian, including torsion. All parts retain their
+original reference surfaces.
+
+```python
+cases = [ts.Case(name="fill", pressure=30_000),
+         ts.Case(name="proof", pressure=60_000)]
+targets = {
+    "at_joint": ts.Probe("barrel", "N11", u=0.0),
+    "ring_tip": ts.Probe("barrel", "axial_stress", u=0.1,
+                         member="ring", fiber="inward"),
+    "head_face": ts.Probe("aft", "von_mises", u=0.8, fiber="inward"),
+}
+trials = trade.solve(cases, probes=targets, size=16)
+print(trials.select("candidate", "case", "mass", "converged", *targets, "diagnostic"))
+replay = trade.design(1).solve(cases[1])
+print(targets["at_joint"](replay))
+```
+
+Rows vary by case within each design. `valid` describes the geometry.
+`converged` requires both a scaled force residual and a scaled displacement
+correction at every load step. `positive_definite` tests the final
+constrained order-zero tangent only. Use a separate
+[Fourier search](stability.md) to check nonaxisymmetric loss.
+A rejected row keeps its candidate, case and reason, with null readings.
+A missing feature nulls only the affected probe and adds a diagnostic.
+Include every required case when ranking candidates. Removing failed rows
+before grouping can turn an incomplete design into an apparent winner.
+
+For a large study iterate over `trade.chunks(...)` with the same arguments.
+`size` limits the number of design and case pairs in a batch. `start` and
+`stop` select a half-open interval of design IDs, which makes a slice
+repeatable on another worker. A partial batch uses the same compiled shape.
+Keep `size` and the mesh fixed across optimizer calls to reuse compilation.
+No numerical factor crosses a design or Newton iteration. Load stepping
+and convergence limits are the same as for a single nonlinear equilibrium.
+
+Run `uv run --extra solver python benchmarks/assembly.py` to reproduce
+the comparison. The benchmark sizes a pair of 2:1 ellipsoidal heads and
+the barrel together at two pressures. It compares 24 designs from each
+study to individual solutions at the same three probes.
+
+| Meridional elements | Designs | Batch size | First batch | Warm pairs/s | Individual pairs/s | Process peak |
+|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 256 | 64 | 0.842 s | 2,759 | 415 | 447 MiB |
+| 160 | 64 | 32 | 0.497 s | 483 | 185 | 605 MiB |
+
+Measured on Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1
+and JAX 0.12.2 on CPU. Warm rates use the median of five full evaluations.
+First calls include compilation. Individual timing includes reconstructing
+each candidate on the shared mesh and reading both cases. Process peaks
+include the runtime and prior compilations. All 640 pairs converged, with
+maximum relative probe difference below 5 × 10⁻¹⁴ on the replay subset.
+The two meshes measure cost at different resolutions. The coarse timing
+does not establish resolution at a head junction.

@@ -32,7 +32,7 @@ in order. The public handbook describes shipped behavior on this branch.
 | Work | Depends on | State |
 |---|---|---|
 | A. Physical wall and prepared section | Existing constitutive tests | [Analytical sections and recovery](docs/user-guide/prepared-wall.md) implemented |
-| B. Large design and load sweeps | A | [Orthogrid screening and load envelopes](docs/user-guide/design-sweeps.md) implemented. Shell sweeps follow D. |
+| B. Large design and load sweeps | A | [Orthogrid screening and load envelopes](docs/user-guide/design-sweeps.md) implemented. [Nonlinear shell sweeps](docs/user-guide/design-sweeps.md#solve-many-tanks-at-nonlinear-equilibrium) implemented. |
 | C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. Sealed pressure, uniform temperature and end actions implemented. Offset pressure surfaces remain open. |
 | D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
 | E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) implemented. Continuation remains open. |
