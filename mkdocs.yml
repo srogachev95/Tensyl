@@ -82,6 +82,7 @@ nav:
   - Verification:
       - Evidence Overview: validation/index.md
       - Compressed Orthogrids: validation/orthogrid-cylinders.md
+      - Pressure and Compression: validation/pressurized-cylinder.md
       - CalculiX Skin Comparison: validation/calculix-skin.md
       - Nemeth Formulas: validation/nemeth-cells.md
       - SP-8007 Reconciliation: validation/sp8007-reconciliation.md
