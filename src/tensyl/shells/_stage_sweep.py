@@ -120,17 +120,25 @@ class StageDesigns:
                             model = self.design(i)
                         f = loads.get(case.name, ())
                         if test is None:
-                            state = model.solve(case, loads=f, **options)
+                            state = model.solve(case, loads=f, probes=probes, **options)
                             report = getattr(state, "convergence", None)
                             data.update(
                                 status="computed"
                                 if not report or report.resolved
                                 else report.status,
-                                converged=not report or report.resolved,
+                                converged=not report or report.complete,
                                 equilibrium_orders=list(getattr(state.model, "orders", (0,))),
                                 harmonic_status=report.status if report else "fixed",
                             )
                             if report:
+                                for name in probes:
+                                    evidence = report.quantity(name)
+                                    data[name + ".status"] = evidence["status"]
+                                    data[name + ".delta"] = evidence.get("change")
+                                if report.resolved and not report.complete:
+                                    data.update(
+                                        status="unresolved_output", diagnostic="unresolved_output"
+                                    )
                                 data.update(
                                     {k: report.history[-1][k] for k in ("force", "motion", "work")}
                                 )

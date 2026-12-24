@@ -137,6 +137,9 @@ def _coupled(check, *, shape=False):
         "energy_fractions",
         "products",
     )
+    if check._space is not None:
+        data["basis"] = check._space.record()
+        data["edge_fraction"] = check.edge_fraction
     data["resolution"] = check.resolution()
     if shape:
         data["shape"] = check.coefficients
@@ -160,13 +163,16 @@ def _solution(bound, job, objects, checks, key, data):
     controls["loads"] = bound.loads[job.case]
     if not bound.coupled:
         controls["accuracy"] = job.controls
+        controls["probes"] = bound.probes
     if bound.coupled:
         controls["solver"] = job.solver
     solution = bound.model.solve(bound.cases[job.case], **controls)
     objects[key] = solution
     report = getattr(solution, "convergence", None)
+    if hasattr(solution.model, "space"):
+        data["basis"] = solution.model.space.record()
     data.update(equilibrium_orders=getattr(solution.model, "orders", (0,)), convergence=report)
-    if report and not report.resolved:
+    if report and not report.complete:
         data["status"] = "partial"
     data.update(_values(solution, "geometry", "iterations", "residual", "correction", "reactions"))
     values, locations = readings(bound.probes, solution)

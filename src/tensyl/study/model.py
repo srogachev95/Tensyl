@@ -404,7 +404,12 @@ def prepare(study: spec.Study) -> PreparedStudy:
         return bind(study, sections, model)
     if study.harmonics:
         h = study.harmonics
-        model = base.fourier(orders=orders(h.orders), angles=h.angles)
+        model = base.fourier(
+            orders=orders(h.orders),
+            angles=h.angles,
+            enrichment=h.enrichment,
+            loads=tuple(_action(a) for c in study.cases.values() for a in c.loads),
+        )
     cases = {}
     loads = {}
     for key, item in study.cases.items():

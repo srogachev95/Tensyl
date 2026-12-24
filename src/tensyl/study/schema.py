@@ -282,11 +282,14 @@ class Harmonics(_Spec):
 
     orders: Orders
     angles: PositiveInt | None = None
+    enrichment: Literal["auto", "off", "fixed"] = "off"
 
 
 class Accuracy(_Spec):
     """Optional limits for automatic Fourier selection, shared across job types."""
 
+    enrichment: Literal["auto", "off", "fixed"] = "auto"
+    output: Ratio = 0.005
     max_order: PositiveInt = 48
     max_pairs: PositiveInt = 12
     guard: PositiveInt = 2
@@ -457,6 +460,7 @@ class StageCase(_Spec):
 
 
 class Stage(_Spec):
+    enrichment: Literal["auto", "off", "fixed"] = "off"
     rings: dict[Name, Junction]
     cavities: dict[Name, Cavity] = Field(default_factory=dict)
     supports: Mounts

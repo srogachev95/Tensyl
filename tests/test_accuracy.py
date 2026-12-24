@@ -144,7 +144,9 @@ def test_selected_levels_keep_the_physical_arc_and_angular_budget():
         assert rows["orders_positive"].to_list() == [True, True], rows["diagnostic"]
         for factor, value in zip([1, 2], rows["seam"], strict=True):
             mesh = model if factor == 1 else model.refine(factor)
-            point = mesh.fourier(orders=range(3)).solve(case, loads=[action])
+            point = mesh.fourier(
+                orders=range(3), enrichment=control.enrichment, loads=[action]
+            ).solve(case, loads=[action])
             assert value == pytest.approx(probe(point), rel=1e-7)
     sequence = chain.solve_many(
         [case, ts.Case(name="next")], loads={case.name: [ring]}, accuracy=control, warm_start=True

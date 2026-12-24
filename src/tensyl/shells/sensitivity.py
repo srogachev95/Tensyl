@@ -129,8 +129,28 @@ def linearize(state, probes, *, wrt, method):
     G = np.array([r[2] for r in results], dtype=float)
     R = np.empty((system.band.size, len(variables)))
     for j, k in enumerate(variables):
+        if (
+            system.coupled
+            and system.model.space.knots
+            and k in system.dimensions
+            and k.rpartition(".")[2] in ("angle", "span", "width")
+            and k.count(".") == 2
+        ):
+            # The endpoints, the QR transform and projected actions all
+            # move together. Difference the full residual at fixed DOFs.
+            from types import SimpleNamespace
+
+            h = 1e-5 * (abs(keys[k]) if not k.endswith(".angle") else 1.0)
+            variations[k] = SimpleNamespace(
+                step=h,
+                minus=state.model.resize({k: keys[k] - h}),
+                plus=state.model.resize({k: keys[k] + h}),
+            )
         if k in variations:
-            R[:, j], direct[:, j] = _perturb(system, variations[k], locations)
+            v = variations[k]
+            if system.coupled and any(m.width != system.width for m in (v.plus, v.minus)):
+                raise ValueError("Enrichment topology changed across the derivative step.")
+            R[:, j], direct[:, j] = _perturb(system, v, locations)
         else:
             R[:, j] = system.partial(k, derivatives.get(k))
     G[:, system.band.fixed] = 0.0

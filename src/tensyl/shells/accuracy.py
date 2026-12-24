@@ -21,6 +21,8 @@ class Accuracy:
     These are numerical screening defaults, independent of allowables.
     """
 
+    enrichment: str = "auto"
+    output: float = 0.005
     max_order: int = 48
     max_pairs: int = 12
     guard: int = 2
@@ -30,11 +32,13 @@ class Accuracy:
     stability: float = 5e-3
 
     def __post_init__(self):
+        if self.enrichment not in ("auto", "off", "fixed"):
+            raise ValueError("Choose auto, fixed or off for enrichment.")
         for name in ("max_order", "max_pairs", "guard"):
             n = getattr(self, name)
             if type(n) is not int or n < 1:
                 raise ValueError(f"Choose a positive integer for {name}.")
-        for name in ("force", "motion", "work", "stability"):
+        for name in ("force", "motion", "work", "stability", "output"):
             if positive_number(getattr(self, name), name=name) >= 1:
                 raise ValueError(f"Use {name} below one.")
 
@@ -52,6 +56,33 @@ class Convergence:
     @property
     def resolved(self):
         return self.status == "resolved_on_mesh"
+
+    @property
+    def complete(self):
+        """Common checks and every requested reading passed at this level."""
+        return self.resolved and all(
+            r["status"] == "resolved" for r in self.history[-1].get("outputs", ())
+        )
+
+    def quantity(self, name):
+        """Return the last check, keeping an unchecked value distinct."""
+        for r in self.history[-1].get("outputs", ()):
+            if r["name"] == name:
+                return r
+        return dict(name=name, status="unchecked")
+
+    def outputs(self):
+        """One row per requested output and refinement level."""
+        import polars as pl
+
+        return pl.DataFrame(
+            [
+                dict(level=i, orders=h["orders"], **r)
+                for i, h in enumerate(self.history)
+                for r in h.get("outputs", ())
+            ],
+            infer_schema_length=None,
+        )
 
     def table(self):
         import polars as pl
@@ -82,20 +113,14 @@ def symmetry(base, loads):
     return gcd(*counts, *required), counts, required
 
 
-def _lift(state, orders):
-    from tensyl.shells._harmonics import columns
-
+def _lift(state, space):
     a = state.q if hasattr(state, "q") else state._q.reshape(-1, state.model.width)
-    out = np.zeros((len(a), 2 * len(orders) - 1))
-    out[:, columns(state.model.orders, orders)] = a
-    return out
+    return space.transfer(state.model.space, a)
 
 
-def _chain(state, orders, q):
+def _chain(state, trial, q):
     from tensyl.shells import _harmonics
-    from tensyl.shells._matrix_free import TrialSpace
 
-    trial = TrialSpace(state, orders)
     base = state.model.base
     m = base._mesh
     residual = trial._imbalance
@@ -104,27 +129,29 @@ def _chain(state, orders, q):
     def work(y):
         local = y[m.indices].reshape(len(m.indices), -1)
         f = _harmonics.product(
-            np.zeros_like(local), local, *base._args(state.case, 0.0), phi=trial.phi
+            np.zeros_like(local),
+            local,
+            *trial.space.args(base._args(state.case, 0.0)),
+            phi=trial.phi,
         )
         return float(np.sum(f * local))
 
     groups = {key: np.unique(m.indices[span]) for key, span in m.spans.items()}
     force = max(
         base._load_scale(state.case),
-        float(np.max(abs(state.model._forces(state.case, state.loads)))),
+        float(np.linalg.norm(state.model._forces(state.case, state.loads))),
     )
     return residual, correction, work, base._scale, groups, force
 
 
-def _stage(state, orders, q):
+def _stage(state, model, q):
     from tensyl.shells._spans import full_solve
     from tensyl.shells.loads import Case
 
-    model = state.model.fourier(orders)
     case = state.case
     c = model.coordinates
     imposed = model._applied(case, state.loads)
-    T, _ = c.restriction(orders, model.boundary.check(case))
+    T, _ = c.restriction(model.space.constraints, model.boundary.check(case))
     zero = np.zeros_like(q)
     linear = state.geometry == "linear"
     trial = model._evaluate(zero if linear else q, case, imposed, linear=linear)
@@ -150,7 +177,7 @@ def _stage(state, orders, q):
         groups[name] = np.flatnonzero(np.isin(c.raw, model._mesh.indices[span]))
     force = max(
         np.max(abs(model.restraint.force) / scale[:, None]) if model.restraint else 0.0,
-        np.max(abs(imposed) / scale[:, None]),
+        np.linalg.norm(imposed / scale[:, None]),
         np.max(abs(trial.work.force[::2])),
         abs(case.delta_temperature) * np.max(abs(model._mesh.thermal[:, :3])) * length,
     )
@@ -164,13 +191,30 @@ def evidence(state, orders, previous=None):
     attachment springs on graphs. A chain uses the uniform panel metric
     from TrialSpace. Weight rotations by length and moments by its inverse.
     """
-    q = _lift(state, orders)
-    evaluate = _stage if hasattr(state, "q") else _chain
-    r, d, energy, scale, groups, force = evaluate(state, orders, q)
-    delta = np.zeros_like(q) if previous is None else q - _lift(previous, orders)
-    norm = np.max(abs(q) * scale[:, None], axis=1)
-    change = np.max(np.maximum(abs(d), abs(delta)) * scale[:, None], axis=1)
-    balance = np.max(abs(r) / scale[:, None], axis=1)
+    from tensyl.shells._matrix_free import TrialSpace
+
+    stage = hasattr(state, "q")
+    trial = state.model.fourier(orders) if stage else TrialSpace(state, orders)
+    space = trial.space
+    q = _lift(state, space)
+    evaluate = _stage if stage else _chain
+    r, d, energy, scale, groups, force = evaluate(state, trial, q)
+    delta = np.zeros_like(q) if previous is None else q - _lift(previous, space)
+
+    def size(a):
+        return np.linalg.norm(a, axis=1) * scale
+
+    norm = size(q)
+    change = np.maximum(size(d), size(delta))
+    scaled = r / scale[:, None]
+    waves = np.column_stack(
+        [
+            abs(scaled[:, 0]),
+            np.linalg.norm(scaled[:, 1 : space.core].reshape(len(q), -1, 2), axis=2),
+        ]
+    )
+    tail = np.linalg.norm(scaled[:, space.core :], axis=1)
+    balance = np.maximum(np.max(waves, axis=1), tail)
     tiny = np.finfo(float).tiny
     # Suppress ratios of roundoff at a motionless restraint. No
     # dimensional force or length is assumed for the floor.
@@ -183,7 +227,14 @@ def evidence(state, orders, previous=None):
     }
     forces = {key: float(np.max(balance[ids], initial=0) / den) for key, ids in values.items()}
     work = max(0.0, energy(d), energy(delta)) / max(tiny, energy(q))
-    peak = int(np.argmax(np.max(abs(r) / scale[:, None], axis=0)))
+    peak = int(np.argmax(waves.max(axis=0)))
+    retained = np.isin(orders, state.model.orders)
+    visible = float(np.max(waves[:, retained]) / den)
+    shared = (
+        max(visible, float(state.residual))
+        if space.knots
+        else max(float(state.residual), forces["assembly"])
+    )
     # Group cosine and sine before choosing a new order. In a coupled
     # reference the individual virtual works can have opposite signs.
     # Their magnitudes guide selection only. The test above uses the
@@ -196,7 +247,11 @@ def evidence(state, orders, previous=None):
         orders=list(state.model.orders),
         checked=list(orders),
         residual=state.residual,
-        worst_order=orders[(peak + 1) // 2],
+        worst_order=orders[peak],
+        edge_force=float(max(tail) / den),
+        balance=shared,
+        basis=state.model.space.record(),
+        test_basis=space.record(),
         work_order=orders[priority + 1] if priority is not None and pairs[priority] else None,
         force=forces["assembly"],
         motion=max(motion.values()),
@@ -206,7 +261,61 @@ def evidence(state, orders, previous=None):
 
 
 def passed(row, accuracy):
-    return all(row[k] <= getattr(accuracy, k) for k in ("force", "motion", "work"))
+    return (
+        row.get("balance", row["force"]) <= accuracy.force
+        and row["motion"] <= accuracy.motion
+        and row["work"] <= accuracy.work
+    )
+
+
+def readings(state, probes, absolute, control, previous, ok):
+    """Compare like readings. Never accept point stresses in the slope transition."""
+    from tensyl.shells.probe import Peak
+
+    rows = []
+    for name, probe in probes.items():
+        where = probe
+        if isinstance(probe, Peak):
+            value, where = probe.find(state)
+        else:
+            value = float(probe(state))
+        old = previous.get(name)
+        delta = None if old is None else abs(value - old)
+        scale = max(abs(value), abs(old or 0.0))
+        tol = absolute.get(name, 0.0) + control.output * scale
+        label = "resolved"
+        if not ok:
+            label = "equilibrium"
+        elif old is None:
+            label = "unchecked"
+        elif not np.isfinite(value) or delta is None or delta > tol:
+            label = "changing"
+        space = state.model.space
+        if (
+            space.knots
+            and hasattr(where, "theta")
+            and getattr(where, "quantity", None) not in ("axial", "radial", "circumferential")
+        ):
+            distance = abs(
+                (where.theta - np.asarray(space.knots) + space.period / 2) % space.period
+                - space.period / 2
+            )
+            if np.min(distance) <= space.rounding + 1e-12:
+                label = "edge_transition"
+        rows.append(
+            dict(
+                name=name,
+                case=state.case.name,
+                estimate=value,
+                previous=old,
+                change=delta,
+                scale=scale,
+                tolerance=tol,
+                status=label,
+                location=repr(where),
+            )
+        )
+    return rows
 
 
 def automatic(base, case, loads, accuracy, **options):
@@ -214,6 +323,11 @@ def automatic(base, case, loads, accuracy, **options):
     from tensyl.shells.loads import ConvergenceError
 
     control = limits(accuracy)
+    probes = options.pop("probes", None) or {}
+    absolute = options.pop("absolute", None) or {}
+    if set(absolute) - probes.keys() or any(not np.isfinite(v) or v < 0 for v in absolute.values()):
+        raise ValueError("Use finite nonnegative absolute tolerances for requested probes.")
+    prior = {}
     loads = tuple(loads)
     repeat, counts, required = symmetry(base, loads)
     repeat = repeat or 1
@@ -247,10 +361,12 @@ def automatic(base, case, loads, accuracy, **options):
             sorted(
                 set(basis)
                 | counts
-                | set(range(repeat, max(basis) + repeat * (control.guard + 1), repeat))
+                | set(
+                    range(repeat, max(basis) + repeat * (max(control.guard, size // 2) + 1), repeat)
+                )
             )
         )
-        fixed = base.fourier(orders=basis)
+        fixed = base.fourier(orders=basis, enrichment=control.enrichment, loads=loads)
         try:
             start = previous or seed
             if (
@@ -262,7 +378,7 @@ def automatic(base, case, loads, accuracy, **options):
             if stage and start is not None:
                 # Reuse displacement only. Every force, liquid level and
                 # stiffness is evaluated again on the enlarged basis.
-                start = replace(start, model=fixed, q=_lift(start, basis))
+                start = replace(start, model=fixed, q=_lift(start, fixed.space))
             state = fixed.solve(case, loads=loads, initial=start, **options)
             row = evidence(state, trial, previous)
         except (ArithmeticError, ConvergenceError, np.linalg.LinAlgError) as exc:
@@ -272,9 +388,12 @@ def automatic(base, case, loads, accuracy, **options):
             status = "solver_limit"
             message = str(exc)
             break
+        ok = passed(row, control) and previous is not None
+        row["outputs"] = readings(state, probes, absolute, control, prior, ok)
+        prior = {r["name"]: r["estimate"] for r in row["outputs"]}
         history.append(row)
-        if passed(row, control) and previous is not None:
-            status = "resolved_on_mesh"
+        status = "resolved_on_mesh" if ok else "order_limit"
+        if ok and all(r["status"] in ("resolved", "edge_transition") for r in row["outputs"]):
             break
         if size >= cap:
             break

@@ -63,6 +63,8 @@ def linearize(state, probes, wrt, step):
             abs(x) or (1.0 if key.endswith(".angle") else np.max(model._mesh.nodes[:, 1]) * 1e-3)
         )
         minus, plus = [model.resize({key: x + sign * h}) for sign in (-1, 1)]
+        if minus.width != model.width or plus.width != model.width:
+            raise ValueError("Enrichment topology changed across the derivative step.")
         for p in probes.values():
 
             def location(m, p=p):

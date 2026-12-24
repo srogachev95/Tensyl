@@ -360,18 +360,44 @@ class PreparedStage:
         max_iterations=35,
         steps=1,
         accuracy=None,
+        probes=None,
+        absolute=None,
     ):
         """Select harmonics for angular features or solve on the prescribed basis."""
         loads = tuple(loads)
         variable = self.patterned or any(
             getattr(a, "pattern", None) or getattr(a, "order", 0) for a in loads
         )
+        if (
+            self.restraint is None
+            and self.width > 1
+            and self.enrichment == "auto"
+            and any(getattr(a, "pattern", None) for a in loads)
+        ):
+            union = (*self.pattern_loads, *loads)
+            if _angular.edges(self, 1, union) != self.space.knots:
+                prepared = self.fourier(self.orders, loads=union)
+                if initial is not None:
+                    initial = replace(
+                        initial, model=prepared, q=prepared.space.transfer(self.space, initial.q)
+                    )
+                return prepared.solve(
+                    case,
+                    loads=loads,
+                    geometry=geometry,
+                    steps=steps,
+                    max_iterations=max_iterations,
+                    tolerance=tolerance,
+                    initial=initial,
+                )
         if self.restraint is None and self.width == 1 and variable:
             return automatic(
                 self,
                 case,
                 loads,
                 accuracy,
+                probes=probes,
+                absolute=absolute,
                 geometry=geometry,
                 initial=initial,
                 tolerance=tolerance,

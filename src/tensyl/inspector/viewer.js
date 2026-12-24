@@ -64,11 +64,14 @@ function readView(view) {
   const n = view.angles;
   const segments = n === 1 ? 96 : n * view.repeats;
   const motion = new Float64Array(3 * n * view.parts.reduce((t, p) => t + p.u.length, 0));
-  const count = 2 * view.orders.length - 1;
+  const count = view.columns ?? 2 * view.orders.length - 1;
   let maxRadius = 0,
     maxMagnitude = 0;
   const basis = [];
-  if (mode) {
+  if (mode && view.basis) {
+    const evaluated = unpack(view.basis);
+    for (let j = 0; j < n; j++) basis.push(evaluated.subarray(j * count, (j + 1) * count));
+  } else if (mode) {
     for (let j = 0; j < n; j++) {
       const theta = (j * TAU) / n;
       const values = [1];

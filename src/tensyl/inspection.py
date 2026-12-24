@@ -268,6 +268,7 @@ def _mode(view, result, mode, *, family=None):
     )
     for key in ("radial", "axial", "circumferential", "magnitude"):
         _field(view, key.capitalize(), "Relative motion", key, "relative")
+    _mode_basis(view, getattr(mode, "_space", None))
     start = 0
     for name, shell in assembly.parts.items():
         points = assembly.at(name, u=shell.stations)
@@ -283,6 +284,12 @@ def _mode(view, result, mode, *, family=None):
             )
         )
         start = stop
+
+
+def _mode_basis(view, space):
+    if space and space.knots:
+        theta = np.arange(view["angles"]) * (2 * np.pi / view["angles"])
+        view.update(columns=space.width, basis=_pack(space.at(theta)[:, 0]), angular=space.record())
 
 
 def _views(name, result, samples=4, angles=None):
@@ -368,7 +375,10 @@ def _stage_mode(name, run, point, mode):
     mesh = model._mesh
     orders = tuple(sorted(set(mode.orders) | {0}))
     q = mode.amplitude
-    a = np.zeros((len(q), 2 * len(orders) - 1))
+    a = np.zeros((len(q), mode.space.width if mode.space else 2 * len(orders) - 1))
+    if mode.space and mode.space.knots:
+        a[:, mode.space.core :: 2] = q[:, len(mode.orders) :].real
+        a[:, mode.space.core + 1 :: 2] = -q[:, len(mode.orders) :].imag
     for j, n in enumerate(mode.orders):
         i = orders.index(n)
         if n:
@@ -378,6 +388,7 @@ def _stage_mode(name, run, point, mode):
             a[:, 0] = q[:, j].real
     samples = np.einsum("eqij,ejn->eqin", mesh.shape[:, :, 0], q[mesh.indices])
     energy = np.einsum("eq,eqin->n", mesh.weights, abs(samples) ** 2)
+    energy = energy[: len(mode.orders)]
     energy *= np.where(np.array(mode.orders) == 0, 1.0, 0.5)
     dominant = mode.orders[int(energy.argmax())]
     view: dict = dict(
@@ -402,6 +413,7 @@ def _stage_mode(name, run, point, mode):
     )
     for key in ("radial", "axial", "circumferential", "magnitude"):
         _field(view, key.capitalize(), "Relative motion", key, "relative")
+    _mode_basis(view, mode.space)
     for part, shell in model.assembly.parts.items():
         span = mesh.spans[part]
         # Evaluate the actual Hermite field between nodes. The independent

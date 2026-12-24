@@ -223,6 +223,19 @@ class Angular:
             if not error < 2e-6:
                 raise ArithmeticError(f"Unresolved angular projection ({error:.2g}).")
 
+    def record(self):
+        """Inputs for reconstructing the current angular approximation."""
+        return dict(
+            orders=list(self.orders),
+            repeat=self.repeat,
+            knots=list(self.knots),
+            rounding=float(self.rounding),
+            columns=self.width,
+            points=len(self.theta),
+            cutoff=self.cutoff,
+            phase=self.phase,
+        )
+
     def at(self, theta):
         main = _harmonics.basis(self.orders, theta)
         if not self.knots:

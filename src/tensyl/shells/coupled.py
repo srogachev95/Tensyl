@@ -537,6 +537,22 @@ class HarmonicModel:
         if case.delta_temperature and any(b.section.thermal is None for b in self.regions.values()):
             raise ValueError("All land sections need thermal expansion for delta_temperature.")
         loads = tuple(loads)
+        if self.enrichment == "auto" and any(getattr(a, "pattern", None) for a in loads):
+            union = (*self.pattern_loads, *loads)
+            if _angular.edges(base, self.repeats, union) != self.space.knots:
+                prepared = base.fourier(
+                    orders=self.orders, angles=self.angles, enrichment="auto", loads=union
+                )
+                return prepared.solve(
+                    case,
+                    loads=loads,
+                    geometry=geometry,
+                    steps=steps,
+                    max_iterations=max_iterations,
+                    tolerance=tolerance,
+                    initial=initial,
+                    solver=solver,
+                )
         applied = self._forces(case, loads)
         layout = self._layout(case)
         band = layout.band

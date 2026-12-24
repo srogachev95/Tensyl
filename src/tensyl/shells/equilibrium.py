@@ -328,6 +328,8 @@ class PreparedAssembly:
         initial: Solution | None = None,
         loads=(),
         accuracy: Accuracy | None = None,
+        probes=None,
+        absolute=None,
     ) -> Solution:
         """Solve equilibrium, taking equal load steps from zero if requested.
 
@@ -343,6 +345,8 @@ class PreparedAssembly:
                 case,
                 loads,
                 accuracy,
+                probes=probes,
+                absolute=absolute,
                 geometry=geometry,
                 initial=initial,
                 tolerance=tolerance,

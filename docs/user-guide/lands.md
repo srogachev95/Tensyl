@@ -370,3 +370,44 @@ of the strip. This approximation preserves the meridional derivatives
 of the chosen displacement field. Check short transitions separately by
 splitting the part and increasing the angular resolution. Keep fixed-width
 regions away from a pole.
+
+### Decide which readings have settled
+
+For a patterned drawing, pass `accuracy=ts.Accuracy()` to the prepared
+assembly's `solve`. Automatic selection adds edge functions for changes in
+section, finite attachment pads and distributed arc loads. Pass
+`enrichment="off"` in Accuracy to check ordinary waves alone. The
+meridian mesh stays fixed. Pass a mapping of names to probes or peaks
+as `probes`. Supply an optional `absolute` mapping in each reading's own
+units, particularly for nearly zero readings.
+
+```python
+readings = {
+    "rim": ts.Probe("tube", "radial", u=0.5),
+    "seam": ts.Probe("tube", "M22", u=0.5, theta=0.025),
+}
+state = base.with_regions({"tube": (bands,)}).solve(
+    load, probes=readings, accuracy=ts.Accuracy(max_order=40, max_pairs=4)
+)
+print(state.convergence.outputs())
+print(state.convergence.quantity("rim"))
+```
+
+`resolved` covers the common equilibrium checks. `complete` also requires
+each named quantity to pass. The allowed change is its absolute tolerance
+plus `Accuracy.output` times the larger absolute estimate. The default
+relative tolerance is 0.005. Readings in the numerical edge transition
+retain their value and the status `edge_transition`. A fixed-order solve
+has no automatic convergence report. The study report and sweep rows
+carry unresolved values for inspection.
+
+In the history, `residual` measures the retained Newton solve. `balance`
+checks the retained free forces and moments again on a wider quadrature.
+`force` includes the added tests, grouped by physical sine and cosine
+pairs at the same station. The edge columns form a separate group.
+In an enriched basis a large individual omitted force prompts inspection.
+The common checks use balance, relative motion and correction work.
+Ordinary Fourier also requires the wider force check. Work is the elastic
+energy of the correction relative to the displacement energy. These
+are screening indicators on this mesh. A stability search needs its own
+check of the perturbation space.

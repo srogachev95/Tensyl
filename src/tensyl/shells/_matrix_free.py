@@ -340,10 +340,15 @@ class TrialSpace(ModalCoordinates):
         if self.joint:
             raw = self.joint.adjoint(raw)
         imbalance = self.metric.constrain(self._scatter(raw) - applied)
-        scale = max(base._load_scale(state.case), float(np.max(abs(applied))))
+        scale = max(base._load_scale(state.case), pair_peak(applied, self.space.core))
         self._imbalance = imbalance
         self._retained = retained
         self._phase_error = np.max(abs(imbalance / base._scale[:, None]), axis=0) / (scale or 1.0)
+        scaled = imbalance / base._scale[:, None] / (scale or 1.0)
+        self._pairs = np.linalg.norm(
+            scaled[:, 1 : self.space.core].reshape(m.size, -1, 2), axis=2
+        ).max(axis=0)
+        self._tail_peak = float(np.max(np.linalg.norm(scaled[:, self.space.core :], axis=1)))
         self.equilibrium_residual = pair_peak(imbalance / base._scale[:, None], self.space.core) / (
             scale or 1.0
         )
@@ -358,16 +363,34 @@ class TrialSpace(ModalCoordinates):
         # The constrained imbalance has zeros in all eliminated slots.
         # Reapplying the constraint adjoint therefore leaves it unchanged.
         v = self.metric.adjoint(self._imbalance)
-        return pl.DataFrame(
-            {
-                "order": self.orders,
-                "retained": np.isin(self.orders, self._retained),
-                "cosine": cosine,
-                "sine": sine,
-                "residual": np.maximum(cosine, sine),
-                "correction_energy": np.pi * self.metric.squares(v),
-            }
+        energy = np.pi * self.metric.squares(v)
+        table = pl.DataFrame(
+            dict(
+                order=self.orders,
+                retained=np.isin(self.orders, self._retained),
+                cosine=cosine,
+                sine=sine,
+                residual=np.r_[x[0], self._pairs],
+                correction_energy=energy,
+            )
         )
+        if self.space.knots:
+            table = table.vstack(
+                pl.DataFrame(
+                    [
+                        dict(
+                            order=None,
+                            retained=True,
+                            cosine=None,
+                            sine=None,
+                            residual=self._tail_peak,
+                            correction_energy=max(0.0, np.pi * (v @ v) - sum(energy)),
+                        )
+                    ],
+                    schema=table.schema,
+                )
+            )
+        return table
 
 
 class _Shifted(LinearOperator):

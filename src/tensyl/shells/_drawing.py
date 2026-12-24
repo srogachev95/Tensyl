@@ -93,7 +93,14 @@ def resize(model, changes):
     }
     supports = {k: laws.get(f"supports.{k}", v) for k, v in model.supports.items()}
     assembly = replace(model.assembly, parts=parts, rings=rings)
-    return type(model)(assembly, supports, model.quadrature, model.orders)
+    return type(model)(
+        assembly,
+        supports,
+        model.quadrature,
+        model.orders,
+        enrichment=model.enrichment,
+        loads=model.pattern_loads,
+    )
 
 
 def mass_gradient(model):

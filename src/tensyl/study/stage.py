@@ -48,7 +48,15 @@ def prepare_stage(study, parts):
     stage = ts.Assembly(parts, rings=rings, cavities=cavities)
     base = stage.prepare(supports=mounts(g.supports), quadrature=study.quadrature)
     basis = orders(g.orders)
-    return base if basis == (0,) else base.fourier(basis)
+    return (
+        base
+        if basis == (0,)
+        else base.fourier(
+            basis,
+            enrichment=g.enrichment,
+            loads=tuple(ts.Action(**_arguments(a)) for c in g.cases.values() for a in c.loads),
+        )
+    )
 
 
 def _face(f):
@@ -216,11 +224,16 @@ def execute(bound, job, objects, checks, key, data):
             bound.cases[job.case],
             loads=bound.loads[job.case],
             steps=job.steps,
+            probes=bound.probes,
             accuracy=job.controls,
         )
         objects[key] = state
-        data.update(equilibrium_orders=state.model.orders, convergence=state.convergence)
-        if state.convergence and not state.convergence.resolved:
+        data.update(
+            basis=state.model.space.record(),
+            equilibrium_orders=state.model.orders,
+            convergence=state.convergence,
+        )
+        if state.convergence and not state.convergence.complete:
             data["status"] = "partial"
         probes, locations = readings(bound.probes, state)
         joints = {}
@@ -285,6 +298,8 @@ def execute(bound, job, objects, checks, key, data):
             relative={k: dict(real=v.real, imag=v.imag) for k, v in m.relative.items()},
             cluster=m.clustered,
         )
+        if m.space:
+            mode["basis"] = m.space.record()
         if job.shape:
             mode.update(real=m.amplitude.real, imag=m.amplitude.imag)
         modes.append(mode)
@@ -348,6 +363,7 @@ def capture_stage(model, id, units, materials, walls, parts, cases, loads, probe
         cavities=cavities,
         supports={k: asdict(s) for k, s in model.supports.items()},
         orders=list(model.orders),
+        enrichment=model.enrichment,
         cases=inputs,
     )
     from tensyl.study.runner import _plain

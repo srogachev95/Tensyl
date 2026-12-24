@@ -163,6 +163,7 @@ def capture(
         harmonics = dict(
             orders=list(model.orders),
             angles=model.angles,
+            enrichment=model.enrichment,
         )
     actions = dict(loads or {})
     states = {}
