@@ -1,5 +1,5 @@
 site_name: Tensyl
-site_description: Equivalent-stiffness homogenization tools for stiffened plates and shells.
+site_description: Fourier shell analysis for preliminary strength and buckling with smeared elastic sections.
 site_url: https://srogachev95.github.io/Tensyl/
 repo_url: https://github.com/srogachev95/Tensyl
 edit_uri: edit/main/docs/
@@ -42,6 +42,7 @@ nav:
   - Start Here:
       - Overview: index.md
       - Installation: getting-started/installation.md
+      - Start with a Tank: getting-started/first-tank.md
       - Skin Stiffness: getting-started/first-abd-stiffness.md
       - Add Stiffeners: getting-started/first-homogenized-cell.md
       - Apply Loads and Save: getting-started/use-the-result.md

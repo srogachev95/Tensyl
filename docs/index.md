@@ -1,56 +1,59 @@
 # Tensyl
 
-Tensyl calculates equivalent stiffness for stiffened plates and shells. Describe
-the skin, rib sections, and repeating pattern in Python, then use the resulting
-plate stiffness to calculate strains, recover rib forces, compare designs, or
-prepare a shell model.
+Estimate the strength and elastic buckling of a shell of revolution.
+Describe the meridian, walls, supports and load cases once. Use the same
+smeared stiffness to recover nominal feature stresses and to check
+whether the loaded shell can buckle.
 
-[![A ribbed panel, one repeat cell, and its equivalent plate](assets/diagrams/panel-model.svg)](assets/diagrams/panel-model.svg "Open full-size diagram")
-
-## What Tensyl Computes
-
-The result contains four blocks: **A** for stretching, **B** for coupling between
-stretching and bending, **D** for bending and twisting, and **As** for transverse
-shear. Together they relate loads per unit width to the deformation of the
-panel. Tensyl also calculates panel mass when the skin and ribs have density data.
-
-Build isotropic or laminated skins, derive beam stiffness from section geometry,
-and arrange ribs as named grids, independent families, or a custom repeat cell.
-The same stiffness can be rotated, moved to another reference surface, or placed
-on a curved shell. Thermal loads, design sweeps, sampled stiffness maps, JSON/YAML
-files, and an Abaqus section exporter connect the calculation to analysis work.
+**[Run the joined tank example](getting-started/first-tank.md)** ·
+[Install from this checkout](getting-started/installation.md) ·
+[Review the evidence](validation/index.md)
 
 ## First Workflow
 
-Start with a **2 mm aluminum skin**, add **25 mm blade ribs**, then apply a
-membrane load. The three-part walkthrough explains each input and checks the
-result against familiar plate and smeared-rib formulas:
+A pressurized vessel has an orthogrid barrel and two heads. Start with
+the skin midplane, tell Tensyl which side carries the ribs and join
+the parts at their tangencies. An 80 kPa fill case gives about 120 kN/m
+of hoop force. On a separate external-pressure path a five-wave barrel
+mode controls. The [worked example](getting-started/first-tank.md)
+shows what to check before using either result.
 
-1. [Calculate the skin stiffness](getting-started/first-abd-stiffness.md).
-2. [Add the stiffeners](getting-started/first-homogenized-cell.md).
-3. [Apply loads and save the result](getting-started/use-the-result.md).
+## What Tensyl Computes
 
-[Install Tensyl](getting-started/installation.md) first. The examples use metres,
-newtons, kilograms, and basic Python.
+- A [prepared wall](user-guide/prepared-wall.md) keeps the physical
+  drawing alongside stretching, coupling, bending and shear stiffness.
+  Use a plain sheet, a laminate, a named grid or a custom member layout.
+- A [shell assembly](user-guide/assembly.md) uses a one-dimensional
+  meridional mesh and circumferential Fourier modes. The default solve
+  includes finite rotation with small elastic material strains.
+- The [strength calculations](user-guide/strength.md) reconstruct
+  strains, resultants, member loads and nominal skin and rib stresses.
+  The [buckling search](user-guide/stability.md) tests the tangent about
+  the loaded equilibrium. Inspect mode spacing, competing orders and
+  mesh refinement before applying engineering design rules.
+- [Design sweeps](user-guide/design-sweeps.md) reuse geometry across
+  candidate walls. [Sensitivities](user-guide/sensitivity.md) measure
+  changes in mass, stresses and isolated critical loads.
 
 ## Documentation Map
 
-| Your next question | Where to go |
+| Question | Where to go |
 | --- | --- |
-| How does the stiffness represent a panel? | [How the model works](theory/equivalent-stiffness.md) |
-| How do I describe my construction? | [Materials](user-guide/materials-and-laminates.md), [sections and cells](user-guide/beam-sections-and-cells.md) |
-| How do I interpret and use the output? | [Using the results](user-guide/homogenization.md) |
-| How was the calculation checked? | [Verification](validation/index.md) |
+| How do I start with a plate? | [Skin stiffness](getting-started/first-abd-stiffness.md), [stiffeners](getting-started/first-homogenized-cell.md), [loads and results](getting-started/use-the-result.md) |
+| How do I describe a physical wall? | [Materials](user-guide/materials-and-laminates.md), [sections](user-guide/beam-sections-and-cells.md), [patterns](user-guide/rib-patterns.md) |
+| How do I apply pressure, temperature and bending? | [Pressure equilibrium](user-guide/equilibrium.md), [coupled harmonics](user-guide/coupled.md) |
+| What determines accuracy? | [Shell energy](theory/shell-energy.md), [grid spacing and wavelengths](user-guide/resolution.md), [verification](validation/index.md) |
 | What does a particular function accept? | [API reference](api/core.md) |
 
 <span id="what-tensyl-is-not"></span>
-The [modeling guide](theory/validity.md) explains the deformation model and the
-length scales used to interpret a homogenized panel.
+The shell model is for preliminary design. Smearing loses the position
+of individual ribs and local stress concentrations. Use a separate
+detailed assessment for pocket buckling, crippling, attachments, fillets,
+cutouts and any case where the structure has too few bays per wavelength.
+Keep allowables, empirical knockdowns and project margins in the sizing
+application.
 
-This development handbook includes the section and shell redesign.
-See the [checkout instructions](getting-started/installation.md) before
-running the new [tank example](user-guide/equilibrium.md).
-The earlier **Tensyl 0.4.0** release is available on
-[PyPI](https://pypi.org/project/tensyl/0.4.0/). The
-[release notes](https://github.com/srogachev95/Tensyl/blob/v0.4.0/CHANGELOG.md)
-describe the new features and migration from 0.3.1.
+This handbook describes the development checkout. The published
+[0.4.0 release](https://pypi.org/project/tensyl/0.4.0/) contains the earlier
+section tools. Its [release notes](https://github.com/srogachev95/Tensyl/blob/v0.4.0/CHANGELOG.md)
+cover migration from 0.3.1.

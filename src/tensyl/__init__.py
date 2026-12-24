@@ -1,4 +1,4 @@
-"""Tensyl public package."""
+"""Fourier shells of revolution with smeared elastic walls and feature stress recovery."""
 
 from tensyl._version import tensyl_version
 from tensyl.cells import (

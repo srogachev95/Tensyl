@@ -5,6 +5,20 @@ implementations of published grid equations, and a retained CalculiX skin
 comparison. Each comparison identifies its inputs, reference calculation, and
 measured differences.
 
+## Fourier shell checks
+
+| Quantity | Check |
+|---|---|
+| Metric, curvature and pressure work | [Rigid rotation, exact meridians and volume potential](../theory/shell-energy.md) |
+| Interface force, torque and moment | [One-sided stretch and shear](../theory/shell-energy.md#tangent-plane-at-a-change-of-section) and [ring reactions](../user-guide/coupled.md#apply-a-load-between-the-ends) |
+| Ideal stability | [Sphere and cylinder limits](../user-guide/stability.md#numerical-checks) and [a four-mesh tank calculation](../getting-started/first-tank.md) |
+| Stress and critical-load derivatives | [Perturbations and independent complete solves](../user-guide/sensitivity.md) |
+| False negative from a coarse mesh | [External pressure refinement](../user-guide/design-sweeps.md#a-converged-equilibrium-can-miss-an-unstable-mode) |
+
+These checks address the equations and their numerical solution.
+Applicability to a specific physical structure needs independent
+evidence about imperfections, spacing, boundary conditions and loads.
+
 ## Evidence Available Now
 
 | Comparison | What was compared | Result and evidence |

@@ -102,6 +102,11 @@ def test_surface_and_atlas_examples() -> None:
 
 def test_readme_runs_the_same_skin_example() -> None:
     readme = (ROOT / "README.md").read_text()
+    model, readme = readme.split("## Standalone section calculator", 1)
+    assert (
+        model.split("```python\n", 1)[1].split("```", 1)[0].strip()
+        == (SCRIPTS / "tank.py").read_text().strip()
+    )
     displayed = readme.split("```python\n", 1)[1].split("```", 1)[0].strip()
     source = (SCRIPTS / "walkthrough.py").read_text()
     snippet = source.split("# --8<-- [start:skin]\n", 1)[1].split("# --8<-- [end:skin]", 1)[0]

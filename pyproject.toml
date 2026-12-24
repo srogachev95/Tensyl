@@ -1,7 +1,7 @@
 [project]
 name = "tensyl"
 version = "0.4.0"
-description = "Equivalent-stiffness homogenization for stiffened plates and shells."
+description = "Fourier analysis of shells of revolution with smeared elastic sections."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -10,6 +10,8 @@ authors = [
     { name = "Sergey Rogachev", email = "srsergey@gmail.com" },
 ]
 keywords = [
+    "Fourier shells",
+    "buckling",
     "homogenization",
     "stiffened shells",
     "stiffened plates",

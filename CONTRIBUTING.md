@@ -17,7 +17,7 @@ Run the full local verification set before opening a pull request:
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check
-uv run pytest
+uv run --locked --extra solver pytest
 uv run mkdocs build --strict
 uv run python scripts/check_docs_links.py site
 ```

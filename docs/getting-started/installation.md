@@ -1,7 +1,24 @@
 # Installation
 
-Tensyl 0.4.0 requires Python 3.12 or later. Install the published package into
-your project:
+## Run the Fourier solver
+
+The shell model and drawing API require the development checkout.
+Use Python 3.12 or later. From the root directory run
+
+```bash
+uv sync --locked --extra solver
+uv run --locked --extra solver python docs/examples/scripts/tank.py
+```
+
+In an existing Python environment, install the working tree with
+`python -m pip install -e '.[solver]'`. The [tank walkthrough](first-tank.md)
+explains the output. The base dependencies suffice for the section
+calculator. The solver extra adds JAX, SciPy and Polars. Importing
+Tensyl leaves the numerical solver unloaded.
+
+## Published section tools
+
+To use the published section tools with Python 3.12 or later, run
 
 ```bash
 uv add tensyl
@@ -20,13 +37,7 @@ The redesign examples require a checkout of this branch. To install the
 `python -m pip install tensyl==0.4.0`. When updating from 0.3.1, see the
 [migration notes](https://github.com/srogachev95/Tensyl/blob/v0.4.0/CHANGELOG.md#updating-from-031).
 
-## Working on the redesign
-
-Run the redesigned examples in a checkout of this branch. The analytical
-section calculator needs only the base dependencies. For shell analysis,
-install the optional numerical dependencies with `uv sync --extra solver`
-and use `uv run --extra solver python`. Importing Tensyl leaves JAX and
-SciPy unloaded until an analysis needs them.
+<span id="working-on-the-redesign"></span>
 
 ## From Source
 
@@ -50,4 +61,4 @@ and kelvins for temperature differences. Tensyl works with numerical values;
 Contributor setup and checks live in
 [CONTRIBUTING.md](https://github.com/srogachev95/Tensyl/blob/main/CONTRIBUTING.md).
 
-Next: [Calculate the skin stiffness](first-abd-stiffness.md).
+Next try the [tank](first-tank.md) or [plain skin](first-abd-stiffness.md).
