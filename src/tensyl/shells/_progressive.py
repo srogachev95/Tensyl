@@ -7,8 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from tensyl.shells._sizing import ALLOWANCE, separation, service_decision
 from tensyl.shells.accuracy import Accuracy
-from tensyl.shells.capability import path_evidence, progress, test_limit, verdict
+from tensyl.shells.capability import (
+    bracket_change,
+    interval,
+    path_evidence,
+    progress,
+    search_reading,
+    test_limit,
+    verdict,
+)
 from tensyl.shells.loads import Case
 
 if TYPE_CHECKING:
@@ -21,6 +30,7 @@ class Selection:
 
     best is the lowest-ID verified candidate at the best computed objective.
     winner is withheld for a tie, unseparated comparison or pending challenger.
+    provisional is the apparent leader with usable readings when winner is withheld.
     """
 
     history: pl.DataFrame
@@ -28,6 +38,7 @@ class Selection:
     comparisons: pl.DataFrame
     best: int | None
     winner: int | None
+    provisional: int | None = None
 
 
 def _finite(x):
@@ -46,38 +57,28 @@ def _assess(rows, objective, bounds, maximize, level, required):
         if row.get("status") == "error":
             ready = False
         for name, (lo, hi) in bounds.items():
-            value = row.get(name)
-            ok = (
-                row.get(name + ".status") == "resolved"
-                if name + ".status" in row
-                else row["converged"]
-            )
-            if not ok or not _finite(value):
-                ready = False
-                continue
-            for sign, target in ((1, lo), (-1, hi)):
+            for sign, target, suffix in ((1, lo, "lower"), (-1, hi, "upper")):
                 if target is not None:
-                    gap = sign * (value - target)
-                    close |= abs(gap) <= level.output * max(abs(value), abs(target))
-                    failed |= gap < 0
+                    decision = service_decision(row, name, sign, target, level.output)
+                    row[name + "." + suffix] = decision
+                    failed |= decision == "fail"
+                    ready &= decision == "pass"
+                    close |= decision == "pending"
         if required is not None:
             failed |= row.get("requirement") == "fail"
             ready &= row.get("requirement") == "pass"
         score = row.get(objective)
         if _finite(score):
             scores.append((score, row["case"]))
-        if objective != "mass":
-            ready &= (
-                row.get(objective + ".status") == "resolved"
-                if objective + ".status" in row
-                else row["converged"]
-            )
-        state = row.get("harmonic_status", "fixed")
-        ready &= state == "resolved_on_mesh" or (
-            state == "fixed" and row.get("equilibrium_orders", [0]) == [0] and required is None
-        )
-        if not row["converged"] and row.get("status") != "unresolved_output":
-            ready = False
+        if objective == "capacity":
+            ready &= row.get("test_quality") == "settled" and bool(row.get("bracket"))
+        elif objective != "mass":
+            if objective + ".quality" in row:
+                ready &= row[objective + ".quality"] == "settled"
+            else:
+                ready &= row["converged"] and row.get("equilibrium_orders", [0]) == [0]
+        elif required is None and not bounds:
+            ready &= row["converged"]
     value, case = (min if maximize else max)(scores) if len(scores) == len(rows) else (None, None)
     status = "failed" if failed else "verified" if ready and value is not None else "pending"
     return status, value, case, bool(close)
@@ -106,7 +107,8 @@ def progressive(
     constraints maps each required service reading to (lower,upper), with
     None for an open side. A hardware test uses the cases as preloads and
     required as the signed added load or, for a chain, proportional factor.
-    capacity means magnitude of the first resolved event. A tested bound
+    capacity is the magnitude of an observed event. Check test_quality before
+    using its estimate. A tested bound
     never fills this column. budget counts candidate evaluations across
     levels and must allow the entire first screen.
     """
@@ -207,13 +209,15 @@ def progressive(
             i = row["candidate"]
             if test is not None:
                 critical = row.get("critical")
+                if critical is None and row.get("bracket"):
+                    critical = row.get("test_estimate")
                 row["capacity"] = abs(critical) if _finite(critical) else None
                 if objective == "capacity" and required is not None:
                     if (
                         _finite(critical)
                         and row.get("bracket")
-                        and row.get("converged")
-                        and required * row["critical"] > 0
+                        and row.get("test_quality") == "settled"
+                        and required * critical > 0
                     ):
                         row["requirement"] = verdict(
                             required, None, row["bracket"], row["path_evidence"]
@@ -234,7 +238,7 @@ def progressive(
                 (
                     str(
                         (
-                            r.get("governing", r.get("orders")),
+                            r.get("test_modes", r.get("governing", r.get("orders"))),
                             r.get(objective + ".member"),
                             r.get(objective + ".fiber"),
                         )
@@ -252,6 +256,17 @@ def progressive(
                 ),
                 None,
             )
+            governing = next((r for r in rows if r["case"] == case), {})
+            bracket = governing.get("bracket")
+            usable = all(
+                r.get("status") not in ("invalid", "error", "invalid_inventory") for r in rows
+            )
+            if test is not None:
+                usable &= all(
+                    _finite(r.get("tested_bound")) or bool(r.get("bracket")) for r in rows
+                )
+            else:
+                usable &= all(_finite(r.get(key)) for r in rows for key in bounds)
             latest[i] = dict(
                 candidate=i,
                 level=index,
@@ -261,6 +276,10 @@ def progressive(
                 near=near,
                 branch=branch,
                 retained=retained,
+                usable=usable and _finite(value),
+                bracket=list(interval(bracket)) if bracket else None,
+                endpoint_change=bracket_change(governing.get("path_evidence") or []),
+                equilibrium=governing.get("equilibrium_orders", [0]),
             )
 
         def rank(i):
@@ -293,18 +312,34 @@ def progressive(
                             and u["case"] == v["case"]
                             and (
                                 u["retained"] == v["retained"] == [0]
-                                or len(u["retained"] or ()) > len(v["retained"] or ())
+                                or set(v["retained"] or ()) < set(u["retained"] or ())
+                            )
+                            and (
+                                u["equilibrium"] == v["equilibrium"] == [0]
+                                or set(v["equilibrium"] or ()) < set(u["equilibrium"] or ())
                             )
                             for u, v in ((a, c), (b, d))
                         )
                 change = abs(diff - old) if old is not None else None
-                tolerance = comparison_atol + level.output * max(abs(x), abs(y))
-                stable = objective == "mass" or (
-                    same and change is not None and change <= tolerance
-                )
-                separate = stable and abs(diff) > max(
-                    comparison_atol if objective == "mass" else tolerance, change or 0.0
-                )
+                tolerance = comparison_atol
+                stable = objective == "mass"
+                separate = stable and abs(diff) > tolerance
+                if objective != "mass" and same and old is not None:
+                    stable, separate, tolerance = separation(
+                        (x, y),
+                        (previous[front]["objective"], previous[i]["objective"]),
+                        comparison_atol,
+                        level.output,
+                    )
+                    if objective == "capacity":
+                        low, high = sorted((a, b), key=lambda u: u["objective"])
+                        if all(u["bracket"] and u["endpoint_change"] is not None for u in (a, b)):
+                            reserve = comparison_atol + ALLOWANCE * (
+                                a["endpoint_change"] + b["endpoint_change"]
+                            )
+                            separate &= high["bracket"][0] - low["bracket"][1] > reserve
+                        else:
+                            separate = False
                 if not separate:
                     tied.update((front, i))
                 comparisons.append(
@@ -323,6 +358,9 @@ def progressive(
         previous = {i: latest[i] for i in evaluated}
         reasons = {}
         pending = any(latest[j]["decision"] == "pending" for j in active)
+        if not pending and (objective == "mass" or not tied):
+            # More angular modes cannot break an exact tie in drawing mass.
+            break
         for i in active:
             if latest[i]["decision"] == "pending":
                 reasons[i] = "pending"
@@ -343,7 +381,6 @@ def progressive(
             break
     winner = leader
     if leader is not None:
-        x = latest[leader]["objective"]
         for i in active:
             if i == leader:
                 continue
@@ -371,12 +408,17 @@ def progressive(
             ):
                 winner = None
                 break
+    provisional = min((i for i in active if latest[i]["usable"]), key=rank, default=None)
+    for i in ids:
+        latest[i]["provisional"] = winner is None and i == provisional
+        latest[i]["winner"] = i == winner
     return Selection(
         pl.DataFrame(history, infer_schema_length=None),
         pl.DataFrame([latest[i] for i in ids]),
         pl.DataFrame(comparisons, infer_schema_length=None),
         leader,
         winner,
+        provisional if winner is None else None,
     )
 
 
@@ -409,6 +451,7 @@ def _chain(sweep, test, cases, required, *, candidates, loads, size, accuracy, *
                     bound=run.bound,
                     trial_orders=list(run.orders),
                     path_evidence=path_evidence(run.convergence),
+                    **search_reading(run.convergence),
                     bracket=None if run.upper is None else [run.lower, run.upper],
                     converged=bool(run.convergence and run.convergence.resolved),
                     harmonic_status=run.convergence.status if run.convergence else "unchecked",

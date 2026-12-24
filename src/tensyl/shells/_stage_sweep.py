@@ -83,6 +83,17 @@ class StageDesigns:
         if set(loads) - {c.name for c in cases}:
             raise ValueError("Unknown case in loads.")
         probes = probes or {}
+        reserved = {
+            "force",
+            "motion",
+            "work",
+            "harmonic_status",
+            "equilibrium_orders",
+            "angular_levels",
+            "checked",
+            "knots",
+            "columns",
+        }
         trial = options.pop("orders", None) if test is None else None
         if trial is not None:
             trial = tuple(trial)
@@ -119,7 +130,7 @@ class StageDesigns:
                             rejected=0,
                             method=options.get("method", "nonlinear"),
                         )
-                    if set(data) & probes.keys():
+                    if (set(data) | reserved) & probes.keys():
                         raise ValueError("Probe name collides with a result column.")
                     for name in probes:
                         data[name] = None

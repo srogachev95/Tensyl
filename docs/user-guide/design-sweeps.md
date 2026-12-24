@@ -358,7 +358,8 @@ For a stage requirement use `population.progressive(test=test, required=-20000)`
 Supply cases as preloads. The sign follows the test direction. A chain
 takes a Case as its test and a positive proportional factor as the requirement.
 For actual capacity comparisons set `objective="capacity", maximize=True`.
-The magnitude of a resolved critical input fills this column. Reaching
+The magnitude of a measured event fills this column. Inspect
+`test_quality` before using a pending candidate’s estimate. Reaching
 a stable limit leaves capacity empty. Separate cases and tests retain
 their signed physical values.
 
@@ -369,9 +370,11 @@ their signed physical values.
 - `comparisons` records the signed difference from the current leading
   design and the change from the preceding matched comparison.
   `comparison_atol` is an absolute separation tolerance in objective units.
-- `best` is a provisional verified candidate. `winner` stays empty when
-  another candidate could take the lead or the difference is unresolved.
-  Verified mass differences depend only on the drawing and density.
+- `best` leads among verified candidates. `winner` requires a clear
+  separation from every challenger that could win. When it is empty,
+  `provisional` identifies the apparent leader among those with usable
+  readings. A provisional candidate may have an unresolved requirement.
+  Compare masses directly from the drawing and density.
 
 Only named objectives and required constraints affect acceptance.
 A wide angular search does not establish the adequacy of the meridian
@@ -383,3 +386,39 @@ or bound at each angular level. A capacity ranking with a requirement
 continues through the target and compares **both** brackets with it.
 Repeating the same harmonic set under a larger limit cannot establish
 that a response difference is stable.
+
+### Decide whether the margin is large enough
+
+Keep `rim.quality`, `rim.reason`, `rim.action`, `rim.previous` and
+`rim.delta` alongside `rim`. The `rim.lower` and `rim.upper` decisions
+are separate. Use names distinct from sweep columns such as `force`,
+`motion` and `work`. A solver or balance failure, a new correction
+warning or a stress in the rounded edge transition needs investigation.
+The strict `converged` flag can remain false for a settled reading.
+
+For a service limit, Tensyl checks the latest pair of solutions against
+the absolute tolerance plus `Accuracy.output` times the largest magnitude
+of the two readings and the limit. Both readings must be on the same
+side. The remaining margin must exceed five times the change, including
+the checks at competing peak locations and the denser reporting grid.
+One verified violation rejects a drawing. Every required check must
+pass before acceptance.
+
+For example, a nominal stress moving from 9,952 to 9,992 psi against a
+10,000 psi limit passes the ordinary 0.5% comparison. The 40 psi change
+exceeds the remaining 8 psi margin. The decision stays pending. The
+same holds for 10,048 to 10,008 psi. Conversely, 0.1 to 0.2 lbf/in can
+settle a 1,000 lbf/in upper limit even though the value itself remains
+an estimate.
+
+Response rankings require a consistent governing case and feature, a
+stable signed gap and genuinely wider solutions. The gap must exceed
+`comparison_atol` plus five times the **sum** of the two absolute
+changes. This guards against cancellation. Capacity brackets must also
+be separated at their nearest edges after allowing for each bracket's
+larger endpoint shift. A tie stays pending.
+
+The factor of five is a preliminary sizing heuristic. A small change
+cannot bound a shared error in both solutions. Check the meridian mesh,
+competing modes and load steps on a finalist. Review local failure modes
+outside the smeared shell model before selecting hardware.

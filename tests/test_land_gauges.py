@@ -92,3 +92,22 @@ def test_production_pilot_retains_projection_failures_and_independent_ranking():
             ref = samples()["Patches", "8+20", t]
             assert fine["estimate"] == pytest.approx(ref, abs=0.5)
             assert (fine["estimate"] > 2680) == (ref > 2680)
+
+
+def test_paired_comparisons_against_independent_patch_solution():
+    from itertools import combinations
+
+    from tensyl.shells._sizing import separation
+
+    s = samples()
+    for basis in ("Fourier", "Enriched"):
+        accepted = 0
+        for pair in combinations((0.2, 0.25, 0.3, 0.325, 0.35, 0.4), 2):
+            old = tuple(s[basis, "48", t] for t in pair)
+            new = tuple(s[basis, "96", t] for t in pair)
+            ref = tuple(s["Patches", "8+20", t] for t in pair)
+            _, eligible, _ = separation(new, old, 0, 0.005)
+            if eligible:
+                accepted += 1
+                assert (new[1] - new[0]) * (ref[1] - ref[0]) > 0
+        assert accepted == (15 if basis == "Enriched" else 0)

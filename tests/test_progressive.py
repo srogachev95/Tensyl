@@ -26,6 +26,10 @@ def test_reorder_pending_and_independent_outputs():
     assert result.history["edge.status"][-1] == "edge_transition"
     limited = sweep.progressive(case, budget=3, **opts)
     assert limited.best is limited.winner is None
+    assert limited.provisional == 0
+    assert limited.history["rim.upper"][0] == "pending"
+    assert result.history["rim.lower"][-1] == "pass"
+    assert result.history["rim.quality"][-1] == "settled"
     assert limited.summary["decision"].to_list() == ["pending", "invalid", "pending"]
     mandatory = sweep.progressive(
         case, levels=levels, probes=probes, constraints={"edge": (-1.0, 1.0)}
@@ -56,6 +60,9 @@ def test_requirement_is_enough_for_mass_but_not_capacity_ranking():
     close = sweep.progressive(required=-1e4, comparison_atol=100.0, **opts)
     assert close.winner is None and close.best == 0
     assert not close.comparisons["separated"][0]
+    assert close.provisional == 0
+    assert ranked.history["test_quality"][0] == "settled"
+    assert ranked.history["trial_orders"][0].to_list() == list(range(5))
 
 
 def test_repeated_basis_does_not_resolve_a_comparison():
@@ -76,3 +83,69 @@ def test_repeated_basis_does_not_resolve_a_comparison():
     assert result.best is not None and result.winner is None
     assert not result.comparisons["stable"][-1]
     assert result.comparisons["change"][-1] == pytest.approx(0.0, abs=1e-14)
+
+
+def test_stage_without_distance_to_instability_keeps_a_provisional_best():
+    _, stage = models(contrast=1.25)
+    sweep = stage.designs(
+        {"b": ts.SkinSweep(stage.assembly.parts["b"].section.wall, thickness=[0.02])}
+    )
+    result = sweep.progressive(
+        test=ts.Action("b.end", axial=-1e6),
+        required=-1e5,
+        levels=[ts.Accuracy(max_order=6, motion=0.2, work=0.01)],
+        steps=1,
+    )
+    assert result.provisional == 0
+    assert result.best is result.winner is None
+    row = result.history.row(0, named=True)
+    assert row["tested_bound"] == -1e5
+    assert row["test_reason"] == "tested_limit"
+    assert row["capacity"] is row["test_estimate"] is None
+
+
+@pytest.mark.parametrize(
+    "old,value,target,expect",
+    [
+        (9952, 9992, 10000, "pending"),
+        (10048, 10008, 10000, "pending"),
+        (9991, 9992, 10000, "pass"),
+        (10009, 10008, 10000, "fail"),
+        (1, 1, 1, "pending"),
+        (0.1, 0.2, 1000, "pass"),
+    ],
+)
+def test_little_margin_requires_little_movement(old, value, target, expect):
+    from tensyl.shells._sizing import compare, service_decision
+
+    proof = compare(value, old, 0.005, 0.0, "settled")
+    if old == 0.1:
+        assert proof["quality"] == "estimate"
+    row = {"reading": value, "reading.absolute": 0, **{"reading." + k: v for k, v in proof.items()}}
+    assert service_decision(row, "reading", -1, target, 0.005) == expect
+    row["reading.reason"] = "edge_transition"
+    assert service_decision(row, "reading", -1, target, 0.005) == "pending"
+
+
+def test_comparison_rejects_a_tie_and_a_common_shift():
+    from tensyl.shells._sizing import separation
+
+    assert separation((10, 10), (10, 10), 0, 0.005) == (True, False, 0)
+    # The 8-unit gap is stable, but each reading moved one unit.
+    assert separation((9990, 9998), (9989, 9997), 0, 0.005) == (True, False, 10)
+
+
+def test_an_exact_mass_tie_does_not_spend_a_third_level():
+    model, _ = models()
+    sweep = model.designs(
+        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02, 0.02])}
+    )
+    check = sweep.progressive(
+        ts.Case(name="pull", axial_force=1.0e4),
+        probes={"rim": ts.Probe("b", "axial", u=1.0)},
+        constraints={"rim": (0, 1)},
+        levels=[ts.Accuracy(max_pairs=k) for k in (2, 4, 8)],
+    )
+    assert check.best == check.provisional == 0 and check.winner is None
+    assert check.history.height == 4
+    assert check.history["level"].max() == 1

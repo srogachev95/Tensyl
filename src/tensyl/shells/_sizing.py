@@ -121,3 +121,43 @@ def compare(
         cross_change=cross_change,
         **label(value, reason),
     )
+
+
+def service_decision(row, name, sign, target, relative):
+    """Test the limit independently of the requested precision of the value."""
+    value = row.get(name)
+    if value is None or not np.isfinite(value):
+        return "pending"
+    gap = sign * (value - target)
+    if name == "mass" or name + ".quality" not in row:
+        # Exact mass or a uniform axisymmetric solve with no angular truncation.
+        if name != "mass" and (
+            not row.get("converged") or row.get("equilibrium_orders", [0]) != [0]
+        ):
+            return "pending"
+        return "pass" if gap > 0 else "fail" if gap < 0 else "pending"
+    previous = row.get(name + ".previous")
+    if row.get(name + ".reason") not in ("settled", "changing") or previous is None:
+        return "pending"
+    change = max(abs(value - previous), row[name + ".cross_change"], row[name + ".sampling_change"])
+    tolerance = row[name + ".absolute"] + relative * max(abs(value), abs(previous), abs(target))
+    if (
+        not np.isfinite(change)
+        or change > tolerance
+        or abs(gap) <= ALLOWANCE * change
+        or gap * sign * (previous - target) <= 0
+    ):
+        return "pending"
+    return "pass" if gap > 0 else "fail"
+
+
+def separation(current, previous, absolute, relative):
+    """Use matched objective changes so common shifts cannot cancel."""
+    x, y = current
+    a, b = previous
+    gap = y - x
+    before = b - a
+    movement = abs(x - a) + abs(y - b)
+    threshold = absolute + ALLOWANCE * movement
+    stable = abs(gap - before) <= absolute + relative * max(abs(x), abs(y))
+    return stable, stable and before * gap > 0 and abs(gap) > threshold, threshold
