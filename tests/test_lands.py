@@ -78,3 +78,17 @@ def test_two_named_regions_and_sliced_area():
     np.testing.assert_allclose(
         p.moments(2, (0, 1, 4)), [1, 0, 0, np.sinc(0.1 / np.pi), 0], atol=1e-13
     )
+
+
+def test_offset_face_survives_an_axial_cut_with_a_partial_region():
+    panel = ts.Shell(
+        surface=ts.Cylinder(2.0, 4.0),
+        section=sheet,
+        elements=4,
+        regions=(ts.Pattern(count=4, width=0.1).region("strip", weld, start=0.25, end=0.6),),
+    )
+    original = ts.Assembly({"wall": panel}, pressure_offset=-0.02)
+    cut = original.isolate("wall", elements=slice(1, 3))
+    assert cut.pressure_offset == -0.02
+    assert cut.pressure_volume == pytest.approx(np.pi * 1.98**2 * 2.0)
+    assert cut.parts["wall"].regions[0].end == pytest.approx(0.7)

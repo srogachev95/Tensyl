@@ -257,10 +257,6 @@ class Assembly:
 
         if not names or len(set(names)) != len(names) or not set(names) <= self.parts.keys():
             raise ValueError("Select existing, distinct shell names.")
-        if self.pressure_offset:
-            raise ValueError(
-                "A graph cut cannot represent a parallel pressure face. Check the pressure datum."
-            )
         selected = {p: self.parts[p] for p in names}
         ends = {f"{p}.{side}" for p in names for side in ("start", "end")}
         if elements is not None:
@@ -287,6 +283,13 @@ class Assembly:
                 cluster=None,
             )
         keys = list(self.parts)
+        if self.pressure_offset:
+            # Only a contiguous chain with axial cuts admits this parallel
+            # pressure datum. The Assembly constructor checks the cut tangents.
+            first = keys.index(names[0])
+            if tuple(keys[first : first + len(names)]) != names:
+                raise ValueError("Keep a contiguous chain in order on an offset pressure face.")
+            return Assembly(selected, pressure_offset=self.pressure_offset)
         original = (
             self.layout.rings
             if self.layout
