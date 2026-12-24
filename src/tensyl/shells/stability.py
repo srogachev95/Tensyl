@@ -59,6 +59,7 @@ class Mode:
     residual: float
     lower_work: float
     upper_work: float
+    element_work: tuple[float, float] | None
     _amplitude: np.ndarray = field(repr=False)
     _mesh: Mesh = field(repr=False)
     _local: np.ndarray | None = field(repr=False)
@@ -192,11 +193,28 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
     before = float(np.vdot(physical, multiply(lo, physical)).real)
     after = float(np.vdot(physical, multiply(hi, physical)).real)
     floor = 64 * np.finfo(float).eps * bound
-    if residual > 1.0e-8 or not (before > floor and after < -floor):
+    amplitude = upper.constraints(n).expand(physical)
+    resolved = before > floor and after < -floor
+    check = None
+    if not resolved and before > 0.0 > after:
+        # Localize the work scale. On highly graded meshes the largest
+        # stiffness can come from elements where this mode hardly moves.
+        from tensyl.shells._modal_gradient import element_work
+
+        a, amag = element_work(lower.solution, n, amplitude)
+        b, bmag = element_work(upper.solution, n, amplitude)
+        threshold = 64 * np.finfo(float).eps
+        resolved = (
+            a > threshold * amag
+            and b < -threshold * bmag
+            and abs(before - a) < 0.05 * a
+            and abs(after - b) < -0.05 * b
+        )
+        check = (a, b)
+    if not residual <= 1.0e-8 or not resolved:
         raise ArithmeticError(
             f"Order {n} has no resolved sign change. Check conditioning and bracket width."
         )
-    amplitude = upper.constraints(n).expand(physical)
     nodal = amplitude[upper.solution.model._mesh.translations]
     peak = np.unravel_index(np.argmax(abs(nodal)), nodal.shape)
     if abs(nodal[peak]) == 0.0:
@@ -208,7 +226,7 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
     if mesh.joints:
         joint = mesh.joints.axis(upper.solution._q[mesh.indices])
         local = joint.mode(shape[mesh.indices], n)[..., None]
-    return Mode(n, float(eigenvalue), residual, before, after, shape, mesh, local)
+    return Mode(n, float(eigenvalue), residual, before, after, check, shape, mesh, local)
 
 
 def _combine(preload: Case, increment: Case, factor: float) -> Case:

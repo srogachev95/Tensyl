@@ -75,6 +75,18 @@ steps separately.
   component and arbitrary phase. The small residual measures an eigenpair
   of the diagonally scaled tangent at the upper load.
 
+With closely spaced elements the largest scaled stiffness may belong to
+a region that barely moves in the mode. The first sign test uses a floor
+of 64 times floating-point epsilon times the maximum absolute row sum
+of the scaled upper tangent. If the work has the correct signs but one
+magnitude is below this floor, Tensyl independently evaluates the two
+real phase variations of the potential at the integration points.
+`mode.element_work` then records both signed results. Each must exceed
+64 times epsilon times the sum of absolute contributions in magnitude,
+with the expected sign, and the band and integration results must agree
+within 5% of the latter. These numerical safeguards reject ambiguous
+signs. They set no engineering tolerance on the load.
+
 The result is an ideal elastic stability calculation along the followed
 equilibrium branch. Check material strain, imperfections, load control,
 discretization and applicability independently. The solver does not
