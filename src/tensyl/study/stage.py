@@ -82,7 +82,7 @@ def _hardware(bound, j, *, solve):
                 raise ValueError("Choose extraction or explicit cut supports.")
             if solve:
                 state = model.solve(case, loads=loads)
-                model = model.extract(*j.parts, state=state, orders=orders(j.orders))
+                model = model.extract(*j.parts, state=state, orders=orders(j.orders) or ())
                 case, loads = None, ()
             elif case is not None:
                 model.boundary.check(case)
@@ -129,10 +129,15 @@ def bind(study, sections, model):
                 if j.case not in cases or not j.angles:
                     raise ValueError("Choose an existing stage case and inspection angles.")
                 model.boundary.prepare(cases[j.case])
-                model._actions(loads[j.case])
+                if model.width > 1 or not any(a.order for a in loads[j.case]):
+                    model._actions(loads[j.case])
+                else:
+                    model.fourier(sorted({0, *(a.order for a in loads[j.case])}))._actions(
+                        loads[j.case]
+                    )
             else:
                 _hardware(bound, j, solve=False)
-                if not set(model.orders) <= set(orders(j.orders)) | {0}:
+                if j.orders is not None and not set(model.orders) <= set(orders(j.orders)) | {0}:
                     raise ValueError("Include all equilibrium orders.")
         except (ValueError, KeyError) as exc:
             raise ValueError(f"jobs.{key} — {exc}") from exc
@@ -280,6 +285,7 @@ def execute(bound, job, objects, checks, key, data):
     data.update(
         method=run.method,
         outcome=run.status,
+        convergence=run.convergence,
         diagnostic=run.diagnostic,
         preload=job.preload,
         critical=run.critical,

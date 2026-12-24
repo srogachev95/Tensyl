@@ -10,6 +10,7 @@ import numpy as np
 from tensyl.core._validation import positive_number
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.cyclic import CyclicTangent
 from tensyl.shells.loads import Case, RingAction, RingLoad
 from tensyl.shells.stability import _bracket, _combine
@@ -53,6 +54,7 @@ class CoupledBuckling:
     rejected: tuple[tuple[float, str], ...] = field(repr=False)
     equilibrium_tolerance: float
     tolerance: float
+    convergence: Convergence | None = None
 
     @property
     def max_residual(self) -> float:
@@ -62,6 +64,8 @@ class CoupledBuckling:
     @property
     def status(self) -> str:
         """Distinguish failed resolution, unsampled loss and a signed trial mode."""
+        if self.convergence and not self.convergence.resolved:
+            return "unresolved_harmonics"
         if any(s.equilibrium_residual > self.equilibrium_tolerance for s in self.samples):
             return "unresolved_equilibrium"
         if self.upper_check is None:

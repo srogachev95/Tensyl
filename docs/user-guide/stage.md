@@ -344,3 +344,41 @@ on a wet common-dome stage with a six-land barrel and four mounting pads.
 The supplied drawing fixes orders zero through six for a short replay.
 The top action breaks the rotational symmetry. Remove the stage orders
 for automatic refinement and inspect the service job's convergence history.
+
+## Choose a stability window
+
+Omit `orders` in a capability query to test the whole angular window.
+For example, run `stage.capability(test, accuracy=ts.Accuracy(max_order=24,
+max_pairs=12))`. An axisymmetric stage can check independent perturbations
+through 24. A patterned stage couples both phases of every order through
+12 in this example. Increasing either limit leaves the meridian mesh fixed.
+The Fourier restriction applies to the motion. Loads and stiffnesses
+retain their physical arc boundaries at every refinement.
+
+The search repeats the entire preload and test path on two nested spaces,
+including all intermediate load samples. The second space reaches the
+configured limit. The difference in their cutoffs is normally two orders.
+Compare critical inputs, the weight at the upper edge of the spectrum
+and the force, motion and work checks at the governing state. A coincident
+cluster keeps its diagnostic. Inspect the mode participation, peak
+location and any ties before interpreting a change in governing order.
+
+Inspect `result.convergence.table()` for the windows and estimates.
+A search that runs out of angular resolution retains its sampled event
+and bracket with status `unresolved`. It withholds `critical` and
+`bound`. A linear prediction stays visible as an estimate. A stable
+tested bound says nothing about higher loads or excluded waves. Explicit
+`orders` replay a prescribed calculation without an automatic certificate.
+
+For a cut, widening the basis repeats the reduction from the installed
+drawing at the original reference loads. Its affine law stays fixed along
+the test. The stiffness includes coupling between all retained cut rings
+and harmonics. A liquid inventory spanning a cut still requires prescribed
+preload pressures.
+
+On a chain, omit orders in `linear_buckling()`, `stability()` or
+`buckling(increment)` for a full-circle trial window. A repeated
+equilibrium can use a sparse sequence of orders while buckling includes
+all phase families. A trace uses the same physical angular pattern
+throughout each replay. Check its convergence before interpreting
+`path.buckling()`. This is a finite spectral search on the supplied mesh.

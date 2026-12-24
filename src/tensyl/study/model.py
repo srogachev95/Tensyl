@@ -321,7 +321,7 @@ class PreparedStudy:
             if (
                 isinstance(item, spec.Buckling)
                 and item.relative_gap is not None
-                and (self.coupled or 0 not in check)
+                and (self.coupled or self.base.assembly.patterned or not check or 0 not in check)
             ):
                 raise ValueError(
                     "A competing order search requires axisymmetric equilibrium and order zero."
@@ -339,7 +339,7 @@ class PreparedStudy:
             elif item.wrt is not None:
                 if not item.wrt:
                     raise ValueError("Supply at least one variable for derivatives.")
-                if self.coupled:
+                if self.coupled or self.base.assembly.patterned:
                     raise ValueError(
                         "Critical derivatives currently require an axisymmetric equilibrium."
                     )

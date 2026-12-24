@@ -18,6 +18,7 @@ from tensyl.core.validity import ValidityThresholds
 from tensyl.shells._band import multiply
 from tensyl.shells._fourier import FourierTangent, orders_tuple
 from tensyl.shells._mesh import Mesh
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.shells.solution import Solution
@@ -112,6 +113,7 @@ class BucklingResult:
     solve_residuals: tuple[float, ...] = field(repr=False)
 
     unresolved_bracket: tuple[float, float] | None = None
+    convergence: Convergence | None = None
 
     @property
     def max_residual(self) -> float:
@@ -191,7 +193,11 @@ class BucklingResult:
     @property
     def factor(self) -> float | None:
         """Bracket midpoint, or None if no crossing was observed."""
-        return None if self.upper is None else (self.lower + self.upper) / 2.0
+        return (
+            None
+            if self.upper is None or self.status != "bracketed"
+            else (self.lower + self.upper) / 2.0
+        )
 
     @property
     def order(self) -> int | None:
@@ -201,6 +207,8 @@ class BucklingResult:
     @property
     def status(self) -> str:
         """Report the search outcome separately from physical applicability."""
+        if self.convergence and not self.convergence.resolved:
+            return "unresolved_harmonics"
         return "no_loss_sampled" if self.upper is None else "bracketed"
 
 

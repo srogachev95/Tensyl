@@ -208,7 +208,8 @@ class HarmonicSolution(FieldQueries):
     def stability(
         self,
         *,
-        orders: Iterable[int],
+        orders: Iterable[int] | None = None,
+        accuracy=None,
         angles: int | None = None,
         tolerance: float = 1.0e-7,
         max_iterations: int = 200,
@@ -220,6 +221,16 @@ class HarmonicSolution(FieldQueries):
         """
         from tensyl.shells._matrix_free import CoupledTangent
 
+        if orders is None:
+            from tensyl.shells._refinement import mode_check
+
+            return mode_check(
+                self,
+                accuracy,
+                lambda trial: self.stability(
+                    orders=trial, angles=angles, tolerance=tolerance, max_iterations=max_iterations
+                ),
+            )
         return CoupledTangent(self, orders, angles).minimum(
             tolerance=tolerance, max_iterations=max_iterations
         )

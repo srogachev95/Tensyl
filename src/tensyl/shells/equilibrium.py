@@ -457,6 +457,9 @@ class PreparedAssembly:
         tolerance: float = 1.0e-8,
         max_iterations: int = 16,
         stop_after_turns: int | None = None,
+        loads=(),
+        preload_loads=(),
+        accuracy=None,
     ) -> EquilibriumPath[Solution]:
         """Follow a proportional nonlinear equilibrium path through simple folds.
 
@@ -466,28 +469,34 @@ class PreparedAssembly:
         displacement_scale to fix this norm across meshes. Turning points
         on this branch do not exclude earlier symmetry-breaking modes.
         """
-        from tensyl.shells.continuation import trace
+        from tensyl.shells._refinement import trace_check
 
-        return trace(
+        return trace_check(
             self,
             increment,
-            preload=preload,
-            loads=(),
-            preload_loads=(),
-            step=step,
-            steps=steps,
-            min_step=min_step,
-            displacement_scale=displacement_scale,
-            tolerance=tolerance,
-            max_iterations=max_iterations,
-            stop_after_turns=stop_after_turns,
+            accuracy,
+            dict(
+                preload=preload,
+                loads=tuple(loads),
+                preload_loads=tuple(preload_loads),
+                step=step,
+                steps=steps,
+                min_step=min_step,
+                displacement_scale=displacement_scale,
+                tolerance=tolerance,
+                max_iterations=max_iterations,
+                stop_after_turns=stop_after_turns,
+            ),
         )
 
     def buckling(
         self,
         increment: Case,
         *,
-        orders: Iterable[int],
+        orders: Iterable[int] | None = None,
+        loads=(),
+        preload_loads=(),
+        accuracy=None,
         preload: Case | None = None,
         max_factor: float = 1.0,
         intervals: int = 8,
@@ -504,15 +513,20 @@ class PreparedAssembly:
         relative width rtol. A coarse load grid can miss a narrow crossing.
         No empirical knockdown or material limit is applied here.
         """
-        from tensyl.shells.stability import search
+        from tensyl.shells._refinement import path_check
 
-        return search(
+        return path_check(
             self,
             increment,
-            orders=orders,
-            preload=preload,
-            max_factor=max_factor,
-            intervals=intervals,
-            rtol=rtol,
-            tolerance=tolerance,
+            accuracy,
+            dict(
+                loads=tuple(loads),
+                preload_loads=tuple(preload_loads),
+                preload=preload,
+                max_factor=max_factor,
+                intervals=intervals,
+                rtol=rtol,
+                tolerance=tolerance,
+            ),
+            orders,
         )

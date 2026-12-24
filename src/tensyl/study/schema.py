@@ -312,7 +312,7 @@ class Buckling(_Spec):
     cyclic: bool = False
     increment: Name
     preload: Name | None = None
-    orders: Orders
+    orders: Orders | None = None
     max_factor: PositiveFloat = 1.0
     intervals: PositiveInt = 8
     rtol: Annotated[float, Field(ge=1.0e-10, lt=1)] = 1.0e-4
@@ -462,7 +462,7 @@ class Capability(_Spec):
     supports: Mounts | None = None
     extract: bool = False
     preload: Name | None = None
-    orders: Orders
+    orders: Orders | None = None
     steps: PositiveInt = 8
     method: Literal["linear", "nonlinear"] = "nonlinear"
     tolerance: Ratio = 1e-5
@@ -529,8 +529,6 @@ class Study(_Spec):
             raise ValueError("Add parts for a shell calculation, or keep only materials and walls.")
         if len({p.name for p in self.parts}) != len(self.parts):
             raise ValueError("Each part needs a unique name.")
-        if not self.harmonics and any(c.loads for c in self.cases.values()):
-            raise ValueError("Include harmonics for ring actions.")
         return self
 
 

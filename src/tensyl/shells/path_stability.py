@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from tensyl.core._validation import positive_number
 from tensyl.shells._fourier import FourierTangent, orders_tuple
 from tensyl.shells._matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.cyclic import CyclicTangent
 from tensyl.shells.solution import Solution
 from tensyl.shells.stability import Mode, _mode
@@ -46,6 +47,7 @@ class PathBuckling:
     samples: tuple[PathSample, ...] = field(repr=False)
     equilibrium_tolerance: float
     path_status: str
+    convergence: Convergence | None = None
 
     @property
     def increment(self):
@@ -57,6 +59,8 @@ class PathBuckling:
 
     @property
     def status(self) -> str:
+        if self.convergence and not self.convergence.resolved:
+            return "unresolved_harmonics"
         if any(p.equilibrium_residual > self.equilibrium_tolerance for p in self.samples):
             return "unresolved_equilibrium"
         if self.after is None:

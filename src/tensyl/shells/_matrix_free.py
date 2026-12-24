@@ -15,6 +15,7 @@ from tensyl.shells import _action, _harmonics
 from tensyl.shells._fourier import evaluate, orders_tuple, polynomial, restriction
 from tensyl.shells._mesh import Mesh
 from tensyl.shells._projection import Projection
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.walls.state import _readonly, _real
 
@@ -85,6 +86,7 @@ class CoupledStability(HarmonicShape):
     _mesh: Mesh = field(repr=False)
     _direction: np.ndarray = field(repr=False)
     _local: np.ndarray | None = field(repr=False)
+    convergence: Convergence | None = None
 
 
 class _Metric:

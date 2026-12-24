@@ -7,7 +7,7 @@ Use a displacement-weighted hyperplane and the full consistent tangent.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -21,6 +21,7 @@ from tensyl.shells._band import solve
 from tensyl.shells._coupled_path import _scale
 from tensyl.shells._fourier import positive
 from tensyl.shells._newton import Equilibrium, controls
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.loads import Case, ConvergenceError, RingAction
 from tensyl.shells.stability import _combine
 from tensyl.walls.state import _readonly
@@ -73,11 +74,13 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
 
     tolerance: float
     max_iterations: int
+    convergence: Convergence | None = None
 
     def buckling(
         self,
         *,
-        orders: Iterable[int],
+        orders: Iterable[int] | None = None,
+        accuracy=None,
         angles: int | None = None,
         rtol: float = 1e-4,
         equilibrium_tolerance: float = 1e-5,
@@ -91,9 +94,16 @@ class EquilibriumPath[S: (Solution, HarmonicSolution)]:
         Use cyclic=True for a repeated Fourier equilibrium to test each
         phase family. Then angles counts points per equilibrium sector.
         """
+        from tensyl.shells.accuracy import limits
         from tensyl.shells.path_stability import first_loss
 
-        return first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic)
+        if orders is None:
+            control = limits(accuracy or (self.convergence.limits if self.convergence else None))
+            orders = range(control.max_order + 1)
+        return replace(
+            first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic),
+            convergence=self.convergence,
+        )
 
     def table(self, probes: Mapping[str, Probe | Peak] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""

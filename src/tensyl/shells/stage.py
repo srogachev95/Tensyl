@@ -90,8 +90,16 @@ class PreparedStage:
         return extract(self, *parts, state=state, orders=orders)
 
     def fourier(self, orders):
+        orders = tuple(orders)
         if self.restraint is not None:
-            raise ValueError("Extract again with the required Fourier basis.")
+            if not set(self.orders) <= set(orders):
+                raise ValueError("Keep the installed reference orders during refinement.")
+            if tuple(orders) == self.orders:
+                return self
+            original = self.restraint.reference
+            full = original.model.fourier(orders)
+            installed = full.solve(original.case, loads=original.loads)
+            return full.extract(*self.assembly.parts, state=installed)
         return PreparedStage(
             self.assembly, self.supports, self.quadrature, orders, self.coordinates
         )
@@ -183,13 +191,16 @@ class PreparedStage:
         """Check test surfaces, thrust, closures, load path and reference radius."""
         from tensyl.shells.capability import Path
 
-        return Path(self, test, preload, preload_loads).fixture
+        orders = set(self.orders) | {getattr(test, "order", 0)}
+        model = self if len(orders) == len(self.orders) else self.fourier(sorted(orders))
+        return Path(model, test, preload, preload_loads).fixture
 
     def capability(
         self,
         test,
         *,
-        orders,
+        orders=None,
+        accuracy=None,
         preload=None,
         preload_loads=(),
         steps=8,
@@ -200,6 +211,24 @@ class PreparedStage:
         """Find a sampled first loss or a signed bound, with optional later steps."""
         from tensyl.shells._stage_path import search
 
+        if orders is None:
+            from tensyl.shells._refinement import capability
+
+            return capability(
+                self,
+                test,
+                accuracy,
+                dict(
+                    preload=preload,
+                    preload_loads=preload_loads,
+                    steps=steps,
+                    tolerance=tolerance,
+                    method=method,
+                    continuation=continuation,
+                ),
+            )
+        if accuracy is not None:
+            raise ValueError("Choose automatic accuracy or explicit orders.")
         return search(
             self,
             test,

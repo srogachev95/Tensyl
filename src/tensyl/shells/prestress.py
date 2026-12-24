@@ -19,6 +19,7 @@ from tensyl.shells import _action, _harmonics
 from tensyl.shells._kernel import _density
 from tensyl.shells._matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells._mesh import Mesh
+from tensyl.shells.accuracy import Convergence
 from tensyl.shells.kinematics import measures
 from tensyl.shells.loads import Case
 
@@ -46,9 +47,12 @@ class LinearBuckling(HarmonicShape):
     _amplitude: np.ndarray = field(repr=False)
     _mesh: Mesh = field(repr=False)
     _local: np.ndarray | None = field(repr=False)
+    convergence: Convergence | None = None
 
     @property
     def status(self) -> str:
+        if self.convergence and not self.convergence.resolved:
+            return "unresolved_harmonics"
         if self.equilibrium_residual > self.equilibrium_tolerance:
             return "unresolved_equilibrium"
         if not self.sign_resolved:

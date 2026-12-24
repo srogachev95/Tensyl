@@ -62,10 +62,11 @@ class Capability:
     later: list = field(default_factory=list)
     findings: list = field(default_factory=list)
     fixture: dict = field(default_factory=dict)
+    convergence: Any = None
 
     @property
     def critical(self):
-        return self.event.load if self.event is not None else None
+        return self.event.load if self.event is not None and self.status != "unresolved" else None
 
     @property
     def bracket(self):

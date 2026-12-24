@@ -142,7 +142,8 @@ class FieldQueries:
     def linear_buckling(
         self,
         *,
-        orders: Iterable[int],
+        orders: Iterable[int] | None = None,
+        accuracy=None,
         angles: int | None = None,
         tolerance: float = 1.0e-5,
         max_iterations: int = 1200,
@@ -157,6 +158,16 @@ class FieldQueries:
         """
         from tensyl.shells.prestress import predict
 
+        if orders is None:
+            from tensyl.shells._refinement import mode_check
+
+            return mode_check(
+                self,
+                accuracy,
+                lambda trial: predict(
+                    self, trial, angles, tolerance, max_iterations, equilibrium_tolerance
+                ),
+            )
         return predict(self, orders, angles, tolerance, max_iterations, equilibrium_tolerance)
 
     def linearize(

@@ -144,6 +144,10 @@ class StageDesigns:
                             run = model.capability(test, preload=case, preload_loads=f, **options)
                             data.update(
                                 status=run.status,
+                                trial_orders=list(run.orders),
+                                harmonic_status=run.convergence.status
+                                if run.convergence
+                                else "fixed",
                                 diagnostic=run.diagnostic,
                                 critical=run.critical,
                                 prediction=run.prediction,

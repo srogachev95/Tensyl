@@ -188,10 +188,11 @@ class Solution(FieldQueries):
             ),
         )
 
-    def stability(self, *, orders: Iterable[int]) -> StabilityCheck:
+    def stability(self, *, orders: Iterable[int] | None = None, accuracy=None) -> StabilityCheck:
         """Check the updated tangent at selected nonnegative circumferential orders."""
         from tensyl.shells._fourier import FourierTangent, orders_tuple
+        from tensyl.shells.accuracy import limits
         from tensyl.shells.stability import StabilityCheck
 
-        scan = orders_tuple(orders)
+        scan = orders_tuple(range(limits(accuracy).max_order + 1) if orders is None else orders)
         return StabilityCheck(scan, FourierTangent(self).unstable(scan))

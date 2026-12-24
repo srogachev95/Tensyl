@@ -108,7 +108,26 @@ def _linear(path, base, orders, result):
             if not symmetric(A) or not symmetric(B, 1e-7):
                 raise ArithmeticError("Linear prediction needs a symmetric stiffness pencil.")
             k = A.shape[0] - 1
-            vals, vecs = linalg.eigh(B.toarray(), A.toarray(), subset_by_index=(max(0, k - 1), k))
+            if k < 480:
+                vals, vecs = linalg.eigh(
+                    B.toarray(), A.toarray(), subset_by_index=(max(0, k - 1), k)
+                )
+            else:
+                # A is the verified positive preload tangent. Request the
+                # largest two multipliers without materializing a dense pencil.
+                from scipy.sparse.linalg import ArpackNoConvergence, eigsh
+
+                try:
+                    vals, vecs = eigsh(
+                        B,
+                        k=2,
+                        M=A,
+                        which="LA",
+                        tol=1e-10,
+                        v0=np.random.default_rng(7321).standard_normal(k + 1),
+                    )
+                except ArpackNoConvergence as exc:
+                    raise ArithmeticError("Unresolved sparse stiffness pencil.") from exc
             value = float(vals[-1])
             if value <= 0:
                 continue

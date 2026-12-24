@@ -233,7 +233,7 @@ def _solution(bound, job, objects, checks, key, data):
             if hasattr(solution.model, "base")
             else (_values(check, "orders", "nonpositive", "positive_definite"))
         )
-    if job.stability is not None and bound.coupled:
+    if job.stability is not None and hasattr(solution.model, "base"):
         evidence = data["stability"]
         evidence["equilibrium_tolerance"] = job.equilibrium_tolerance
         evidence["equilibrium_resolved"] = (
@@ -277,7 +277,13 @@ def _buckling(bound, job, objects, checks, key, data):
             equilibrium_tolerance=job.equilibrium_tolerance,
             angles=job.angles,
         )
+    else:
+        controls.update(
+            loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
+        )
     result = bound.model.buckling(bound.cases[job.increment], **controls)
+    if result.convergence and not result.convergence.resolved:
+        data["status"] = "partial"
     objects[key] = result
     data.update(
         _values(result, "lower", "upper", "factor", "rejected", "max_residual", "tolerance")
@@ -285,11 +291,12 @@ def _buckling(bound, job, objects, checks, key, data):
     data.update(
         solver=job.solver,
         search=result.status,
-        orders=controls["orders"],
+        orders=result.orders,
+        convergence=result.convergence,
         increment=job.increment,
         preload=job.preload,
     )
-    if bound.coupled:
+    if hasattr(result, "lower_check"):
         data.update(
             samples=result.samples,
             lower_work=result.lower_work,
@@ -330,14 +337,16 @@ def _trace(bound, job, objects, checks, key, data):
         "max_iterations",
         "stop_after_turns",
     )
-    if bound.coupled:
-        controls.update(
-            loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
-        )
+    controls.update(
+        loads=bound.loads[job.increment], preload_loads=bound.loads.get(job.preload, ())
+    )
     path = bound.model.trace(
         bound.cases[job.increment], preload=bound.cases.get(job.preload), **controls
     )
     objects[key] = path
+    data["convergence"] = path.convergence
+    if path.convergence and not path.convergence.resolved:
+        data["status"] = "partial"
     data.update(
         increment=job.increment,
         preload=job.preload,
@@ -388,6 +397,7 @@ def _sweep(bound, job, objects, checks, key, data):
         probes=bound.probes,
         orders=orders(job.stability),
         candidates=job.candidates,
+        loads={k: bound.loads[k] for k in job.cases if bound.loads[k]},
         size=job.size,
         steps=job.steps,
         tolerance=job.tolerance,
