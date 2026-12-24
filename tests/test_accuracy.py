@@ -55,6 +55,7 @@ def test_force_guard_detects_a_footprint_even_at_equilibrium():
     assert state.residual < 1e-8
     assert checks.history[-1]["force"] > 0.1
     assert checks.history[-1]["worst_order"] > 2
+    assert checks.history[-1]["work_order"] in (3, 4)
     assert state.model.assembly.parts["b"].elements == 3
 
 
@@ -87,6 +88,8 @@ def test_sweep_uses_zoned_mass_and_retains_unresolved_estimate():
         assert replay.assembly.mass == pytest.approx(row["mass"])
         assert not row["converged"] and row["diagnostic"] == "order_limit"
         state = replay.solve(case, accuracy=options)
+        with pytest.raises(ValueError, match="Resolve the equilibrium"):
+            state.linearize({"force": probe})
         assert probe(state) == pytest.approx(row["force_at_seam"], rel=1e-9)
         assert row["equilibrium_orders"] == list(state.model.orders)
 

@@ -103,6 +103,9 @@ def linearize(state, probes, *, wrt, method):
     to design, section 2. Use the symmetric constrained shell Hessian,
     the actual thermal resultants and derivatives of controlled loads.
     """
+    report = getattr(state, "convergence", None)
+    if report and not report.resolved:
+        raise ValueError("Resolve the equilibrium harmonics before computing sensitivities.")
     if method not in ("auto", "adjoint", "direct"):
         raise ValueError("Choose method='auto', 'adjoint' or 'direct'.")
     system = System(state)

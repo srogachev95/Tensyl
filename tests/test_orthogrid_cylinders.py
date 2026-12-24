@@ -150,3 +150,28 @@ def test_stored_benchmarks_retain_unresolved_edges_and_support_drift_checks(monk
     # Execute an independent fresh drawing and compare its signed error.
     first = next(suite["comparisons"](24, 96, False))
     assert first["difference"] == pytest.approx(first["prediction"] / 3034 - 1)
+
+
+def test_automatic_window_replays_the_published_drawing_and_preserves_edge_failure(monkeypatch):
+    import tensyl as ts
+
+    root = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(root))
+    suite = runpy.run_path(str(root / "weld_lands.py"))
+    model = suite["drawing"]("inward", elements=24, order=48)
+    controls = ts.Accuracy(max_order=48, max_pairs=8)
+    fixed = model.solve(CHECK["INCREMENT"], geometry="linear")
+    auto = model.base.solve(CHECK["INCREMENT"], geometry="linear", accuracy=controls)
+    assert auto.convergence.status == "order_limit"
+    assert auto.model.orders == model.orders
+    row = auto.convergence.history[-1]
+    assert row["checked"][-2:] == [54, 60]
+    assert row["force"] == pytest.approx(fixed.equilibrium_error(orders=range(0, 61, 6)), rel=1e-8)
+    np.testing.assert_allclose(auto._q, fixed._q, rtol=1e-7, atol=1e-12)
+    # Automatic stability must also check outside a manually prescribed
+    # equilibrium, even if that space contains the dominant mode.
+    prediction = fixed.linear_buckling(accuracy=controls)
+    assert prediction.convergence.status == "unresolved_equilibrium"
+    assert prediction.convergence.history[-1]["equilibria"][0]["force"] > 0.01
+    assert prediction.factor is None
+    assert 1e3 / prediction.reciprocal == pytest.approx(2693, rel=0.04)

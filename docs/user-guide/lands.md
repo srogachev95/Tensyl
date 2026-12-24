@@ -326,3 +326,17 @@ replays the calculation. Check the meridian mesh, the stability search and
 one-sided stress extrema separately. A near-zero Newton residual alone
 cannot establish angular resolution. A sharp jump in a traction can require
 many more harmonics than a displacement.
+
+When enlarging the space the solver keeps the applied orders and
+prioritizes the largest free imbalance and the largest omitted
+correction work. In a coupled calculation the work attributed to a
+single order can be negative. Its magnitude helps select the next
+orders. The acceptance check uses the total quadratic form.
+
+An automatic stability check on a fixed equilibrium also tests beyond
+the retained harmonics. For example, solving the six-land NASA barrel
+through order 48 and testing only modes through 48 would miss the
+prestress imbalance at 54 and 60. Tensyl retains the reciprocal eigenvalue
+and withholds the factor when this check fails. Resolve automatic
+equilibrium before asking for derivatives. A prescribed basis supports
+derivative comparisons on that same basis.

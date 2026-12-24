@@ -149,6 +149,7 @@ def _stage(state, orders, q):
     for name, span in model._mesh.spans.items():
         groups[name] = np.flatnonzero(np.isin(c.raw, model._mesh.indices[span]))
     force = max(
+        np.max(abs(model.restraint.force) / scale[:, None]) if model.restraint else 0.0,
         np.max(abs(imposed) / scale[:, None]),
         np.max(abs(trial.work.force[::2])),
         abs(case.delta_temperature) * np.max(abs(model._mesh.thermal[:, :3])) * length,
@@ -183,11 +184,20 @@ def evidence(state, orders, previous=None):
     forces = {key: float(np.max(balance[ids], initial=0) / den) for key, ids in values.items()}
     work = max(0.0, energy(d), energy(delta)) / max(tiny, energy(q))
     peak = int(np.argmax(np.max(abs(r) / scale[:, None], axis=0)))
+    # Group cosine and sine before choosing a new order. In a coupled
+    # reference the individual virtual works can have opposite signs.
+    # Their magnitudes guide selection only. The test above uses the
+    # full positive quadratic form including every cross term.
+    contribution = np.sum(r * d, axis=0)
+    pairs = np.abs(contribution[1:].reshape(-1, 2).sum(axis=1))
+    omitted = [j for j, n in enumerate(orders[1:]) if n not in state.model.orders]
+    priority = max(omitted, key=pairs.__getitem__) if omitted else None
     return dict(
         orders=list(state.model.orders),
         checked=list(orders),
         residual=state.residual,
         worst_order=orders[(peak + 1) // 2],
+        work_order=orders[priority + 1] if priority is not None and pairs[priority] else None,
         force=forces["assembly"],
         motion=max(motion.values()),
         work=float(work),
@@ -267,8 +277,9 @@ def automatic(base, case, loads, accuracy, **options):
             break
         previous = state
         size = min(cap, 2 * size)
-        if row["worst_order"] in candidates:
-            retained.add(row["worst_order"])
+        for n in (row["worst_order"], row["work_order"]):
+            if len(retained) < size and n in candidates:
+                retained.add(n)
     return replace(
         state, convergence=Convergence(status, state.model.orders, tuple(history), control, message)
     )

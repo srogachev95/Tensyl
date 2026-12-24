@@ -67,8 +67,18 @@ def mode_check(state, control, solve):
         row = _row(orders, value, history[-1] if history else None, "spectrum", edge)
         row["equilibrium_orders"] = list(retained)
         history.append(row)
+    checks = (
+        [report.history[-1]]
+        if report and report.limits.guard >= control.guard
+        else _state_check(state, control)
+    )
+    history[-1]["equilibria"] = checks
     proof = _report(history, control)
-    if result.equilibrium_residual > control.force or (report and not report.resolved):
+    if (
+        result.equilibrium_residual > control.force
+        or (report and not report.resolved)
+        or not all(passed(check, control) for check in checks)
+    ):
         proof = replace(proof, status="unresolved_equilibrium")
     return replace(result, convergence=proof)
 
@@ -76,10 +86,10 @@ def mode_check(state, control, solve):
 def _state_check(state, control):
     if state is None or not hasattr(state.model, "orders") or state.model.orders == (0,):
         return []
-    repeat = gcd(*state.model.orders)
-    upper = state.model.orders[-1] + control.guard * repeat
     base = getattr(state.model, "base", state.model)
-    _, counts, _ = symmetry(base, state.loads)
+    stride, counts, _ = symmetry(base, state.loads)
+    repeat = gcd(*state.model.orders, stride)
+    upper = state.model.orders[-1] + control.guard * repeat
     expanded = tuple(sorted(set(range(0, upper + 1, repeat)) | counts))
     return [evidence(state, expanded)]
 
