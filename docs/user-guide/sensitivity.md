@@ -58,3 +58,89 @@ reference area. Use continuous thickness and pitch for a smooth design
 study. Rebuild for available stock or integer counts and analyze those
 specific choices. General cells and imported matrices can be fixed
 parts of the structure. Use `SectionSweep` for their discrete choices.
+
+## Differentiate a solved shell
+
+A change of rib height moves the tip even if the strain and curvature
+stay the same. It also changes the stiffness of the shell and the loads
+that reach the tip. The two effects can have opposite signs.
+
+```python
+--8<-- "docs/examples/scripts/sensitivity.py"
+```
+
+Run `uv run --extra solver python docs/examples/scripts/sensitivity.py`.
+Each row of `result.jacobian` is one response, each column one variable.
+`result.responses` and `result.variables` give the order. `result.values`
+and `result.inputs` give the expansion point. Use `result.gradient("tip")`
+for a named mapping or `result.table()` for a Polars table including
+the fixed-coordinate `direct` term, `redistribution` through the shell
+and their signed sum `derivative`. The `positive_definite` field refers
+to the space used for equilibrium. Check wider orders separately.
+
+By default `state.linearize(targets)` selects the drawing dimensions.
+Use `wrt` to set the column order. `pressure`, `axial_force`, `extension`
+and `delta_temperature` are available when the restraints, temperature
+data and closure admit them. In a coupled solve, `load.0.scale` is a
+dimensionless multiplier of the first action in `state.loads`, evaluated
+at one. This scales its signed components together and holds the other
+loads fixed. All derivatives hold the meridian, mesh, supports, angles,
+material, section datum and probe coordinates fixed. The evaluation
+point on the selected face moves with its thickness or rib height.
+
+### Read the derivative in the context of the mesh
+
+For the joint probe in the example, changing total height by 1 mm would
+give the following **first-order** changes in tip stress in MPa.
+Positive means more tensile. Each row uses one equilibrium and a
+sensitivity calculation. Repeat the analysis after a finite design change.
+
+| Meridional elements | Direct | Redistribution | Total |
+|---:|---:|---:|---:|
+| 32 | −0.561 | +0.662 | +0.102 |
+| 64 | −0.535 | +0.587 | +0.052 |
+| 128 | −0.526 | +0.560 | +0.034 |
+| 256 | −0.523 | +0.552 | +0.029 |
+| 512 | −0.522 | +0.550 | +0.027 |
+| 1,024 | −0.522 | +0.549 | +0.027 |
+
+A good derivative of a coarse solution can be misleading. At 32 elements
+the analytic derivative agrees with a centered difference of two full
+solves to about two parts in a billion using a relative step of 0.0001.
+The refined derivative is about a quarter of the coarse prediction.
+Check the sign, scale, mesh and [local validity of smearing](resolution.md).
+Use a separate detailed analysis for attachment stresses.
+
+### What is differentiated
+
+Let \(q\) denote the independent free coordinates, \(x\) the selected
+variables and \(R(q,x)=0\) the equilibrium equations. For a reading
+\(J(q,x)\), differentiate the constrained equations at the converged
+state. The discrete adjoint follows the
+[derivation of Giles and Pierce](https://people.maths.ox.ac.uk/gilesm/files/ftc00.pdf#page=4).
+
+\[
+K=R_q,\quad K^T z=J_q^T,\qquad
+\frac{dJ}{dx}=J_x-z^T R_x.
+\]
+
+The solver differentiates the same pressure potential, joint kinematics
+and thermal work used to solve the shell. A prescribed extension enters
+both the station evaluation and the equations at the neighboring free
+coordinates. Complex steps differentiate the smooth local metric and
+curvature map. The force derivative at fixed coordinates uses the
+affine dependence of internal work on stiffness, thermal load and pressure.
+The field gradient includes both phases and pole constraints.
+
+The symmetric tangent allows the same band factorization for every
+right hand side. With `method="direct"` solve \(Kq_x=-R_x\) and use
+\(J_x+J_q q_x\). With `method="adjoint"` solve for the multipliers
+instead. The default chooses the smaller number of right hand sides.
+`residual` gives the worst relative infinity-norm residual of the
+linear systems. This measures numerical balance, not conditioning.
+
+The result is a derivative on the current regular equilibrium branch.
+Recheck near buckling, where the tangent can become singular. A fixed
+probe does not differentiate a maximum across interchangeable stations
+or cases. At zero equivalent stress use a signed component. The von
+Mises norm has no unique gradient there.

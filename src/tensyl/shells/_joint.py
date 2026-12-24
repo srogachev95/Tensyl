@@ -112,9 +112,15 @@ class AxisMap:
         K[..., indices, :, :] = adj @ tangent[..., indices, :, :] @ P + self._second(
             force, self.j.D, self.j.D
         )
+        return self.adjoint(force, adj), K
+
+    def adjoint(self, force, adj=None):
+        if adj is None:
+            adj = self._first(False).swapaxes(-2, -1)
+        indices = self.j.elements
         F = force.copy()
         F[..., indices, :] = np.einsum("...jik,...jk->...ji", adj, force[..., indices, :])
-        return F, K
+        return F
 
     def mode(self, local, n):
         i = self.j.elements

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
     import polars as pl
 
     from tensyl.shells.loads import Case
+    from tensyl.shells.probe import Probe
+    from tensyl.shells.sensitivity import Linearization
     from tensyl.shells.solution import ShellState
 
 
@@ -63,6 +66,24 @@ class FieldQueries:
         _q: np.ndarray
         case: Case
         geometry: Literal["linear", "nonlinear"]
+
+    def linearize(
+        self,
+        probes: Mapping[str, Probe],
+        *,
+        wrt: Iterable[str] | str | None = None,
+        method: Literal["auto", "adjoint", "direct"] = "auto",
+    ) -> Linearization:
+        """Return the fixed-station response Jacobian, one row per named probe.
+
+        Defaults to all drawing dimensions. Add pressure, axial_force,
+        extension, delta_temperature or load.i.scale when admissible.
+        The meridian, support set, angular space and stations stay fixed.
+        Use on a regular branch. Check stability and scaling separately.
+        """
+        from tensyl.shells.sensitivity import linearize
+
+        return linearize(self, probes, wrt=wrt, method=method)
 
     def joints(self, *, angles: int | None = None) -> pl.DataFrame:
         """Measure the angle in radians between the two physical normals at each joint.
