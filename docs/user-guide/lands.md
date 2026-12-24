@@ -412,7 +412,11 @@ Each reading has a `quality` of `settled`, `estimate` or `unavailable`,
 with a `reason` and suggested `action`. Compare the requested result,
 even when the largest slope correction occurs elsewhere. A new location
 or growing predicted correction can prompt one more angular refinement
-within the cap. A still-changing requested response or failed balance
+within the cap. When two coordinates agreed to the square root of
+machine precision in the preceding solution, swapping their order
+alone does not count as a new location. The history retains their
+`tied_indices` alongside the governing index.
+A still-changing requested response or failed balance
 can need more levels. An edge flag is separate from `numerical`.
 
 `resolved` remains strict for the whole field and derivatives. A stable

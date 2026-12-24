@@ -148,3 +148,33 @@ def test_absent_rib_profile_leaves_the_line_force_available():
     assert row["line"] == pytest.approx(1e4 / (2 * np.pi), rel=1e-4)
     with pytest.raises(ValueError, match="collides"):
         sweep.solve(ts.Case(name="pull"), probes={"force": probes["line"]})
+
+
+def test_a_tied_peak_can_exchange_ends_but_a_new_warning_needs_evidence():
+    from tensyl.shells._sizing import pair_reason
+    from tensyl.shells.accuracy import _motion_site
+
+    base, _ = models()
+    model = base.fourier(orders=(0, 3))
+
+    def record(orders, values):
+        amplitudes = np.zeros(len(base._scale))
+        amplitudes[[3, 9, 15]] = values
+        site = _motion_site(
+            model,
+            {"assembly": np.arange(len(amplitudes))},
+            np.ones_like(amplitudes),
+            0.0,
+            amplitudes,
+            base._scale,
+        )
+        return dict(predicted=site, force=0.0, work=0.0, orders=orders)
+
+    coarse = record([0, 3], [0.04, 0.01, 0.04 - 1e-13])
+    assert coarse["predicted"]["tied_indices"] == [15]
+    for values, reason in [
+        ([0.01, 0.01, 0.02], "settled"),
+        ([0.01, 0.02, 0.01], "fresh_warning"),
+        ([0.01, 0.01, 0.05], "fresh_warning"),
+    ]:
+        assert pair_reason(record([0, 3, 6], values), coarse, ts.Accuracy()) == reason

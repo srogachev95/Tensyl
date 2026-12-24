@@ -374,7 +374,11 @@ govern. In Python, `run.objects[name]` holds the path or solved field and
 Run `uv run --locked --extra solver tensyl run benchmarks/six-lands.yaml --format text`
 from the repository. The nonlinear service job and the fixed linear
 prediction use the same inward orthogrid drawing. A partial job preserves
-the last valid readings. The text summary and HTML inspector show angular
+the last valid readings. In this example the strict motion check keeps
+the job partial and the CLI returns exit code 1. The land and bay line
+forces and the nominal stringer stress at midspan still settle. The
+inward fiber's most compressive sample lies in the edge transition and
+remains an estimate. The text summary and HTML inspector show angular
 quality by quantity. In JSON inspect `convergence.history[-1].outputs`
 and the rows in `strength`. The prior field used to compute changes stays
 in Python. Exports contain the resulting comparisons.

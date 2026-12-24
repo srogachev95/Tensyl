@@ -59,7 +59,8 @@ def pair_reason(row, prior, limits):
     prediction = row["predicted"]
     before = prior["predicted"]
     if prediction["ratio"] > limits.motion and (
-        prediction["index"] != before["index"] or prediction["ratio"] > before["ratio"]
+        prediction["index"] not in (before["index"], *before.get("tied_indices", ()))
+        or prediction["ratio"] > before["ratio"]
     ):
         return "fresh_warning"
     if row["force"] > limits.force and (

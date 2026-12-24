@@ -146,10 +146,12 @@ def _summary(data):
         report = job.get("convergence")
         if report and report.get("history"):
             for reading in report["history"][-1].get("outputs", []):
-                lines.append(
-                    f"  {reading['name']}    {reading['quality']}    {reading['reason']}"
-                    f"    {reading['action']}"
+                detail = (
+                    ""
+                    if reading["quality"] == "settled"
+                    else (f"    {reading['reason']}    {reading['action']}")
                 )
+                lines.append(f"  {reading['name']}    {reading['quality']}{detail}")
         if "residual" in job:
             lines.append(f"  Relative residual {job['residual']:.3g}")
         for probe, value in job.get("probes", {}).items():

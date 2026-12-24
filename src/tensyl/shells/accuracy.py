@@ -242,8 +242,18 @@ def _motion_site(model, values, norm, floor, amplitude, scale):
         ratio = float(amplitude[j] / ref)
         if ratio > peak:
             peak, index, denominator, owner = ratio, j, ref, key
+    # Symmetric ends can exchange the maximum at solver precision. Keep
+    # numerical ties in the governing group without assuming any symmetry.
+    ids = values[owner]
+    ties = []
+    if peak > 0:
+        equal = np.isclose(
+            amplitude[ids], amplitude[index], atol=0.0, rtol=np.sqrt(np.finfo(float).eps)
+        )
+        ties = ids[equal & (ids != index)].tolist()
     return dict(
         **_site(model, index),
+        tied_indices=ties,
         owner=owner,
         index=index,
         scale=float(scale[index]),
