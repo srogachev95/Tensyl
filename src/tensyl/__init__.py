@@ -123,7 +123,7 @@ from tensyl.shells.loads import (
     RingReaction,
     Torque,
 )
-from tensyl.shells.probe import Probe
+from tensyl.shells.probe import Peak, Probe
 from tensyl.shells.strength import strength
 from tensyl.walls import (
     LoadSplit,
@@ -147,6 +147,7 @@ __all__ = [
     "write_html",
     "SkinSweep",
     "SectionSweep",
+    "Peak",
     "Probe",
     "strength",
     "PlateLayer",

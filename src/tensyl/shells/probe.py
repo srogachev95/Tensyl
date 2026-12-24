@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -100,3 +100,80 @@ class Probe:
             return state.recover().axial_stress(fiber=self.fiber, member=self.member)
         stress = state.skin_stress(face=self.fiber)
         return von_mises(stress) if name == "von_mises" else stress[..., _FACE.index(name)]
+
+
+@dataclass(frozen=True, slots=True)
+class Peak:
+    """Signed extremum of one response on one physical part.
+
+    Use criterion='max', 'min' or 'magnitude'. Magnitude compares absolute
+    values and retains the original sign. Omit fiber to test both skin
+    faces or both extreme fibers of the specified member. All element
+    limits are sampled. Ties select the first sample in fiber, element,
+    meridian and angle order. Convergence depends on the sample spacing.
+    """
+
+    part: str
+    quantity: str
+    _: KW_ONLY
+    criterion: Literal["magnitude", "min", "max"] = "magnitude"
+    member: int | str | None = None
+    fiber: Literal["inward", "outward", "centroid"] | None = None
+    region: Region | None = None
+    samples_per_element: int = 4
+    angles: int | None = None
+
+    def __post_init__(self):
+        if self.criterion not in ("magnitude", "min", "max"):
+            raise ValueError("Choose magnitude, min or max.")
+        if type(self.samples_per_element) is not int or self.samples_per_element < 3:
+            raise ValueError("Choose at least three samples per element.")
+        if self.angles is not None and (type(self.angles) is not int or self.angles < 1):
+            raise ValueError("Choose a positive number of angles.")
+        self._targets()
+
+    def _targets(self):
+        faces = self.quantity in _FACE or self.quantity == "axial_stress"
+        fibers = ("inward", "outward") if faces and self.fiber is None else (self.fiber,)
+        return tuple(
+            Probe(
+                self.part, self.quantity, u=0.0, member=self.member, fiber=fiber, region=self.region
+            )
+            for fiber in fibers
+        )
+
+    def _indices(self, values):
+        if self.criterion == "min":
+            return np.argmin(values, axis=-1)
+        return np.argmax(np.abs(values) if self.criterion == "magnitude" else values, axis=-1)
+
+    def find(self, solution: Solution | HarmonicSolution) -> tuple[float, Probe]:
+        """Return the signed value and its replayable fixed-station probe.
+
+        On a zoned wall select land or acreage explicitly. Differentiate
+        the resulting Probe only as a fixed-location response. A change
+        of controlling station or fiber can make the peak nonsmooth.
+        """
+        state = solution.sample(
+            self.part,
+            samples_per_element=self.samples_per_element,
+            angles=self.angles,
+            region=self.region,
+        )
+        targets = self._targets()
+        values = np.stack([p._read(state) for p in targets])
+        if not np.isfinite(values).all():
+            raise ArithmeticError("Nonfinite samples in peak search.")
+        j = int(self._indices(values.ravel()))
+        f, e, i, a = np.unravel_index(j, values.shape)
+        probe = replace(
+            targets[f],
+            u=float(state.u[e, i, a]),
+            theta=float(state.theta[e, i, a]),
+            side="left" if i == self.samples_per_element - 1 else "right",
+        )
+        return float(values.flat[j]), probe
+
+    def __call__(self, solution: Solution | HarmonicSolution) -> float:
+        """Read the signed governing sample from one equilibrium."""
+        return self.find(solution)[0]

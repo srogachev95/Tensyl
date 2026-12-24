@@ -313,3 +313,57 @@ def test_refinement_keeps_false_negative_and_compares_like_for_like():
         trade.solve(case, candidates=[1], stop=2)
     with pytest.raises(ValueError, match="increasing"):
         trade.refinement(case, candidates=[1], factors=(1, 3, 2))
+
+
+def test_moving_peaks_cover_both_faces_limits_and_failed_cases():
+    pop = study()
+    load = ts.Case(name="operating", pressure=5e4, delta_temperature=-30.0)
+    peaks = {
+        "tip": ts.Peak("barrel", "axial_stress", member="stringer"),
+        "ring": ts.Peak("barrel", "axial_stress", member="ring", fiber="inward", criterion="min"),
+        "shell": ts.Peak("barrel", "von_mises"),
+        "head": ts.Peak("aft", "von_mises", samples_per_element=7),
+        "back": ts.Peak("forward", "sigma11", criterion="min"),
+        "force": ts.Peak("barrel", "N22", criterion="max"),
+        "shape": ts.Peak("barrel", "radial"),
+        "strain": ts.Peak("aft", "strain22"),
+    }
+    data = pop.solve(load, probes=peaks, size=4)
+    assert data["tip.side"].dtype == pl.String and data["tip.fiber"].dtype == pl.String
+    assert "shape.fiber" not in data.columns and data["tip.u"].null_count() == 3
+    # Distinguish genuine migration from the mirrored location on a
+    # fore-aft symmetric barrel.
+    u = data["shell.u"].drop_nulls().to_numpy()
+    assert np.ptp(np.minimum(u, 1 - u)) > 1.0e-3
+    for row in data.filter("valid").iter_rows(named=True):
+        state = pop.design(row["candidate"]).solve(load)
+        for key, peak in peaks.items():
+            value = row[key]
+            assert value == pytest.approx(peak(state), rel=1.0e-9, abs=1.0e-11)
+            fixed = ts.Probe(
+                peak.part,
+                peak.quantity,
+                u=row[key + ".u"],
+                side=row[key + ".side"],
+                member=peak.member,
+                fiber=row.get(key + ".fiber"),
+            )
+            # Re-locating a sample inside a short element incurs roundoff.
+            assert fixed(state) == pytest.approx(value, rel=2.0e-9, abs=1.0e-11)
+    result = pop.refinement(load, candidates=[4], probes={"tip": peaks["tip"]}, factors=(1, 2))
+    assert result["tip.change"][1] == pytest.approx(result["tip"][1] - result["tip"][0])
+    with pytest.raises(ValueError, match="collide"):
+        pop.solve(load, probes={"head": peaks["head"], "head.u": peaks["strain"]})
+    with pytest.raises(ValueError, match="axisymmetric"):
+        pop.solve(load, probes={"edge": ts.Peak("barrel", "radial", region="land")})
+
+
+def test_peak_catalog_keeps_the_missing_features_null_and_all_ids():
+    pop = tank().designs({"barrel": ts.SectionSweep([ts.prepare(SKIN), ts.prepare(GRID)])})
+    rib = ts.Peak("barrel", "axial_stress", member="stringer")
+    out = pop.solve(ts.Case(name="tension", pressure=5e4), probes={"rib": rib}, size=1)
+    assert out["diagnostic"].to_list() == ["rib.unavailable", ""]
+    for col in ("rib", "rib.u", "rib.side", "rib.fiber"):
+        assert out[col][0] is None and out[col][1] is not None
+    with pytest.raises(ValueError, match="criterion|magnitude"):
+        ts.Peak("wall", "M11", criterion="none")  # ty: ignore[invalid-argument-type]

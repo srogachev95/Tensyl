@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from tensyl.shells.loads import Case
-from tensyl.shells.probe import Probe
+from tensyl.shells.probe import Peak, Probe
 from tensyl.walls.population import (
     Population,
     Rows,
@@ -127,7 +127,7 @@ class DesignSweep:
         self,
         cases: Case | Iterable[Case],
         *,
-        probes: Mapping[str, Probe] | None = None,
+        probes: Mapping[str, Peak | Probe] | None = None,
         orders: Iterable[int] | None = None,
         candidates: Iterable[int] | None = None,
         size: int = 32,
@@ -146,7 +146,7 @@ class DesignSweep:
         import polars as pl
 
         from tensyl.shells._batch import StabilityScan, equilibrate, inputs
-        from tensyl.shells._batch_probe import locate, readings
+        from tensyl.shells._batch_probe import peak_columns, prepare_queries, readings
         from tensyl.shells._newton import controls
 
         items = (cases,) if isinstance(cases, Case) else tuple(cases)
@@ -174,7 +174,8 @@ class DesignSweep:
         stop = len(self) if stop is None else stop
         self._interval(start, stop)
         probes = {} if probes is None else probes
-        locations = locate(self.model, probes)
+        locations = prepare_queries(self.model, probes)
+        columns = peak_columns(probes)
         reserved = set(self._batch(np.array([start])).columns())
         reserved.update(
             ("case", "iterations", "residual", "correction", "converged", "positive_definite")
@@ -182,6 +183,7 @@ class DesignSweep:
         scan = None if orders is None else StabilityScan(self.model, items, orders)
         if scan is not None:
             reserved.update(("checked_orders", "nonpositive_orders", "orders_positive"))
+        reserved.update(columns)
         if reserved.intersection(probes):
             raise ValueError(
                 f"Probe names collide with columns {sorted(reserved.intersection(probes))}."
@@ -223,7 +225,7 @@ class DesignSweep:
                 ],
             )
             data.update(results)
-            schema = {"positive_definite": pl.Boolean}
+            schema = {"positive_definite": pl.Boolean, **columns}
             if scan is not None:
                 failed = scan.evaluate(coefficients, group, state)
                 data["checked_orders"] = [
@@ -247,7 +249,7 @@ class DesignSweep:
         self,
         cases: Case | Iterable[Case],
         *,
-        probes: Mapping[str, Probe] | None = None,
+        probes: Mapping[str, Peak | Probe] | None = None,
         orders: Iterable[int] | None = None,
         candidates: Iterable[int] | None = None,
         size: int = 32,
@@ -281,7 +283,7 @@ class DesignSweep:
         *,
         candidates: Iterable[int],
         factors: Iterable[int] = (1, 2, 4),
-        probes: Mapping[str, Probe] | None = None,
+        probes: Mapping[str, Peak | Probe] | None = None,
         orders: Iterable[int] | None = None,
         size: int = 8,
         steps: int = 1,
@@ -290,7 +292,7 @@ class DesignSweep:
     ) -> pl.DataFrame:
         """Replay selected IDs at increasing meridional resolution, keeping all levels.
 
-        Compare consecutive levels at the same physical probes and orders.
+        Compare levels using the same queries and orders. Peaks can move.
         Changes are signed in the response units. A missing solve has no
         comparison. Agreement at two levels does not certify convergence.
         """
@@ -315,7 +317,9 @@ class DesignSweep:
             "sign_changed",
             *(name + ".change" for name in probes),
         }
-        if set(probes) & reserved:
+        from tensyl.shells._batch_probe import peak_columns
+
+        if (set(probes) | set(peak_columns(probes))) & reserved:
             raise ValueError("Reserved probe name in refinement study.")
         tables = []
         for f in factors:

@@ -190,3 +190,31 @@ def test_probe_identity_and_feature_requirements():
         ts.Probe("wall", "N11", u=-0.1)
     with pytest.raises(ValueError, match="Unknown quantity"):
         ts.Probe("wall", "stress", u=0.2)
+
+
+def test_peak_signed_linear_limit_and_angular_sector_replay():
+    plate = barrel(ts.Skin(thickness=T, material=AL))
+    solution = plate.solve(PRESSURE, geometry="linear")
+    # A constant radial motion w gives e=w/R and k=w/R². Minimize
+    # (A*e² + D*k²)/2 - p*w, then read the outer-fiber stress at z=t/2.
+    radius = 2.0
+    expected = (
+        PRESSURE.pressure * radius / T * (1 + T / (2 * radius)) / (1 + T**2 / (12 * radius**2))
+    )
+    assert ts.Peak("wall", "sigma22")(solution) == pytest.approx(expected, rel=1.0e-10)
+    land = ts.Land(section=ts.prepare(ts.Skin(thickness=1.5 * T, material=AL)), count=4, width=0.4)
+    model = barrel(GRID, clamp=True).fourier(orders=[0, 2, 4, 6, 8], lands={"wall": land})
+    state = model.solve(
+        ts.Case(name="oval"), loads=[ts.RingLoad(at="end", order=2, cosine=(0.0, 200.0, 0.0))]
+    )
+    envelope = state.strength()
+    for region in ("acreage", "land"):
+        p = ts.Peak("wall", "sigma11", region=region, criterion="min")
+        value, probe = p.find(state)
+        assert value < 0.0 and probe.region == region
+        assert probe(state) == pytest.approx(value, rel=1.0e-10)
+        table = envelope.filter(region=region, quantity="sigma11")
+        assert table["value"].min() == pytest.approx(value, rel=1.0e-12)
+    absent = ts.Peak("wall", "axial_stress", member="ring", region="land")
+    with pytest.raises(ValueError):
+        absent(state)

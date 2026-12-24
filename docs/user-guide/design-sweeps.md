@@ -249,3 +249,37 @@ orders. A comparison without two resolved results is null.
 
 On a single model, `model.refine(2)` prepares the doubled mesh. Repeat
 a full buckling path and check nearby competing orders on a finalist.
+
+
+### Follow a stress peak when it moves
+
+A fixed station can become unconservative when a change of gauge moves
+the maximum. Mix `Peak` and `Probe` targets in the same nonlinear solve.
+
+```python
+targets = {
+    "skin": ts.Peak("barrel", "von_mises", samples_per_element=6),
+    "compression": ts.Peak("barrel", "axial_stress", member="stringer", criterion="min"),
+    "centre": ts.Probe("barrel", "N22", u=0.5),
+}
+rows = trade.solve(cases, probes=targets)
+print(rows.select("candidate", "case", "skin", "skin.u", "skin.side", "skin.fiber"))
+```
+
+Each peak covers one part, all meridional elements and both limits
+at a node. The default `criterion="magnitude"` keeps the **signed** value
+of largest magnitude. Use `"min"` for the most negative result and
+`"max"` for the most positive. Specify a single fiber or omit it to
+include both skin faces or both extreme fibers of one named member.
+`.u`, `.side` and where applicable `.fiber` locate that sample. An absent
+feature produces a null value and location, plus a diagnostic. Queries
+on the same part share one strain evaluation at each sampling density.
+
+For one solved field, `value, station = targets["skin"].find(solution)`
+gives a signed value and a fixed `Probe` that replays it. In the coupled
+model the probe also retains the angle. On a part with lands, request
+each region separately with `region="land"` or `region="acreage"`.
+A tie selects the first sample. Check mesh and sample convergence. A
+derivative evaluated with `station` holds that station fixed. Check for
+near ties and switch of the controlling location before using it to size
+the structure.
