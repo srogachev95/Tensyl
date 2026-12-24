@@ -38,3 +38,29 @@ def test_plain_thin_land_at_fixed_order(monkeypatch):
     state = model.solve(w.INCREMENT, geometry="linear")
     load = state.linear_buckling(orders=range(49))
     np.testing.assert_allclose(1000 / load.reciprocal, samples()["Fourier", "48", 0.2], rtol=2e-6)
+
+
+def test_production_matrix_preserves_qualification_gaps():
+    import json
+
+    path = Path(__file__).parents[1] / "benchmarks/enriched_lands.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(rows) == 54 and len({r["revision"] for r in rows}) == 1
+    assert len([r for r in rows if r["NASA"] and r["cutoff"] >= 48]) == 12
+    matrix = {
+        r["thickness"]: r
+        for r in rows
+        if r["design"] == 1
+        and r["side"] == "inward"
+        and r["cutoff"] == 48
+        and r["width"] == 4
+        and not r["eccentricity"]
+    }
+    assert len(matrix) == 6
+    for t, row in matrix.items():
+        assert row["estimate"] == pytest.approx(samples()["Patches", "8+20", t], abs=1.0)
+    assert matrix[0.3]["estimate"] < 2680 < matrix[0.325]["estimate"]
+    assert min(matrix[t]["motion"] for t in (0.30, 0.325)) > 0.001
+    for r in rows:
+        if r["NASA"] and r["width"] and r["side"] == "outward":
+            assert r["estimate"] < 0.98 * r["NASA"]

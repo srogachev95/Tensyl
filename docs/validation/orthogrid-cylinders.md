@@ -270,3 +270,62 @@ At order 48 ordinary Fourier gives the 0.300 in land an 18.25 kip advantage
 over 0.325 in. The polynomial check favors 0.325 in by 20.49 kip. Test the
 direction of this change alongside the load on the nominal drawing. The
 outward discrepancy in the smeared comparison remains open.
+
+## Bonded edge functions on the same meridian
+
+The production comparison at revision `dbefef0` uses 24 elements,
+a 1,000 kip compression increment and all trial orders through 48 on
+the landed drawings. The table reports estimates in kip from the
+linearized pencil. The NASA columns use the smeared STAGS calculations
+in Tables 2.1 and 6.2 cited above.
+
+| Design | Inward | NASA inward | Outward | NASA outward |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,693.05 | 2,693 | 3,907.18 | 4,077 |
+| 2 | 4,324.34 | 4,326 | 6,235.34 | 6,532 |
+| 3 | 598.24 | 599 | 861.62 | 888 |
+
+The outward shortfall remains for all three drawings. The source model,
+element idealization and numerical resolution still need separate
+investigation. These comparisons do not supply a knockdown factor.
+
+| Design 1 inward gauge (in) | Order 24 (kip) | Order 48 (kip) | Order 48 pickup |
+| ---: | ---: | ---: | ---: |
+| 0.200 | 2,585.62 | 2,585.53 | 1.42963 |
+| 0.250 | 2,626.70 | 2,626.58 | 1.77891 |
+| 0.300 | 2,672.72 | 2,672.58 | 2.12839 |
+| 0.325 | 2,693.20 | 2,693.05 | 2.30337 |
+| 0.350 | 2,710.76 | 2,710.57 | 2.47852 |
+| 0.400 | 2,734.87 | 2,734.67 | 2.82925 |
+
+The 0.300 and 0.325 in estimates straddle an illustrative 2,680 kip
+requirement. Their separation at order 48 is 20.47 kip. Both still
+exceed the default relative motion check when tested through order 72.
+Across all 48 patterned runs, 39 exceed 0.001 on this check, even though
+all correction work fractions are below 0.0001. Keep these estimates
+for comparison. They cannot establish a verified design choice.
+
+The 54 records in `benchmarks/enriched_lands.jsonl` include the six
+uniform baselines, the landed cases and the width, thickness and offset
+variations. Each row retains its revision, elapsed seconds and process
+peak resident bytes so far. The first order-48 gauge took 9.53 s, including
+compilation for the new shapes. The next five took 2.21 to 3.12 s each.
+Order 48 used 3,450 equilibrium coordinates before constraints. The
+full process peaked at 5.19 GB. Perturbation vectors are larger because
+their modes can break the sixfold symmetry. Run the following from the
+repository root to regenerate the comparison.
+
+```bash
+VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 uv run python benchmarks/enriched_lands.py
+```
+
+### Independent nonlinear checks
+
+`tests/test_enriched_path.py` applies −12,000 Pa times a load factor to
+an eight-element cylinder with a 2 m radius, 16 m length and 10 mm skin.
+Two 240 mm wide strips replace the skin with 8 mm stock. The order-six
+cyclic and full-circle searches bracketed the order-three loss between
+0.83496 and 0.83594. Continuation gave 0.83590. With ordinary waves
+through 48 the bracket was 0.83789 to 0.83887. This checks two angular
+representations and the search path on one mesh. Both calculations
+use the same elastic shell kinematics.
