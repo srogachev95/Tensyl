@@ -88,3 +88,47 @@ triad. A rigid junction shares translation and rotation while allowing
 different side stretches and shears. Each exposed cut needs an explicit
 `Edge` or elastic `Attachment` to ground. See
 [the stability check](../theory/branched-shells.md).
+
+## Load two tanks
+
+Use one pressure datum for the tanks and their surroundings. These examples
+use metres, seconds, kilograms, pascals and newtons. Positive prescribed
+acceleration is toward larger x, so liquid settles aft. The head at a wet
+point is density times acceleration times (level − x).
+
+```python
+case = ts.Case(
+    name="ascent", acceleration=12, ambient_pressure=90000,
+    cavities={
+        "aft": ts.Fill(density=900, fraction=0.5, ullage_pressure=180000),
+        "forward": ts.Pressure(pressure=160000, gradient=-12000),
+    },
+)
+wet = model.solve(case)
+print(wet.liquids["aft"])
+print(wet.pressure("dome", u=0.5))
+print(wet.connection("mount").reaction[:, 0] * 2*np.pi)
+```
+
+The aft inventory starts at π m³. Give exactly one of mass, volume or
+fraction. The default `fill_control="fixed_mass"` updates the level as the
+shell deforms. With `"fixed_level"` the reference level stays fixed in
+space and the liquid mass can change. At zero acceleration only gas pressure
+acts. A completely full tank requires prescribed pressure. There is no
+sealed-liquid constraint, slosh, lateral acceleration or gas law. To include
+shell inertia set `dry_inertia=True`. Supply additional ring masses in
+`masses`. The solver does not apply liquid inertia twice.
+
+Use `Pressure(pressure=p, head=...)` for ullage plus direct head. A gradient
+acts at current x. A `Profile` uses reference x with a value at every station
+for linear interpolation or one per interval for steps. A shared wall sees
+the signed sum of the two face contributions. An omitted cavity is at
+ambient pressure. A named `walls` entry replaces the net pressure, while
+`increments` adds a uniform differential. A ring seal bridges the two
+moving surfaces across a gap. Name the required seals on the cavity.
+
+On a cut barrel supply `ends={"mount": "closed", "common": "closed"}`
+with `walls={"first": p}` for planar, pressure-loaded virtual disks.
+Choose `"wall_only"` individually to omit a disk. The end thrust on a
+circular cylinder is then absent at that end. A tapered wall still has
+axial pressure work. A free edge may give a nonsymmetric tangent.

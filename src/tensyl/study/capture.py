@@ -161,7 +161,22 @@ def capture(
     for case in cases:
         if not isinstance(case, ts.Case):
             raise TypeError("Supply an iterable of Case objects.")
-        params = asdict(case)
+        if case.stage_inputs:
+            raise ValueError("Use the stage study format for stage loads.")
+        params = {
+            k: v
+            for k, v in asdict(case).items()
+            if k
+            in (
+                "name",
+                "pressure",
+                "pressure_gradient",
+                "delta_temperature",
+                "caps",
+                "extension",
+                "axial_force",
+            )
+        }
         name = params.pop("name")
         if name in states:
             raise ValueError(f"Duplicate case name {name!r}.")

@@ -235,6 +235,8 @@ class PreparedAssembly:
     def _check_case(self, case: Case):
         if not isinstance(case, Case):
             raise TypeError("Supply a Case or use solve_many for an envelope.")
+        if case.stage_inputs:
+            raise ValueError("Use a named ring assembly for stage loads.")
         if (case.pressure or case.pressure_gradient) and not self.assembly.closed and not case.caps:
             raise ValueError("Pressure on an open cut requires caps=True for sealed planar ends.")
         if case.pressure_gradient and not any(

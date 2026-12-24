@@ -111,6 +111,7 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
+from tensyl.shells.fluids import Fill, InventoryError, Pressure, Profile
 from tensyl.shells.lands import Land
 from tensyl.shells.loads import (
     BendingMoment,
@@ -164,6 +165,10 @@ __all__ = [
     "RingReaction",
     "ConvergenceError",
     "Case",
+    "Pressure",
+    "Profile",
+    "Fill",
+    "InventoryError",
     "Edge",
     "Assembly",
     "Attachment",

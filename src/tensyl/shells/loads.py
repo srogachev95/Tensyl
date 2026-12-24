@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from math import cos, pi, sin
 from typing import Literal, NamedTuple
 
@@ -11,6 +12,7 @@ from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number
 from tensyl.core.typing import FloatArray
+from tensyl.shells.fluids import Fill, Pressure, Profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +104,51 @@ class Case:
     axial_force: float = 0.0
     extension: float = 0.0
     delta_temperature: float = 0.0
+    cavities: Mapping[str, Fill | Pressure | float] = field(default_factory=dict)
+    walls: Mapping[str, Pressure | Profile | float] = field(default_factory=dict)
+    ends: Mapping[str, str] = field(default_factory=dict)
+    acceleration: float = 0.0
+    ambient_pressure: float = 0.0
+    fill_control: Literal["fixed_mass", "fixed_level"] = "fixed_mass"
+    dry_inertia: bool = False
+    masses: Mapping[str, float] = field(default_factory=dict)
+    increments: Mapping[str, float] = field(default_factory=dict)
+
+    @property
+    def stage_inputs(self):
+        return bool(
+            self.cavities
+            or self.walls
+            or self.ends
+            or self.acceleration
+            or self.dry_inertia
+            or self.ambient_pressure
+            or self.masses
+            or self.increments
+        )
 
     def __post_init__(self) -> None:
+        if self.fill_control not in ("fixed_mass", "fixed_level"):
+            raise ValueError("Choose fixed_mass or fixed_level.")
+        if self.masses and not self.dry_inertia:
+            raise ValueError("Set dry_inertia=True for attached masses.")
+        for key in ("acceleration", "ambient_pressure"):
+            finite_number(getattr(self, key), name=key)
+        for key in ("cavities", "walls", "ends", "masses", "increments"):
+            object.__setattr__(self, key, dict(getattr(self, key)))
+        for value in self.masses.values():
+            if finite_number(value, name="mass") < 0:
+                raise ValueError("Mass cannot be negative.")
+        for v in self.increments.values():
+            finite_number(v, name="pressure increment")
+        for key in ("cavities", "walls"):
+            for label, v in getattr(self, key).items():
+                if isinstance(v, Fill) and key == "cavities":
+                    continue
+                if isinstance(v, Profile) and key == "walls":
+                    continue
+                if not isinstance(v, Pressure):
+                    finite_number(v, name=label)
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("A case needs a nonempty name.")
         if not isinstance(self.caps, bool):

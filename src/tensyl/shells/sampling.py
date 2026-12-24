@@ -307,6 +307,12 @@ class FieldQueries:
             )
             displacement = field[..., 0, :]
             pressure = _readonly(_pressure(self, profile.x[..., None], ref[:, :, None, :], field))
+        evaluation: Any = getattr(self, "evaluation", None)
+        if evaluation is not None:
+            x0 = grid(profile.x)
+            pressure = evaluation.work.at(part, x0, x0 if linear else x0 + displacement[..., 0])[
+                "total"
+            ]
         state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],

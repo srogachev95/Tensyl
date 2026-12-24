@@ -12,7 +12,8 @@ from scipy.sparse import diags, kron
 from tensyl.shells import _harmonics, _kernel
 from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._junction import Coordinates
-from tensyl.shells._spans import scatter, symmetric
+from tensyl.shells._pressure import Boundary, PressureWork
+from tensyl.shells._spans import Partition, scatter, symmetric
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
 from tensyl.shells.solution import ShellState, _strain, station
@@ -58,6 +59,7 @@ class PreparedStage:
             self._mesh.indices[:, :, None] * self.width + np.arange(self.width)
         ).reshape(len(self._mesh.indices), -1)
         self.quadrature = quadrature
+        self.boundary = Boundary(self)
 
     def fourier(self, orders):
         return PreparedStage(
@@ -105,7 +107,7 @@ class PreparedStage:
                 f[ids, i + 1] += 0.5 * amp * np.sin(a.phase)
         return f
 
-    def _evaluate(self, q, case, applied, linear=False):
+    def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
         m = self._mesh
         w = self.width
         c = self.coordinates
@@ -126,12 +128,18 @@ class PreparedStage:
         size = m.size * w
         raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
         stiffness = scatter(self.indices, K, size)
+        if fill is None:
+            _, fill = self.boundary.prepare(case)
+        work = PressureWork(self.boundary, case, mapping.raw, fill, scale)
+        raw -= work.force
+        if not linear:
+            stiffness = stiffness - work.derivative()
         J = mapping.derivative()
-        H = mapping.curvature(raw)
+        H = mapping.curvature(raw if not linear else np.zeros_like(raw))
         internal = J.T @ raw.ravel()
         tangent = J.T @ stiffness @ J + mapping.second(H) + self.spring
         residual = internal + self.spring @ q.ravel() - applied.ravel()
-        return Evaluation(mapping, raw, H, tangent.tocsc(), residual, applied, stiffness)
+        return Evaluation(mapping, raw, H, tangent.tocsc(), residual, applied, stiffness, work)
 
     def solve(
         self,
@@ -164,7 +172,16 @@ class PreparedStage:
             raise ValueError("Restart on the same preparation.")
         loads = tuple(loads)
         applied = self._actions(loads)
-        T, partition = self.coordinates.restriction(self.orders)
+        planar, fill = self.boundary.prepare(case)
+        if case.dry_inertia:
+            for name, mass in case.masses.items():
+                applied[self.coordinates.rings[name][0], 0] -= (
+                    mass * case.acceleration / (2 * np.pi)
+                )
+        T, partition = self.coordinates.restriction(self.orders, planar)
+        if fill and case.fill_control == "fixed_mass":
+            # The free level couples distant shell interiors.
+            partition = Partition((np.arange(T.shape[1]),), np.array([], int))
         if not T.shape[1]:
             raise ValueError("No free coordinates.")
         x = np.zeros(T.shape[1])
@@ -174,14 +191,24 @@ class PreparedStage:
         def evaluate(y, scale):
             q = np.asarray(T @ y).reshape(-1, self.width)
             e = self._evaluate(
-                q, replace(case, delta_temperature=scale * case.delta_temperature), applied * scale
+                q,
+                replace(case, delta_temperature=scale * case.delta_temperature),
+                applied * scale,
+                geometry == "linear",
+                fill=fill,
+                scale=scale,
             )
             return e, T.T @ e.residual
 
         iterations = 0
         for scale in np.linspace(1 / steps, 1.0, steps):
             e, r = evaluate(x, scale)
-            norm = max(np.linalg.norm(applied) * scale, np.linalg.norm(r), 1.0e-12)
+            norm = max(
+                np.linalg.norm(applied) * scale,
+                np.linalg.norm(r),
+                np.linalg.norm(e.work.force),
+                1.0e-8,
+            )
             for _ in range(max_iterations):
                 K = (T.T @ e.tangent @ T).tocsc()
                 if np.linalg.norm(r) <= tolerance * norm:
@@ -227,7 +254,8 @@ class Evaluation:
     tangent: Any
     residual: np.ndarray
     applied: np.ndarray
-    physical: Any = None
+    physical: Any
+    work: Any
 
 
 @dataclass(eq=False)
@@ -286,8 +314,26 @@ class StageSolution(FieldQueries):
             _readonly(pos.radius),
             _readonly(disp.reshape(coords.shape + (3,))),
             _readonly(angles),
-            _readonly(np.zeros_like(coords)),
+            _readonly(
+                self.evaluation.work.at(
+                    part,
+                    pos.x,
+                    pos.x
+                    if self.geometry == "linear"
+                    else pos.x + disp[:, 0].reshape(coords.shape),
+                )["total"]
+            ),
         )
+
+    def pressure(self, part, *, u, theta=0.0):
+        """Resolved side pressures, test increment and signed differential."""
+        state = self.at(part, u=u, theta=theta)
+        x = state.x if self.geometry == "linear" else state.x + state.axial
+        return self.evaluation.work.at(part, state.x, x)
+
+    @property
+    def liquids(self):
+        return self.evaluation.work.liquids
 
     def connection(self, name):
         return Connection(self, name)
