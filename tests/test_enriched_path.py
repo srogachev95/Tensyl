@@ -187,3 +187,35 @@ def test_suction_first_loss_on_a_bonded_two_strip_shell():
         vacuum, orders=range(49), intervals=2, cyclic=True, rtol=0.002, tolerance=1.0e-8
     )
     assert ordinary.factor == pytest.approx(scan.factor, rel=0.006)
+
+
+def test_patterned_cap_refines_a_failed_load_step_before_a_turn():
+    """A failed pressure increment must not masquerade as the first instability."""
+    from dataclasses import replace
+
+    base, test = fixture(elements=5)
+    cap = base.assembly.parts["cap"]
+    insert = ts.Land(
+        section=ts.prepare(ts.Skin(thickness=0.00205, material=cap.section.wall.material)),
+        count=1,
+        span=0.25,
+        start=0.3,
+        end=0.85,
+    )
+    stage = ts.Assembly({"cap": replace(cap, regions=(insert,))}, rings={}).prepare(
+        supports={"cap.end": ts.Edge.clamped()}
+    )
+    run = stage.capability(test, steps=2, accuracy=ts.Accuracy(max_order=5))
+    low, high = run.convergence.history
+    assert low["outcome"] == high["outcome"] == "turning_point"
+    assert low["rejected"] and high["rejected"]
+    # Check the signs of virtual work on each side, independent of the pressure estimate.
+    assert len(run.modes) == 1
+    before, after = run.modes[0].work
+    assert before > 0 > after
+    assert high["drift"] < 0.005
+    assert high["mode_errors"][0] == pytest.approx(high["mode_errors"][1], rel=1e-6)
+    # The mode still reaches the upper search boundary.
+    assert "coupled_basis_edge" in run.findings
+    assert run.critical is None and run.status == "unresolved"
+    assert run.convergence.quantity("critical")["estimate"] == run.event.load

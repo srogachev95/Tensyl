@@ -318,7 +318,14 @@ def search(
                 f, state = branch.step(a, b, -0.5)
             else:
                 f = (a.factor + b.factor) / 2
-                state = path.solve(f, a.state)
+                try:
+                    state = path.solve(f, a.state)
+                except ConvergenceError as exc:
+                    # The high-load solution may lie on another branch.
+                    # Return to the last stable secant. A failed Newton
+                    # step supplies neither a negative mode nor a bound.
+                    result.rejected.append((f, str(exc)))
+                    return False
             # A mode can restabilize before the upper sample, or Newton
             # can switch branches. Never prune the other orders here.
             mid = inspect(f, state)
@@ -334,6 +341,7 @@ def search(
         if low.losses:
             raise ArithmeticError("Earlier loss detected in refinement. Reduce step size.")
         _verify(result, low, high, fold=arc and 0 in high.losses)
+        return True
 
     def run(branch):
         start = inspect(0.0, path.solve(0.0))
@@ -350,8 +358,11 @@ def search(
         step = min(1 / (steps * 2), limit / 2)
         remaining = continuation
         arc = False
+        interrupted = False
         for _ in range(steps * 8 + continuation + 80):
             if result.event is None and b.factor >= limit * (1.0 - 1e-13):
+                if interrupted:
+                    raise ConvergenceError("A rejected event bracket remains unverified.")
                 result.status = "tested_bound"
                 return
             if result.event is not None:
@@ -409,7 +420,12 @@ def search(
                     raise ArithmeticError("Turning point has no verified stability crossing.")
             if result.event is None:
                 if c.losses:
-                    bracket(branch, b, c, arc)
+                    if not bracket(branch, b, c, arc):
+                        interrupted = True
+                        step *= 0.5
+                        if step < 1.0e-12:
+                            raise ConvergenceError("Event subdivision exhausted.")
+                        continue
                 else:
                     result.last_stable = c
             elif set(c.losses) != set(b.losses):

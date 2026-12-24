@@ -195,3 +195,26 @@ uv run python benchmarks/patterned_stage.py seams
 uv run python benchmarks/patterned_stage.py seams --enrichment fixed
 uv run python benchmarks/enriched_sweep.py
 ```
+
+## A pressure step near a turn
+
+The patterned cap check in `tests/test_enriched_path.py` uses a 1 m
+sphere cut at 0.16 rad, with five elements, a clamped rim, a 2 mm
+skin, E = 70 GPa and ν = 0.3. A single 0.25 rad strip from meridian
+fraction 0.30 to 0.85 increases the local thickness to 2.05 mm.
+The incremental pressure acts on the wall. The rim reacts the thrust.
+
+A large load step found a negative tangent. The next load-controlled
+solve failed inside the proposed bracket. Tensyl retains the rejection,
+returns to the last stable point and reduces the step. Bordered
+continuation can then follow the turn. An abandoned event bracket
+prevents reporting a passed load limit.
+
+The search through order 3 indicated −256.73 kPa. Through order 5 it
+indicated −256.55 kPa. The work of the candidate mode changed sign
+across the bracket. Its relative residual in a wider work test through
+order 7 was 0.00352. Although the load changed by only 0.07%, the
+motion in the highest retained wave still triggered
+`coupled_basis_edge`. This example returns `unresolved`. Its purpose is
+to exercise recovery and the independent mode check. It does not
+establish an allowable external pressure.
