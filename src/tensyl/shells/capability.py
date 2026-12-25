@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from math import fsum
 from typing import Any
 
 import numpy as np
 
 from tensyl.shells._sizing import ALLOWANCE
-from tensyl.shells.loads import Case, Edge
+from tensyl.shells.loads import Case
 from tensyl.shells.topology import Action
 
 
@@ -227,6 +228,7 @@ class Path:
         self.loads = tuple(loads)
         self.fixture = {}
         if isinstance(test, DeltaPressure):
+            from tensyl.shells._junction import support_directions
             from tensyl.shells._pressure import cuts
 
             graph = model.layout
@@ -249,6 +251,9 @@ class Path:
                     if test.ends.get(graph.ends.get(end)) != "closed":
                         area += sign * np.pi * radius**2
                 areas[part] = float(area)
+            net = fsum(areas.values())
+            if abs(net) <= 16 * np.finfo(float).eps * fsum(map(abs, areas.values())):
+                net = 0.0
             paths = (
                 (test.reaction,) if isinstance(test.reaction, str) else tuple(test.reaction or ())
             )
@@ -262,15 +267,11 @@ class Path:
                     raise ValueError(
                         "Choose a balancing rim on the selection or name reaction supports."
                     )
-            elif not paths and any(abs(a) > 0 for a in areas.values()):
+            elif not paths and net:
                 raise ValueError("Specify the axial reaction path for pressure thrust.")
             supports = set()
             for name, edge in model.supports.items():
-                if isinstance(edge, Edge):
-                    axial = edge.axial
-                else:
-                    axial = edge.rigid[0] or edge.stiffness[0, 0] > 0
-                if axial:
+                if support_directions(edge)[0]:
                     supports.add(name)
             if model.restraint is not None:
                 supports.update(model.restraint.cuts)
@@ -278,7 +279,7 @@ class Path:
                 raise ValueError(f"Name the axial reaction supports {sorted(supports)}.")
             self.fixture = dict(
                 areas=areas,
-                thrust=sum(areas.values()) * self.scale,
+                thrust=net * self.scale,
                 reaction=paths,
                 balance_at=test.balance_at,
                 cap_areas={

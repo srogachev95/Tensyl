@@ -362,6 +362,19 @@ class PreparedStage:
             residual = residual + self.restraint.residual(q)
         return Evaluation(mapping, raw, H, tangent.tocsc(), residual, applied, stiffness, work)
 
+    def force_scale(self, evaluation, case, fraction, metric) -> float:
+        """Reference actions per radian, independent of the Newton seed and mesh density."""
+        m = self._mesh
+        radius = float(m.nodes[:, 1].max())
+        return max(
+            float(np.max(abs(evaluation.applied.ravel() / metric))),
+            float(np.max(abs(self.restraint.force.ravel() / metric))) if self.restraint else 0.0,
+            fraction * evaluation.work.peak * radius**2,
+            fraction * abs(case.delta_temperature) * float(np.max(abs(m.thermal[:, :3]))) * radius,
+            float(np.max(abs(evaluation.work.force))),
+            1.0e-8,
+        )
+
     def solve(
         self,
         case=None,
@@ -448,6 +461,8 @@ class PreparedStage:
             raise ValueError("Restart on the same preparation.")
         loads = tuple(loads)
         planar, fill = self.boundary.prepare(case)
+        if 1 in self.orders:
+            self.coordinates.check_tilt(planar, loads)
         applied = self._applied(case, loads)
         T, partition = self.coordinates.restriction(self.space.constraints, planar)
         if fill and case.fill_control == "fixed_mass":
@@ -473,23 +488,29 @@ class PreparedStage:
             )
             return e, T.T @ e.residual
 
+        metric = self.coordinates.metric(self.width)
+        # Pole ties identify coordinates with the same dimensions.
+        units = 1 / np.asarray(abs(T).T @ metric).ravel()
         iterations = 0
         for scale in np.linspace(1 / steps, 1.0, steps):
             e, r = evaluate(x, scale)
-            norm = max(
-                np.linalg.norm(applied) * scale,
-                np.linalg.norm(self.restraint.force) if self.restraint is not None else 0.0,
-                np.linalg.norm(r),
-                np.linalg.norm(e.work.force),
-                1.0e-8,
-            )
+            norm = self.force_scale(e, case, scale, metric)
             # The conjugate forces on narrow curvature functions scale
             # with their stiffness. Equilibrate rows by the initial
             # tangent diagonal for a consistent norm during line search.
-            row_scale = 1.0
+            d = np.sqrt(abs((T.T @ e.tangent @ T).diagonal()))
+            merit = 1 / np.where(d > 0, d, 1.0)
+            # Compare a stiff row to the median stiffness in length
+            # coordinates. A very short span amplifies cancellation in
+            # bending as h**-3. Never amplify a soft or vanishing pivot.
+            translations = d[units == 1.0]
+            typical = np.median(translations) if translations.size else 0.0
+            row_scale = np.minimum(units, typical * merit) if typical else units
+            # Limit the reduction to one decade so the physical balance
+            # remains within the banded solver's default tolerance.
+            row_scale = np.maximum(row_scale, units / 10)
             if self.space.knots:
-                d = np.sqrt(abs((T.T @ e.tangent @ T).diagonal()))
-                row_scale = 1 / np.where(d > 0, d, 1.0)
+                row_scale = merit
                 norm = max(
                     np.linalg.norm(row_scale * r),
                     np.linalg.norm(row_scale * (T.T @ e.applied.ravel())),
@@ -498,13 +519,20 @@ class PreparedStage:
                 )
             for _ in range(max_iterations):
                 K = (T.T @ e.tangent @ T).tocsc()
-                if np.linalg.norm(row_scale * r) <= tolerance * norm:
+                error = float(np.linalg.norm(row_scale * r, ord=np.inf) / norm)
+                if error == 0.0 and geometry != "linear":
                     break
                 try:
                     # benchmarks/stage.py: sparse LU beats per-span slicing at 40–320 elements.
                     update = full_solve(K, -r) if K.shape[0] <= 2048 else partition.solve(K, -r)
                 except np.linalg.LinAlgError as exc:
                     raise ConvergenceError("Singular stage. Check supports and releases.") from exc
+                if (
+                    geometry != "linear"
+                    and error <= tolerance
+                    and np.max(abs(update / units)) <= tolerance * self.assembly.length
+                ):
+                    break
                 iterations += 1
                 if geometry == "linear":
                     x = update
@@ -513,11 +541,14 @@ class PreparedStage:
                 for alpha in 0.5 ** np.arange(14):
                     trial = x + alpha * update
                     new, rr = evaluate(trial, scale)
-                    if np.linalg.norm(row_scale * rr) < np.linalg.norm(row_scale * r):
+                    if np.linalg.norm(merit * rr) < np.linalg.norm(merit * r):
                         e, r, x = new, rr, trial
                         break
                 else:
-                    raise ConvergenceError("Stage line search failed. Refine the load path.")
+                    raise ConvergenceError(
+                        f"Stage line search stalled at relative residual {error:.3g}. "
+                        "Check restraints, load increment and shortest elements."
+                    )
             else:
                 raise ConvergenceError("Stage iteration limit reached.")
         q = (T @ x).reshape(-1, self.width)
@@ -528,6 +559,20 @@ class PreparedStage:
             e.mapping.local = raw[self._mesh.indices]
             e.residual += e.tangent @ q.ravel()
             e.raw += (e.physical @ raw.ravel()).reshape(raw.shape)
+        error = float(np.linalg.norm(row_scale * r, ord=np.inf) / norm)
+        if not np.isfinite(error) or error > tolerance:
+            raise ConvergenceError(f"Stage relative residual {error:.3g} exceeds tolerance.")
+        # A frame choice must never provide a reaction. Restore its test
+        # equations, including the dependent hoop displacement at a pole.
+        if any(self.coordinates.gauges(n, planar) for n in self.orders):
+            U, _ = self.coordinates.restriction(self.space.constraints, planar, gauges=False)
+            free = (U.T @ e.residual) / (abs(U).T @ metric)
+            omitted = np.flatnonzero((abs(T).sum(axis=1).A1 == 0) & (abs(U).sum(axis=1).A1 > 0))
+            checks = U[omitted].nonzero()[1]
+            if np.max(abs(free[checks])) > 1e-8 * self.force_scale(e, case, 1, metric):
+                raise ValueError(
+                    "Unbalanced load on a free rigid motion. Supply a physical support."
+                )
         stable = partition.positive(K) if symmetric(K) else None
         return StageSolution(
             self,
@@ -537,7 +582,7 @@ class PreparedStage:
             q,
             e,
             iterations,
-            float(np.linalg.norm(row_scale * r) / norm),
+            error,
             stable,
         )
 

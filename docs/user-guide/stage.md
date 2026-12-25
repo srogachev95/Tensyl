@@ -159,7 +159,13 @@ for run in (isolated, loaded):
 The input is a change in differential pressure. For the installed test the
 ullage controls stay fixed. The hydrostatic contribution can still change as
 the structure moves. Specify all axial reaction supports when the wall carries
-net axial pressure thrust. The fixture reports the reference area and thrust.
+net axial pressure thrust. Tensyl sums the signed projected areas of all
+selected faces and closures. The heads of a closed tank cancel, so you can
+test the free tank without inventing a support. Use
+`DeltaPressure(target=tuple(tank.parts), through=-80000)` for a single
+closed vessel whose faces all point outward. The fixture reports each
+reference area and the resulting net thrust. See
+[rigid motion and equilibrium](../theory/branched-shells.md#a-free-vessel).
 The solution uses current area and the specified restraints. A closed disk
 is available only at a real cut. Naming a reaction support does not add a
 second force. Read actual support reactions at both ends of the bracket.

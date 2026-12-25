@@ -173,6 +173,7 @@ class PressureWork:
         self.case = case
         self.raw = raw
         self.scale = scale
+        self.peak = 0.0
         self.force = np.zeros_like(raw)
         self.liquids = {}
         self.axial = {}
@@ -285,7 +286,10 @@ class PressureWork:
         breaks = profile.stations if isinstance(profile, Profile) else ()
 
         def load(x, x0):
-            return p.at(x, x0) - ambient, p.gradient
+            pressure = p.at(x, x0) - ambient
+            if not skip:
+                self.peak = max(self.peak, float(np.max(np.abs(pressure), initial=0.0)))
+            return pressure, p.gradient
 
         area = 0.0
         for i, phi in enumerate(model.phi):

@@ -109,6 +109,16 @@ def _mesh(assembly, quadrature):
     return mesh, inner, poles, bound
 
 
+def support_directions(edge: Edge | Attachment) -> np.ndarray:
+    """Include finite foundation stiffness. Inter-branch springs move with the ring."""
+    if isinstance(edge, Edge):
+        return np.array([getattr(edge, d) for d in DIRECTIONS])
+    held = edge.rigid | (edge.stiffness.diagonal() > 0)
+    for _, arc in edge.arcs:
+        held |= support_directions(arc)
+    return held
+
+
 class Coordinates:
     """Compile physical coordinates once, without merging branch derivative slots."""
 
@@ -146,6 +156,9 @@ class Coordinates:
                 self.pad_names.append(owner)
 
         self.boundary = k
+        self.anchors = []
+        self.held = {}
+        self.frozen = False
         for name, ring in layout.rings.items():
             ids = k + np.arange(4)
             k += 4
@@ -159,6 +172,8 @@ class Coordinates:
             else:
                 raise TypeError(f"Supply Edge or Attachment for {name}.")
             self.fixed.extend(ids[held])
+            self.held[name] = support_directions(edge)
+            self.anchors.append((layout.points[ring.ends[0]][0], ring.radius, name, ids))
             for end in ring.ends:
                 law = ring.attachments.get(end, Attachment())
                 j = bound[end]
@@ -181,9 +196,47 @@ class Coordinates:
             k,
         )
 
-    def restriction(self, orders, planar=(), *, modal=False):
+    def metric(self, width: int) -> np.ndarray:
+        """Convert rotations and displacement slopes to length at the drawing scale."""
+        length = max(self.mesh.assembly.length, float(self.mesh.nodes[:, 1].max()))
+        scale = np.ones(self.size)
+        scale[: self.boundary][self.raw % 2 == 1] = length
+        scale[np.asarray(self.rows)[:, [3, 7, 8, 9]]] = length
+        return np.repeat(scale, width)
+
+    def gauges(self, n: int, planar=()) -> tuple[int, ...]:
+        """Choose a frame only for whole-body motions left free by the supports."""
+        if self.frozen or n > 1:
+            return ()
+        if not self.anchors:
+            # A single pole-to-pole shell has no attachment ring.
+            if n:
+                return tuple(j + 2 for j, _ in self.poles)
+            node = int(np.argmax(self.mesh.nodes[:, 1]))
+            return (0, 6 * node + 4)
+        _, _, _, anchor = max(self.anchors, key=lambda item: item[1])
+        axial, _, spin, rotation = np.any(list(self.held.values()), axis=0)
+        if n == 0:
+            return tuple(int(anchor[i]) for i, held in [(0, axial), (2, spin)] if not held)
+        pins = {x for x, _, name, _ in self.anchors if self.held[name][1:3].any()}
+        free = []
+        if not pins:
+            free.append(int(anchor[1]))
+        if not (axial or rotation or planar or len(pins) >= 2):
+            free.append(int(anchor[3]))
+        return tuple(free)
+
+    def check_tilt(self, planar, loads) -> None:
+        if any(a.axial for a in loads) and any(
+            ids[3] in self.gauges(1, planar) for ids in self.rings.values()
+        ):
+            raise ValueError(
+                "Order 1 under axial force needs a tilt restraint or two lateral supports."
+            )
+
+    def restriction(self, orders, planar=(), *, modal=False, gauges=True):
         # n >= 3 shares the same regularity constraints at a pole.
-        key = tuple(min(n, 3) for n in orders), tuple(planar), modal
+        key = tuple(min(n, 3) for n in orders), tuple(planar), modal, gauges, self.frozen
         if key in self._restrictions:
             return self._restrictions[key]
         width = 1 if modal else 2 * len(orders) - 1
@@ -192,6 +245,8 @@ class Coordinates:
         ties = []
         for i, n in enumerate(orders):
             cols = [0] if n == 0 or modal else [2 * i - 1, 2 * i]
+            if gauges:
+                mask[np.ix_(list(self.gauges(n, planar)), cols)] = False
             if n:
                 for name in planar:
                     mask[self.rings[name][0], cols] = False
@@ -200,6 +255,8 @@ class Coordinates:
                 mask[np.ix_(j + np.array(fixed), cols)] = False
                 if n in (1, 2):
                     keep, remove, d = (2, 4, 1.0) if n == 1 else (1, 5, tr)
+                    if not mask[j + keep, cols[0]]:
+                        continue
                     if modal:
                         ties.append((j + remove, j + keep, 1j * d))
                     else:

@@ -196,6 +196,8 @@ def extract(model, *parts, state=None, orders=()):
         supports.setdefault(k, Edge())
     options = dict(space=model.space, enrichment=model.enrichment, loads=model.pattern_loads)
     local = PreparedStage(kept, supports, model.quadrature, model.orders, **options)
+    # The omitted structure supplies the cut restraint, including the frame.
+    local.coordinates.frozen = True
     result = PreparedStage(
         kept, supports, model.quadrature, model.orders, local.coordinates, **options
     )

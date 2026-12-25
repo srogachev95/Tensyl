@@ -22,6 +22,41 @@ compares the full solution with interior back substitution. A diagonal
 two-coordinate example crosses zero in the interior with constant ring
 stiffness. Neither test by itself validates the shell interpolation.
 
+## A free vessel
+
+Changing the position of an unloaded tank costs no strain energy. A test of the
+full tangent would therefore give a zero pivot even on a sound vessel. Order
+zero contains axial translation and spin. Order one contains lateral translation
+and tilt in the two transverse planes. Tensyl chooses a reference for each of
+those motions left free by the supports. It checks the omitted balance equations
+after the solve. A load that needs a reaction there requires a physical support.
+For an axial dead load, restrain tilt or provide two lateral holds at distinct
+stations before testing order one.
+
+For equilibrium, divide moments and forces conjugate to slopes by the larger
+of the axial length and maximum nodal radius. A short element can still amplify
+roundoff in a bending row. For ordinary Fourier coordinates, let \(d_i\) be
+the square root of the absolute initial tangent diagonal, \(L_i\) the length
+scale of coordinate \(i\) (one for translations), and \(d_t\) the median
+among translation rows. The force check uses
+
+\[
+ \max_i \frac{|r_i|}{L_i F}
+ \max\left(0.1,\min\left(1,\frac{L_i d_t}{d_i}\right)\right).
+\]
+
+A zero diagonal retains the ordinary force scale. The reference \(F\) includes
+the largest applied action per radian and the pressure scale
+\(\max |p| R_{\max}^2\). A restart near equilibrium therefore retains a
+meaningful denominator. Newton must also give a small displacement correction.
+Local angular enrichment keeps its own diagonal work scaling.
+
+The regression in `tests/test_shell_equivalence.py` compares the two coordinate
+systems on the [example tank](../getting-started/first-tank.md) with 160, 320,
+480 and 640 elements. Orders 0 through 8 give a first sampled loss at 44.308 kPa
+external pressure in order 5. This checks coordinate and load assembly. Both
+calculations share the element energy.
+
 ## Pressure and stability on a graph
 
 For the current surface X the per-radian pressure work uses the oriented

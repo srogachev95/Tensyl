@@ -250,6 +250,8 @@ class Spectrum:
         m = model._mesh
         c = model.coordinates
         e = state.evaluation
+        if n == 1:
+            c.check_tilt(self.planar, state.loads)
         if n:
             if model.width != 1 or model.patterned:
                 raise ValueError("Use one coupled test on a nonaxisymmetric equilibrium.")

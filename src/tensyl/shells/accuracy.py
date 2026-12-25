@@ -170,11 +170,9 @@ def _stage(state, model, q):
         return float(y.ravel() @ (ref @ y.ravel()))
 
     length = max(model.assembly.length, np.max(model._mesh.nodes[:, 1]))
-    scale = np.ones(c.size)
-    scale[np.flatnonzero(c.raw % 2)] = length
+    scale = c.metric(1)
     groups = {}
     for (ring, end), ids in zip(c.names, c.rows, strict=True):
-        scale[ids[[3, 7, 8, 9]]] = length
         groups[f"{ring}/{end}"] = ids
     for name, span in model._mesh.spans.items():
         groups[name] = np.flatnonzero(np.isin(c.raw, model._mesh.indices[span]))
