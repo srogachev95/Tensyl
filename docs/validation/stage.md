@@ -243,3 +243,114 @@ changes by nearly 4% on the last refinement. Keep refining before using it for
 a 3% comparison. The input hashes and signed readings are in
 `validation/artifacts/committed/interrupted`.
 
+
+### Refine at the weld ends
+
+The uniform sequence is deceptive. Raising the nominal angular count from
+72 to 144 and the meridian count from 12 to 16 changes Tensyl's eccentric
+opening from 143.72 to 144.63 nm. Both estimates miss much of the motion.
+Refine the arc ends independently of the long smooth intervals.
+
+`uv run --extra solver python benchmarks/interrupted.py` holds the nominal
+counts at 36 around and 8 along each cylinder after the first run. Each
+edge level bisects the element adjoining either side of an arc endpoint
+and the meridian intervals approaching the ring. Use the same reference
+script with `--gaps --graded` for the separate S8R results. It redistributes
+nodes toward the joint and the weld ends with a power of 1.6 and integrates
+the applied intensity on the resulting unequal top edges.
+
+| Tensyl edge levels | Uniform jump, nm | Eccentric jump, nm |
+| ---: | ---: | ---: |
+| 0 | 78.17 | 140.67 |
+| 1 | 83.84 | 150.86 |
+| 2 | 87.15 | 156.81 |
+| 3 | 88.90 | 159.97 |
+| 4 | 89.80 | 161.58 |
+
+| CalculiX elements around × along one cylinder | Uniform jump, nm | Eccentric jump, nm |
+| ---: | ---: | ---: |
+| 72 × 16 | 84.67 | 152.37 |
+| 144 × 24 | 89.51 | 161.06 |
+| 288 × 32 | 90.33 | 162.55 |
+
+Each axial arc force at level four is within 0.001 N of 250 N for the
+uniform case. The loaded side and opposite side of the eccentric case
+carry approximately 377 and 123 N per arc. The last change in eccentric
+opening is 0.99% in Tensyl and 0.91% in CalculiX, using each final value as
+the denominator. The difference between the two final openings is 0.60%.
+At level four Tensyl used 31,680 free coordinates. Peak process memory
+for the sequence was about 4.1 GiB on the arm64 test machine. The two
+solves took about 10 seconds each. The first timing includes preparation.
+See `initial.jsonl` and `refined.jsonl` in the same validation directory.
+Timing under concurrent work is indicative only.
+
+### Compress the two cylinders
+
+Leave the top free to contract and apply a total axial compression of
+10 MN instead of the tensile test. Run
+`uv run --extra solver python benchmarks/interrupted_buckling.py`.
+Use `--gap-buckling --graded` with the standalone script for the right
+half of the table. The two meshes are refined independently.
+
+| Tensyl nominal counts and level | First factor | CalculiX counts | First factor |
+| --- | ---: | --- | ---: |
+| 36 × 8, level 0 | 0.999130 | 72 × 12 | 0.989704 |
+| 36 × 8, level 1 | 0.991456 | 144 × 18 | 0.987683 |
+| 36 × 8, level 2 | 0.987810 | 216 × 24 | 0.987239 |
+
+Both first modes have dominant radial order six at the rim and the two
+joint edges. The last two factors differ across solvers by 0.058%. A
+dominant order check alone cannot establish agreement of a repeated mode
+subspace. These comparisons cover the straight, equal-radius elastic
+cylinders with a coincident interrupted tie. They leave curved holes,
+offset joints under finite motion, thermal stress and nonlinear limit
+loads outside the comparison. No test data or hardware knockdown enters
+these calculations.
+
+
+### Compare the angular trial spaces
+
+A [finite trigonometric polynomial](https://mathweb.tifr.res.in/Documents/Publications/Lectures/tifr16.pdf#page=34)
+that vanishes on an open interval vanishes everywhere. Imposing an exact
+tie only on the connected arcs therefore calls for additional functions.
+Run `uv run --extra solver python benchmarks/gap_trace.py`. The test
+normalizes a compact cubic trace to unit opening. The enriched Fourier
+trial space reproduces the trace to about \(6\times10^{-13}\).
+Four local angular Hermite intervals give maximum error
+\(3.9\times10^{-6}\), falling to \(4.6\times10^{-8}\) at sixteen.
+Both representations allow the gap to open.
+
+The surface drawing uses local interpolation because the same nodal
+coordinates can stop at a free window edge. For each Cartesian displacement
+component the angular space on one interval spans the constant, linear,
+sine and cosine functions. Nodal values and slopes determine the
+coefficients. A tensor product with the exact meridian interpolation
+reproduces rigid-body displacement. This scalar trace comparison leaves
+the relative cost of two assembled nonlinear junction formulations open.
+
+### Two complete drawings
+
+Run `uv run --extra solver python benchmarks/surface_studies.py` to replay
+the YAML and JSON inputs for the common-dome and taper examples. These
+are coarse workflow checks on synthetic properties.
+
+| Common-dome joint, 1 kN eccentric load | Total mass, kg | Axial load on first connected arc, N |
+| --- | ---: | ---: |
+| Continuous rim | 1491.67 | 1000.00 |
+| Four interrupted ties | 1491.67 | 377.38 |
+| Alternating tied and elastic arcs | 1491.67 | 463.59 |
+| Rim notches | 1486.24 | 378.02 |
+| Windows with an intact rim | 1486.24 | 378.09 |
+| Rounded windows | 1486.40 | 378.00 |
+
+The continuous rim has one arc spanning the whole circumference. Each
+other row reports only the first of four. In all six cases the axial
+reaction is 1 kN. The straight window and notch remove the same mass.
+
+In the taper example the largest sampled stringer ratio rises to 1.249
+during cooldown and falls to 0.893 after pressure and thrust. Treat the
+first crossing as a reason to revisit the restraint and the assumed
+material limits. The calculation continues elastically after the crossing.
+The proportional buckling estimate cannot establish usable thrust
+capacity after that event. See
+[the load history and its limits](../user-guide/drawings.md#branch-from-a-converged-state).

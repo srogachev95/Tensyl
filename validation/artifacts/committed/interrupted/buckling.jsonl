@@ -1,0 +1,4 @@
+{"n": 16, "m": 4, "levels": 0, "seconds": 4.248689332976937, "prediction": {"status": "linear_estimate", "factor": 1.0506818805817226, "residual": 4.2517424744247883e-11}, "orders": {"a.end": 6, "b.start": 6, "b.end": 6}}
+{"n": 36, "m": 8, "levels": 0, "seconds": 8.012624375056475, "prediction": {"status": "linear_estimate", "factor": 0.9991298207431524, "residual": 1.8294456826454457e-11}, "orders": {"a.end": 6, "b.start": 6, "b.end": 6}}
+{"n": 36, "m": 8, "levels": 1, "seconds": 13.661168583203107, "prediction": {"status": "linear_estimate", "factor": 0.991456270234246, "residual": 2.855483457431321e-11}, "orders": {"a.end": 6, "b.start": 6, "b.end": 6}}
+{"n": 36, "m": 8, "levels": 2, "seconds": 21.86486024968326, "prediction": {"status": "linear_estimate", "factor": 0.9878097833330686, "residual": 7.392771793178133e-10}, "orders": {"a.end": 6, "b.start": 6, "b.end": 6}}

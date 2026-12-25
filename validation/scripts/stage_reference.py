@@ -16,24 +16,48 @@ from pathlib import Path
 import numpy as np
 
 
-def deck(case, n, m):
+def deck(case, n, m, *, graded=False):
     nodes = {}
     coords = {}
     quads = []
     fans = []
     sets = {}
     lines = []
+    interrupted = case in ("gaps", "eccentric", "gapped_buckling")
+    if graded and not interrupted:
+        raise ValueError("Grading here is for the two-cylinder test.")
+
+    def angle(i):
+        if not graded:
+            return i * math.pi / n
+        if i % 2:
+            return (angle(i - 1) + angle(i + 1)) / 2
+        pitch = n // 4
+        quadrant, j = divmod(i // 2, pitch)
+        j = min(j, pitch - j)
+        inner = pitch // 8
+        if j <= inner:
+            degrees = 5 * (1 - (1 - j / inner) ** 1.6)
+        else:
+            degrees = 5 + 40 * ((j - inner) / (pitch / 2 - inner)) ** 1.6
+        if (i // 2) % pitch > pitch // 2:
+            degrees = 90 - degrees
+        return math.radians(90 * quadrant + degrees)
 
     def node(x, r, i, side=""):
         i = i % (2 * n) if r else 0
         # Keep coincident nodes distinct strictly inside each 10 degree gap.
         # The endpoints belong to the weld on both sides of the joint.
-        separate = x == 1 and min(i % (n // 2), n // 2 - i % (n // 2)) * 36 < n
+        separate = (
+            x == 1
+            and abs((angle(i) + math.pi / 4) % (math.pi / 2) - math.pi / 4)
+            < math.radians(5) - 1e-13
+        )
         key = (round(x, 12), round(r, 12), i, side if separate else "")
         if key not in nodes:
             j = len(nodes) + 1
             nodes[key] = j
-            a = i * math.pi / n
+            a = angle(i)
             coords[j] = (x, r * math.cos(a), r * math.sin(a))
         return nodes[key]
 
@@ -69,11 +93,18 @@ def deck(case, n, m):
                     )
         return [[k(i, j) for i in range(2 * n)] for j in (0, count, 2 * count)]
 
-    if case in ("gaps", "eccentric"):
+    if interrupted:
         if n % 72:
             raise ValueError("Put element boundaries at every weld end (multiple of 72).")
-        base, _, lower = span(lambda t: (t, 1.0), m, "lower")
-        upper, middle, top = span(lambda t: (1 + t, 1.0), m, "upper")
+
+        def station(t):
+            if not graded:
+                return t
+            i = round(t * 2 * m)
+            return ((i // 2 / m) ** 1.6 + ((i + 1) // 2 / m) ** 1.6) / 2
+
+        base, _, lower = span(lambda t: (1 - station(1 - t), 1.0), m, "lower")
+        upper, middle, top = span(lambda t: (1 + station(t), 1.0), m, "upper")
         sets.update(LOWER=lower, UPPER=upper, TOP=top)
     elif case == "cap":
         _, middle, base = span(lambda t: (1 - math.cos(0.4 * t), math.sin(0.4 * t)), m)
@@ -108,7 +139,7 @@ def deck(case, n, m):
     if case == "buckling":
         lines += ["TOP, 2, 3"]
     lines += ["*STEP"]
-    if case == "buckling":
+    if case in ("buckling", "gapped_buckling"):
         lines += ["*BUCKLE", "5, 0.001, 28, 150"]
     else:
         lines += ["*STATIC"]
@@ -120,10 +151,17 @@ def deck(case, n, m):
 
         def axial(ids, force):
             for i, j in enumerate(ids):
-                scale = 1 + 0.8 * math.cos(i * math.pi / n) if case == "eccentric" else 1
+                scale = 1 + 0.8 * math.cos(angle(i)) if case == "eccentric" else 1
+                if graded:
+                    scale *= (angle(i + 1) - angle(i - 1)) * n / (2 * math.pi)
                 lines.append(f"{j}, 1, {scale * force * (1 + i % 2) / (3 * n):.12g}")
 
-        forces = {"buckling": -1e7, "junction": -200000.0, "pressure": 1e5 * math.pi}
+        forces = {
+            "buckling": -1e7,
+            "gapped_buckling": -1e7,
+            "junction": -200000.0,
+            "pressure": 1e5 * math.pi,
+        }
         axial(top, forces.get(case, 1000.0))
         if case == "junction":
             axial(branch, -100000.0)
@@ -160,11 +198,17 @@ def read(path, coords, sets):
             np.linalg.norm(x[:, 1:], axis=1), 1e-30
         )
         out[name] = dict(axial=float(u[:, 0].mean()), radial=float(radial.mean()))
-        if name in ("LOWER", "UPPER"):
+        if name in ("LOWER", "UPPER") and not factors:
             out[name]["gap_center"] = u[:: len(u) // 4, 0].tolist()
         if factors:
-            out[name]["order"] = int(np.argmax(abs(np.fft.rfft(radial))))
-    if "LOWER" in out and "UPPER" in out:
+            phase = np.unwrap(np.arctan2(x[:, 2], x[:, 1]))
+            # Retain phase order even when the reference mesh is graded.
+            if np.ptp(phase) > 0:
+                samples = np.interp(
+                    np.arange(len(ids)) * 2 * np.pi / len(ids), phase, radial, period=2 * np.pi
+                )
+                out[name]["order"] = int(np.argmax(abs(np.fft.rfft(samples))))
+    if not factors and "LOWER" in out and "UPPER" in out:
         out["jump"] = (np.array(out["UPPER"]["gap_center"]) - out["LOWER"]["gap_center"]).tolist()
     support = re.search(r"total force [^\n]*for set BASE [^\n]*\n\s+([-+0-9.E]+)", text)
     if support:
@@ -179,12 +223,16 @@ def main():
     p.add_argument("--hoop", type=int, default=32)
     p.add_argument("--spans", type=int, default=16)
     p.add_argument("--gaps", action="store_true")
+    p.add_argument("--graded", action="store_true")
+    p.add_argument("--gap-buckling", action="store_true")
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     results = {}
     cases = ("gaps", "eccentric") if args.gaps else ("pressure", "cap", "junction", "buckling")
+    if args.gap_buckling:
+        cases = ("gapped_buckling",)
     for case in cases:
-        content, coords, sets = deck(case, args.hoop, args.spans)
+        content, coords, sets = deck(case, args.hoop, args.spans, graded=args.graded)
         (args.output / (case + ".inp")).write_text(content)
         run = subprocess.run(
             [str(args.ccx.resolve()), case],
@@ -200,6 +248,7 @@ def main():
             exit=run.returncode,
             n=args.hoop,
             m=args.spans,
+            graded=args.graded,
         )
         if not run.returncode:
             record.update(read(args.output / (case + ".dat"), coords, sets))
