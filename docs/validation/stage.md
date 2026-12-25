@@ -218,3 +218,28 @@ motion in the highest retained wave still triggered
 `coupled_basis_edge`. This example returns `unresolved`. Its purpose is
 to exercise recovery and the independent mode check. It does not
 establish an allowable external pressure.
+
+## Separate the two lips of an interrupted joint
+
+Run `uv run --extra solver python validation/scripts/stage_reference.py scratch72 --gaps --hoop 72 --spans 12`
+with the validation environment installed. Repeat at 144 by 24 and 288 by 48
+in new directories. The independent [CalculiX 2.23](https://www.dhondt.de/ccx_2.23.pdf)
+S8R mesh joins two 1 m long cylinders of radius 1 m, thickness 10 mm,
+Young's modulus 70 GPa and Poisson ratio 0.3. Clamp the bottom. Apply 1 kN
+in tension to the top rim, first uniformly and then with intensity proportional
+to \(1 + 0.8\cos\theta\). Four 10° gaps are centered at multiples of 90°.
+Along the weld the two edges share nodes. Inside a gap they have separate node
+numbers even where the coordinates coincide.
+
+| Elements around | Uniform opening at 0°, nm | Eccentric opening at 0°, nm | Axial reaction, N |
+| ---: | ---: | ---: | ---: |
+| 72 | 77.08 | 138.71 | −1000 |
+| 144 | 84.90 | 152.77 | −1000 |
+| 288 | 88.18 | 158.67 | −1000 |
+
+Opening is upper minus lower axial displacement at the joint. These are linear
+reference runs. Reaction balances on all three meshes while the opening still
+changes by nearly 4% on the last refinement. Keep refining before using it for
+a 3% comparison. The input hashes and signed readings are in
+`validation/artifacts/committed/interrupted`.
+

@@ -24,9 +24,12 @@ def deck(case, n, m):
     sets = {}
     lines = []
 
-    def node(x, r, i):
+    def node(x, r, i, side=""):
         i = i % (2 * n) if r else 0
-        key = (round(x, 12), round(r, 12), i)
+        # Keep coincident nodes distinct strictly inside each 10 degree gap.
+        # The endpoints belong to the weld on both sides of the joint.
+        separate = x == 1 and min(i % (n // 2), n // 2 - i % (n // 2)) * 36 < n
+        key = (round(x, 12), round(r, 12), i, side if separate else "")
         if key not in nodes:
             j = len(nodes) + 1
             nodes[key] = j
@@ -34,9 +37,9 @@ def deck(case, n, m):
             coords[j] = (x, r * math.cos(a), r * math.sin(a))
         return nodes[key]
 
-    def span(curve, count):
+    def span(curve, count, side=""):
         def k(i, j):
-            return node(*curve(j / (2 * count)), i)
+            return node(*curve(j / (2 * count)), i, side)
 
         for j in range(0, 2 * count, 2):
             for i in range(0, 2 * n, 2):
@@ -66,7 +69,13 @@ def deck(case, n, m):
                     )
         return [[k(i, j) for i in range(2 * n)] for j in (0, count, 2 * count)]
 
-    if case == "cap":
+    if case in ("gaps", "eccentric"):
+        if n % 72:
+            raise ValueError("Put element boundaries at every weld end (multiple of 72).")
+        base, _, lower = span(lambda t: (t, 1.0), m, "lower")
+        upper, middle, top = span(lambda t: (1 + t, 1.0), m, "upper")
+        sets.update(LOWER=lower, UPPER=upper, TOP=top)
+    elif case == "cap":
         _, middle, base = span(lambda t: (1 - math.cos(0.4 * t), math.sin(0.4 * t)), m)
         sets["TIP"] = [node(0, 0, 0)]
     else:
@@ -111,9 +120,11 @@ def deck(case, n, m):
 
         def axial(ids, force):
             for i, j in enumerate(ids):
-                lines.append(f"{j}, 1, {force * (1 + i % 2) / (3 * n):.12g}")
+                scale = 1 + 0.8 * math.cos(i * math.pi / n) if case == "eccentric" else 1
+                lines.append(f"{j}, 1, {scale * force * (1 + i % 2) / (3 * n):.12g}")
 
-        axial(top, {"buckling": -1e7, "junction": -200000.0, "pressure": 1e5 * math.pi}[case])
+        forces = {"buckling": -1e7, "junction": -200000.0, "pressure": 1e5 * math.pi}
+        axial(top, forces.get(case, 1000.0))
         if case == "junction":
             axial(branch, -100000.0)
     for name in sets:
@@ -149,8 +160,12 @@ def read(path, coords, sets):
             np.linalg.norm(x[:, 1:], axis=1), 1e-30
         )
         out[name] = dict(axial=float(u[:, 0].mean()), radial=float(radial.mean()))
+        if name in ("LOWER", "UPPER"):
+            out[name]["gap_center"] = u[:: len(u) // 4, 0].tolist()
         if factors:
             out[name]["order"] = int(np.argmax(abs(np.fft.rfft(radial))))
+    if "LOWER" in out and "UPPER" in out:
+        out["jump"] = (np.array(out["UPPER"]["gap_center"]) - out["LOWER"]["gap_center"]).tolist()
     support = re.search(r"total force [^\n]*for set BASE [^\n]*\n\s+([-+0-9.E]+)", text)
     if support:
         out["reaction"] = float(support.group(1))
@@ -163,10 +178,12 @@ def main():
     p.add_argument("--ccx", type=Path, default=Path("validation/.solver-env/bin/ccx"))
     p.add_argument("--hoop", type=int, default=32)
     p.add_argument("--spans", type=int, default=16)
+    p.add_argument("--gaps", action="store_true")
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     results = {}
-    for case in ("pressure", "cap", "junction", "buckling"):
+    cases = ("gaps", "eccentric") if args.gaps else ("pressure", "cap", "junction", "buckling")
+    for case in cases:
         content, coords, sets = deck(case, args.hoop, args.spans)
         (args.output / (case + ".inp")).write_text(content)
         run = subprocess.run(
