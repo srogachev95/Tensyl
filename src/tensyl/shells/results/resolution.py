@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from scipy.special import roots_legendre
 
 from tensyl.core.validity import ValidityThresholds
 from tensyl.walls.drawing import Orthogrid
@@ -104,6 +103,8 @@ def _geometry(section: PreparedSection):
 
 def _transition(mesh: Mesh, part: str, u: float, width: float):
     """A peak within one bay of a cut or ABD change has no uniform neighborhood."""
+    from scipy.special import roots_legendre
+
     span = mesh.spans[part]
     for end, index in ((0, span.start), (1, span.stop)):
         # Arc length to a part end, including a possible nonuniform parameter.
@@ -204,6 +205,8 @@ def mode_resolution(
     including all three meridional slopes. Parseval weighting is 1 at zero
     and 1/2 for a nonconstant real wave. No circumference mesh is formed.
     """
+    from scipy.special import roots_legendre
+
     n = np.array(orders, dtype=float)
     raw = amplitude[mesh.indices] if local is None else local
     q = raw * np.r_[1.0 if n[0] == 0 else np.sqrt(0.5), np.full(raw.shape[-1] - 1, np.sqrt(0.5))]
