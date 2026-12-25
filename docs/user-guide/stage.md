@@ -478,5 +478,5 @@ convention above. Use `connection.pads()` for the integral by name and
 `connection.at(theta=...)` for the physical spring traction. A truncated
 Fourier reconstruction of the branch force can oscillate across the edge.
 A rigid direction on the original single patterned attachment still acts
-around the entire rim.
-
+around the entire rim. To tie individual arcs and let the edges open
+between them, use a [shell drawing](drawings.md).
