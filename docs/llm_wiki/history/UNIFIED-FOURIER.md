@@ -1,24 +1,26 @@
 # Unified Fourier shells
 
+> Design history. See the [handbook](../../index.md) for the current method and limits.
+
 An engineer should be able to run one drawing as an isolated cylinder, connect it to a wet stage, and recover the forces on each weld and attachment. A change in how the engineer assembles the same physical test must preserve the answer.
 
 ## Implementation record
 
 The branch starts from `ebb0e8a` and preserves the stage work. The
-[handbook](docs/user-guide/lands.md) describes the implemented API.
-Use [patterned.yaml](src/tensyl/study/examples/patterned.yaml) for a
-wet stage and [lands.yaml](src/tensyl/study/examples/lands.yaml) for the
+[handbook](../../../docs/user-guide/lands.md) describes the implemented API.
+Use [patterned.yaml](../../../src/tensyl/study/examples/patterned.yaml) for a
+wet stage and [lands.yaml](../../../src/tensyl/study/examples/lands.yaml) for the
 six-land cylinder. These examples fix their orders to make comparisons
-repeatable. The [automatic study](docs/user-guide/studies.md#control-angular-accuracy)
+repeatable. The [automatic study](../../../docs/user-guide/studies.md#control-angular-accuracy)
 exercises the same stage with an angular budget instead.
 
 | Work | Implementation and checks |
 |---|---|
-| 1 and 9 | [NASA inputs and comparisons](benchmarks/weld_lands.py) and [fixed-order records](benchmarks/weld_lands.jsonl). The 42 runs at the first mesh and 12 at the second include negative results. [Installed timings](docs/validation/stage.md) use separate processes for the three drawings. |
-| 2 and 3 | `Shell.regions` and `Pattern.region` own the placement and section. Both preparations use `_projection.py`. See [the cross-topology checks](tests/test_patterned_stage.py) and [physical cuts](tests/test_lands.py). |
-| 4 and 5 | Ring actions, finite pad stiffness, cavity pressure and frozen cut laws use the same Fourier coordinates as the walls. See [pad virtual work](tests/test_pads.py), [pressure derivatives](tests/test_stage_fluids.py) and [extraction](tests/test_stage_restraint.py). |
-| 6 and 7 | `accuracy.py` tests equilibrium and `_refinement.py` repeats stability searches on nested spaces. [Automatic selection](tests/test_accuracy.py) and [path checks](tests/test_refinement.py) preserve unresolved outcomes. |
-| 8 | [Study files](docs/user-guide/studies.md), [sweeps](docs/user-guide/design-sweeps.md), [sensitivities](docs/user-guide/sensitivity.md) and the offline inspector keep physical region identities. |
+| 1 and 9 | [NASA inputs and comparisons](../../../benchmarks/weld_lands.py) and [fixed-order records](../../../benchmarks/weld_lands.jsonl). The 42 runs at the first mesh and 12 at the second include negative results. [Installed timings](../../../docs/validation/stage.md) use separate processes for the three drawings. |
+| 2 and 3 | `Shell.regions` and `Pattern.region` own the placement and section. Both preparations use `_projection.py`. See [the cross-topology checks](../../../tests/test_patterned_stage.py) and [physical cuts](../../../tests/test_lands.py). |
+| 4 and 5 | Ring actions, finite pad stiffness, cavity pressure and frozen cut laws use the same Fourier coordinates as the walls. See [pad virtual work](../../../tests/test_pads.py), [pressure derivatives](../../../tests/test_stage_fluids.py) and [extraction](../../../tests/test_stage_restraint.py). |
+| 6 and 7 | `accuracy.py` tests equilibrium and `_refinement.py` repeats stability searches on nested spaces. [Automatic selection](../../../tests/test_accuracy.py) and [path checks](../../../tests/test_refinement.py) preserve unresolved outcomes. |
+| 8 | [Study files](../../../docs/user-guide/studies.md), [sweeps](../../../docs/user-guide/design-sweeps.md), [sensitivities](../../../docs/user-guide/sensitivity.md) and the offline inspector keep physical region identities. |
 
 ### Scope for engineering use
 

@@ -43,43 +43,49 @@ nav:
       - Overview: index.md
       - Installation: getting-started/installation.md
       - Start with a Tank: getting-started/first-tank.md
+  - Prepare a Wall:
       - Skin Stiffness: getting-started/first-abd-stiffness.md
       - Add Stiffeners: getting-started/first-homogenized-cell.md
-      - Apply Loads and Save: getting-started/use-the-result.md
+      - Apply Section Loads and Save: getting-started/use-the-result.md
+      - Prepare a Wall: user-guide/prepared-wall.md
+      - Materials and Laminates: user-guide/materials-and-laminates.md
+      - Rib Sections: user-guide/beam-sections-and-cells.md
+      - Rib Patterns: user-guide/rib-patterns.md
+      - Section Loads, Mass and Reports: user-guide/homogenization.md
+  - Assemble a Vessel:
+      - Shell Profiles: user-guide/geometry.md
+      - Join the Heads and Barrel: user-guide/assembly.md
+      - Longitudinal Lands: user-guide/lands.md
+      - Example with a Common Dome: user-guide/stage.md
+      - Interrupted Joints and Thermal Histories: user-guide/drawings.md
+  - Apply Loads:
+      - Units: user-guide/units-and-consistency.md
+      - Tank Equilibrium: user-guide/equilibrium.md
+      - Bending and Ovalization: user-guide/coupled.md
+      - Inspect a Shell: user-guide/inspection.md
+  - Check Strength:
+      - Strength Envelopes: user-guide/strength.md
+      - Grid Spacing and Wavelength: user-guide/resolution.md
+  - Check Buckling:
+      - Fourier Buckling: user-guide/stability.md
+      - Trace a Limit Point: user-guide/continuation.md
+      - Check the Angular Resolution: validation/fourier.md
+  - Size the Structure:
+      - Search Orthogrids: user-guide/design-sweeps.md
+      - Size a Joined Tank: user-guide/sizing.md
+      - Design Sensitivities: user-guide/sensitivity.md
+  - Share a Calculation:
+      - Share a Study: user-guide/studies.md
+      - Files and Design Sweeps: user-guide/external-workflows.md
+      - Solver Handoff: user-guide/solver-handoff.md
+      - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - How the Model Works:
       - Plate Stiffness: theory/equivalent-stiffness.md
       - Energy Homogenization: theory/tangent-plane-homogenization.md
       - Axes and Reference Surface: theory/conventions.md
-      - Units: user-guide/units-and-consistency.md
       - Shell Energy: theory/shell-energy.md
       - Branched Shells: theory/branched-shells.md
       - Modeling Choices: theory/validity.md
-  - Building a Model:
-      - Prepare a Wall: user-guide/prepared-wall.md
-      - Search Orthogrids: user-guide/design-sweeps.md
-      - Size a Joined Tank: user-guide/sizing.md
-      - Materials and Laminates: user-guide/materials-and-laminates.md
-      - Rib Sections: user-guide/beam-sections-and-cells.md
-      - Rib Patterns: user-guide/rib-patterns.md
-      - Shell Profiles: user-guide/geometry.md
-      - Longitudinal Lands: user-guide/lands.md
-      - Assemble a Vessel: user-guide/assembly.md
-      - Work with a Stage: user-guide/stage.md
-      - Interrupted Joints and Thermal Histories: user-guide/drawings.md
-  - Using the Results:
-      - Inspect a Shell: user-guide/inspection.md
-      - Share a Study: user-guide/studies.md
-      - Tank Equilibrium: user-guide/equilibrium.md
-      - Fourier Buckling: user-guide/stability.md
-      - Trace a Limit Point: user-guide/continuation.md
-      - Grid Spacing and Wavelength: user-guide/resolution.md
-      - Strength Envelopes: user-guide/strength.md
-      - Design Sensitivities: user-guide/sensitivity.md
-      - Bending and Ovalization: user-guide/coupled.md
-      - Loads, Mass, and Reports: user-guide/homogenization.md
-      - Files and Design Sweeps: user-guide/external-workflows.md
-      - Solver Handoff: user-guide/solver-handoff.md
-      - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - Verification:
       - Evidence Overview: validation/index.md
       - Stage Capability: validation/stage.md

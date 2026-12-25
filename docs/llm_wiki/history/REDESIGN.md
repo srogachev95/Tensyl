@@ -1,5 +1,7 @@
 # Tensyl redesign
 
+> Design history. See the [handbook](../../index.md) for the current method and limits.
+
 23 December 2026 · Starting point `e073c0576e66e27bef3eba23f77e8fbb2628d3dc` (0.4.0)
 
 The product is a Fourier shell solver for preliminary strength and
@@ -31,15 +33,15 @@ in order. The public handbook describes shipped behavior on this branch.
 
 | Work | Depends on | State |
 |---|---|---|
-| A. Physical wall and prepared section | Existing constitutive tests | [Analytical sections and recovery](docs/user-guide/prepared-wall.md) implemented |
-| B. Large design and load sweeps | A | [Orthogrid screening and load envelopes](docs/user-guide/design-sweeps.md) implemented. [Nonlinear shell sweeps](docs/user-guide/design-sweeps.md#solve-many-tanks-at-nonlinear-equilibrium) implemented. |
-| C. Bounded shell geometry and load definitions | A | [Smooth assemblies](docs/user-guide/assembly.md) implemented. [Sealed pressure and controlled axial gradient](docs/user-guide/equilibrium.md#load-a-full-tank-with-a-pressure-gradient), uniform temperature and end actions implemented. [Continuous parallel pressure faces](docs/user-guide/assembly.md#locate-the-pressure-surface) implemented with restrained planar cuts. |
-| D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](docs/user-guide/equilibrium.md) implemented. |
-| E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](docs/user-guide/stability.md) and [proportional linear predictions](docs/user-guide/stability.md#compare-with-a-linear-buckling-prediction) implemented. [Continuation through simple folds](docs/user-guide/continuation.md) implemented for both equilibrium spaces. |
-| F. Strength and applicability of smearing | A, D, E | [Member stress, load split and ply faces](docs/user-guide/prepared-wall.md) implemented. [Modal length scales](docs/user-guide/resolution.md) implemented. [Strain variation and stress envelopes](docs/user-guide/strength.md) implemented. [STAGS uniform-wall checks with both rib placements](docs/validation/orthogrid-cylinders.md) implemented. [Longitudinal lands in the Fourier energy and tangent](docs/user-guide/lands.md) implemented. [Signed load pickup](docs/user-guide/lands.md#how-much-force-does-the-land-pick-up), separate feature envelopes and [STAGS comparisons with lands](docs/validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands) implemented. Additional harmonics still expose unresolved edge forces. |
-| G. Coupled harmonics and load transfer | D, E | [Direct and matrix-free coupled equilibrium](docs/user-guide/coupled.md#choose-the-equilibrium-solver) implemented with angular residual diagnostics. [Matrix-free stability about a bent equilibrium](docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. [Separate cyclic families](docs/user-guide/coupled.md#separate-the-sector-phases) implemented and checked against full-circle products. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. [One-sided stretch and shear with a shared tangent plane](docs/theory/shell-energy.md#tangent-plane-at-a-change-of-section) implemented. [Interior ring loads, supports and reactions](docs/user-guide/coupled.md#apply-a-load-between-the-ends) implemented. |
-| H. Sensitivities and design selection | B, D, E, F | [Drawing and mass derivatives](docs/user-guide/sensitivity.md) implemented. [Direct and adjoint fixed-station response Jacobians](docs/user-guide/sensitivity.md#differentiate-a-solved-shell) implemented for both Fourier equilibrium paths. [Isolated nonzero-order critical factor derivatives with preload](docs/user-guide/sensitivity.md#critical-load-on-a-single-mode-branch) implemented. [Shared head gauges, stock selection and continuous sizing](docs/user-guide/sizing.md) implemented. [Moving land boundaries and flush stock](docs/user-guide/lands.md#how-does-the-response-change-when-the-land-moves) implemented. [Coupled section and meridian derivatives](docs/user-guide/sensitivity.md#change-radius-at-fixed-volume) implemented with fixed-volume and moment-arm checks. |
-| I. Analyst and automation workflows | Each working slice | [Joined tank walkthrough](docs/getting-started/first-tank.md) and [executable README](README.md) implemented. [Study files, terminal runs and JSON results](docs/user-guide/studies.md) implemented. [Offline contour, inspector and mode shapes](docs/user-guide/inspection.md) implemented. |
+| A. Physical wall and prepared section | Existing constitutive tests | [Analytical sections and recovery](../../../docs/user-guide/prepared-wall.md) implemented |
+| B. Large design and load sweeps | A | [Orthogrid screening and load envelopes](../../../docs/user-guide/design-sweeps.md) implemented. [Nonlinear shell sweeps](../../../docs/user-guide/design-sweeps.md#solve-many-tanks-at-nonlinear-equilibrium) implemented. |
+| C. Bounded shell geometry and load definitions | A | [Smooth assemblies](../../../docs/user-guide/assembly.md) implemented. [Sealed pressure and controlled axial gradient](../../../docs/user-guide/equilibrium.md#load-a-full-tank-with-a-pressure-gradient), uniform temperature and end actions implemented. [Continuous parallel pressure faces](../../../docs/user-guide/assembly.md#locate-the-pressure-surface) implemented with restrained planar cuts. |
+| D. Nonlinear equilibrium and field queries | C | [Axisymmetric equilibrium and field recovery](../../../docs/user-guide/equilibrium.md) implemented. |
+| E. Fourier perturbations and stability | D | [Updated equilibrium scans and mode witnesses](../../../docs/user-guide/stability.md) and [proportional linear predictions](../../../docs/user-guide/stability.md#compare-with-a-linear-buckling-prediction) implemented. [Continuation through simple folds](../../../docs/user-guide/continuation.md) implemented for both equilibrium spaces. |
+| F. Strength and applicability of smearing | A, D, E | [Member stress, load split and ply faces](../../../docs/user-guide/prepared-wall.md) implemented. [Modal length scales](../../../docs/user-guide/resolution.md) implemented. [Strain variation and stress envelopes](../../../docs/user-guide/strength.md) implemented. [STAGS uniform-wall checks with both rib placements](../../../docs/validation/orthogrid-cylinders.md) implemented. [Longitudinal lands in the Fourier energy and tangent](../../../docs/user-guide/lands.md) implemented. [Signed load pickup](../../../docs/user-guide/lands.md#how-much-force-does-the-land-pick-up), separate feature envelopes and [STAGS comparisons with lands](../../../docs/validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands) implemented. Additional harmonics still expose unresolved edge forces. |
+| G. Coupled harmonics and load transfer | D, E | [Direct and matrix-free coupled equilibrium](../../../docs/user-guide/coupled.md#choose-the-equilibrium-solver) implemented with angular residual diagnostics. [Matrix-free stability about a bent equilibrium](../../../docs/user-guide/coupled.md#can-the-bent-shape-buckle-at-a-shorter-wavelength) implemented. [Separate cyclic families](../../../docs/user-guide/coupled.md#separate-the-sector-phases) implemented and checked against full-circle products. Coupled pressure and ring-load paths implemented with wider-space equilibrium checks. [One-sided stretch and shear with a shared tangent plane](../../../docs/theory/shell-energy.md#tangent-plane-at-a-change-of-section) implemented. [Interior ring loads, supports and reactions](../../../docs/user-guide/coupled.md#apply-a-load-between-the-ends) implemented. |
+| H. Sensitivities and design selection | B, D, E, F | [Drawing and mass derivatives](../../../docs/user-guide/sensitivity.md) implemented. [Direct and adjoint fixed-station response Jacobians](../../../docs/user-guide/sensitivity.md#differentiate-a-solved-shell) implemented for both Fourier equilibrium paths. [Isolated nonzero-order critical factor derivatives with preload](../../../docs/user-guide/sensitivity.md#critical-load-on-a-single-mode-branch) implemented. [Shared head gauges, stock selection and continuous sizing](../../../docs/user-guide/sizing.md) implemented. [Moving land boundaries and flush stock](../../../docs/user-guide/lands.md#how-does-the-response-change-when-the-land-moves) implemented. [Coupled section and meridian derivatives](../../../docs/user-guide/sensitivity.md#change-radius-at-fixed-volume) implemented with fixed-volume and moment-arm checks. |
+| I. Analyst and automation workflows | Each working slice | [Joined tank walkthrough](../../../docs/getting-started/first-tank.md) and [executable README](../../../README.md) implemented. [Study files, terminal runs and JSON results](../../../docs/user-guide/studies.md) implemented. [Offline contour, inspector and mode shapes](../../../docs/user-guide/inspection.md) implemented. |
 | J. Verification and performance | Every change | Local integration checks passed. See [verification and remaining limits](#local-verification-24-december-2026-utc). |
 
 ## Ownership and model limits
@@ -245,8 +247,8 @@ publish packages, deploy documentation or tag a release during this work.
 
 Source tree `src/tensyl` at `03e45cb` is identical to the one tested at
 `a918500`. This is a development build. The package version remains 0.4.0.
-Use the checkout to run the [first tank](docs/getting-started/first-tank.md)
-and the [sizing study](docs/user-guide/sizing.md).
+Use the checkout to run the [first tank](../../../docs/getting-started/first-tank.md)
+and the [sizing study](../../../docs/user-guide/sizing.md).
 
 - Python 3.12.13, Apple M5 Pro. With the locked solver, 729 tests passed.
   Without the optional solver, 520 passed and 49 skipped. Ruff lint,
@@ -256,22 +258,22 @@ and the [sizing study](docs/user-guide/sizing.md).
   covered base imports, section reports, nonlinear equilibrium, the order
   5 vacuum bracket and offline reports. With NumPy 2.3.5, SciPy 1.15.0,
   JAX 0.8.0 and Polars 1.30.0, 63 focused tests passed with runtime
-  warnings promoted to errors. See [installation](docs/getting-started/installation.md)
+  warnings promoted to errors. See [installation](../../../docs/getting-started/installation.md)
   for the earlier Apple Silicon warning.
-- [Assembly benchmark](benchmarks/assembly.py) measured 450 warm design
+- [Assembly benchmark](../../../benchmarks/assembly.py) measured 450 warm design
   and load pairs per second at 160 elements, or 115 with sign checks
   for orders 0 through 80. These checks evaluate the specified load.
   Critical load searches require further solves. The 48-element screen
   missed negative directions present on refined meshes.
-- Review the [STAGS comparisons](docs/validation/orthogrid-cylinders.md)
-  and the [pressure comparison](docs/validation/pressurized-cylinder.md)
+- Review the [STAGS comparisons](../../../docs/validation/orthogrid-cylinders.md)
+  and the [pressure comparison](../../../docs/validation/pressurized-cylinder.md)
   before adopting a model. The six-land demonstration retains an unresolved
   wider-order residual. Drawing 290 flags a nearby mode and drawing 274
   still flags the joint strain gradient. None establishes local capacity.
 
 ### Starting references
 
-- [Existing formulation and conventions](docs/theory/tangent-plane-homogenization.md)
+- [Existing formulation and conventions](../../../docs/theory/tangent-plane-homogenization.md)
 - [Ciarlet and Mardare, An Introduction to Shell Theory, pp. 44–46](https://www.ljll.fr/~mardare/recherche/pdf/introshells.pdf#page=44)
 - [NASA nonlinear shell formulation](https://ntrs.nasa.gov/citations/19720015267)
 - [Thornburgh and Hilburger, NASA/TM-2010-216876](https://ntrs.nasa.gov/citations/20110004012)

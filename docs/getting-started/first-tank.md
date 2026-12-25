@@ -33,6 +33,9 @@ Compare their trend with the membrane estimate at low pressure. To inspect
 how the stiffeners participate, compare `center.load_split().skin`,
 `center.load_split().members` and `center.load_split().total`.
 
+The [same tank with explicit rings](../validation/fourier.md) checks the
+pressure sign, free equilibrium and five-wave loss on four meshes.
+
 ## Check what the smeared calculation can resolve
 
 The order-five mode puts about 99.5% of the area integral of squared

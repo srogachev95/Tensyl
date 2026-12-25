@@ -8,6 +8,25 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Use the same `Model`, `Case` and `Solution` for joined shells and
+  named rings. Read [analysis outcomes](docs/api/shells.md#analysis-outcomes)
+  before treating a pressure bound as a critical load.
+- Fix false instability and thrust reactions on free closed vessels.
+  Scale the explicit ring equations for mesh refinement.
+- Prepare a ply stack with `Skin.laminate` and save a single prepared
+  wall with `study.capture`. Existing version 3 files remain readable.
+- Find cell builders, beam profiles and stiffness types under `cells`,
+  `sections` and `core`. Explicit imports from `tensyl` still work
+  for these names. Wildcard imports now select the drawing and analysis API.
+- **Breaking changes from 0.4.0** include the removal of `tensyl.fields`,
+  `point_at`, `Surface`, `SurfacePoint`, `FlatPlate` and `Ellipsoid`.
+  Provide the cylinder length and use a [fraction along the meridian](docs/user-guide/geometry.md#moving-from-040).
+  The version 3 reader returns stored grid samples without an interpolator.
+- Retire `Homogenizer`, `HyperelasticModel`, `tensyl.verification`,
+  the `rve` and `direct_ec` result sources and constructor arguments
+  for fixed engineering component order. Set the reference surface on
+  `StrainConvention`. Old source names survive in imported diagnostics.
+
 - Put named wall regions on a shell with `Pattern.region` and
   `Shell.regions`. Use `with_regions` to revise a prepared chain.
   This replaces the development-only `fourier(lands=...)` argument.

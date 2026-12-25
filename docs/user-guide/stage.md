@@ -1,5 +1,10 @@
 # Work with a stage
 
+Start with the [joined vessel](assembly.md). Here two barrels
+and a common dome meet at one ring.
+Keep one assembly and give each fluid boundary a name. This lets you
+change one cavity pressure and follow the reaction through both barrels.
+
 See the [mesh and load refinement results](../validation/stage.md) for
 the complete example and its independent checks.
 

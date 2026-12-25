@@ -7,6 +7,10 @@ measured differences.
 
 ## Fourier shell checks
 
+Start with [what a wider angular space can establish](fourier.md).
+It covers agreement between two representations of the same tank and
+the separate checks needed for local stress and stability.
+
 | Quantity | Check |
 |---|---|
 | Full stage, common dome and pressure tests | [Fixed and moving inventory, cut stiffness and first instability](stage.md) |

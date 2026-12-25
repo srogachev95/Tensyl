@@ -12,7 +12,7 @@ can stop at the section stiffness or take the model through a design sweep.
 
 [Start with a tank](docs/getting-started/first-tank.md) ·
 [Engineering handbook](docs/index.md) · [Evidence](docs/validation/index.md) ·
-[Development plan](REDESIGN.md) · [Enriched Fourier verification](ENRICHED-FOURIER.md#implementation-and-verification-record)
+[Buckling checks](docs/validation/fourier.md) · [Follow one solve](docs/background/architecture.md)
 
 ## Run the development version
 

@@ -1,5 +1,7 @@
 # Enriched Fourier shells and convergence
 
+> Design history. See the [handbook](../../index.md) for the current method and limits.
+
 Tensyl should help an engineer choose a lighter structure without letting an unresolved weld edge reverse the design trend. The same drawing should support preliminary strength and buckling checks from a single component through a fluid-loaded stage.
 
 ## In scope
@@ -185,11 +187,11 @@ behavior and the comparisons that can be reproduced.
 
 | Area | Implementation and verification |
 | --- | --- |
-| Drawing, angular work and field recovery | [Bonded edges](docs/user-guide/lands.md#resolve-a-bonded-edge), [basis, cone integration, work and phase tests](tests/test_edge_space.py) |
-| Coupled stages, pressure and installed restraints | [Stage guide](docs/user-guide/stage.md), [pressure, pad and mode tests](tests/test_enriched_path.py), [repeated extraction](tests/test_refinement.py) |
-| Convergence and signed requirements | [Per-reading evidence](docs/user-guide/lands.md#decide-which-readings-have-settled), [independent motion and width checks](tests/test_output_resolution.py), [path comparisons](docs/validation/orthogrid-cylinders.md#independent-nonlinear-checks) |
-| Candidate decisions | [Progressive sweeps](docs/user-guide/design-sweeps.md), [budget, tie, repeated basis and bracket cases](tests/test_progressive.py) |
-| Study files and benchmarks | [Study controls](docs/user-guide/studies.md#control-angular-accuracy), [land gauges and the NASA matrix](docs/validation/orthogrid-cylinders.md#bonded-edge-functions-on-the-same-meridian), [stage replay](docs/validation/stage.md#timing-and-replay) |
+| Drawing, angular work and field recovery | [Bonded edges](../../../docs/user-guide/lands.md#resolve-a-bonded-edge), [basis, cone integration, work and phase tests](../../../tests/test_edge_space.py) |
+| Coupled stages, pressure and installed restraints | [Stage guide](../../../docs/user-guide/stage.md), [pressure, pad and mode tests](../../../tests/test_enriched_path.py), [repeated extraction](../../../tests/test_refinement.py) |
+| Convergence and signed requirements | [Per-reading evidence](../../../docs/user-guide/lands.md#decide-which-readings-have-settled), [independent motion and width checks](../../../tests/test_output_resolution.py), [path comparisons](../../../docs/validation/orthogrid-cylinders.md#independent-nonlinear-checks) |
+| Candidate decisions | [Progressive sweeps](../../../docs/user-guide/design-sweeps.md), [budget, tie, repeated basis and bracket cases](../../../tests/test_progressive.py) |
+| Study files and benchmarks | [Study controls](../../../docs/user-guide/studies.md#control-angular-accuracy), [land gauges and the NASA matrix](../../../docs/validation/orthogrid-cylinders.md#bonded-edge-functions-on-the-same-meridian), [stage replay](../../../docs/validation/stage.md#timing-and-replay) |
 
 ### Boundaries of the evidence
 
