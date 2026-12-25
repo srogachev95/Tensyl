@@ -186,3 +186,19 @@ def test_biased_laminate_preserves_thermal_recovery_and_offsets():
     bad["walls"]["wall1"]["thermal"]["N_T"][1] += 1.0
     with pytest.raises(ValueError, match="disagree"):
         study.prepare(study.parse(bad))
+
+
+def test_saved_skin_retains_ply_offsets_and_thermal_response():
+    metal = ts.IsotropicMaterial(70e9, 0.3, alpha=23e-6, density=2700.0)
+    skin = ts.Skin.laminate([ts.Ply(metal, 0.001), ts.Ply(metal, 0.002)], offset=-0.0015)
+    section = ts.prepare(skin)
+    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=section, elements=4)
+    m = ts.Assembly({"tube": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    case = ts.Case(name="heat", delta_temperature=15)
+    stored = study.capture(m, id="ply", units="SI", cases=[case])
+    replay = study.prepare(study.parse(stored.yaml())).model
+
+    def stresses(model):
+        return model.solve(case).at("tube", u=0.5).ply_stress()
+
+    np.testing.assert_allclose(stresses(replay), stresses(m), atol=1e-6)

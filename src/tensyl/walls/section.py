@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.cells import CanonicalUnitCell
-from tensyl.core.constitutive import ABDStiffness, shift_reference_surface
+from tensyl.core.constitutive import ABDStiffness
 from tensyl.core.conventions import DEFAULT_STRAIN_CONVENTION, Frame2D
 from tensyl.core.thermal import ThermalResultants
 from tensyl.core.typing import FloatArray
@@ -16,7 +16,6 @@ from tensyl.core.validity import ValidityContext, ValidityReport
 from tensyl.core.validity_checks import validity_report_for_stiffness
 from tensyl.homogenizers import EnergyHomogenizer, cell_thermal_resultants
 from tensyl.homogenizers.tangent_plane import _beam_stiffness, _member_transform
-from tensyl.materials import isotropic_plate
 from tensyl.materials.laminates import PlateLayer
 from tensyl.walls import _derivatives
 from tensyl.walls._layers import LayerMap, layer_map
@@ -291,11 +290,8 @@ def prepare(
                 "Integral wall mass counts crossings once. Beam stiffness is additive.",
             )
     else:
-        stiffness = (
-            isotropic_plate(wall.material, wall.thickness) if isinstance(wall, Skin) else wall
-        )
+        stiffness = wall.stiffness() if isinstance(wall, Skin) else wall
         if isinstance(wall, Skin) and wall.offset:
-            stiffness = shift_reference_surface(stiffness, -wall.offset)
             assumptions = ("Midplane offset is measured outward from the shell reference.",)
         validity = (
             stiffness.validity

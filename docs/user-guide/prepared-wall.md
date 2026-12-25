@@ -44,6 +44,24 @@ matrix. Use `context=ts.ValidityContext(...)` to supply curvature and
 response length scales. Review `section.validity.warnings` and
 `section.assumptions` before choosing a model.
 
+## Draw a laminated skin
+
+Pass the plies from the inward face to the outward face. Their thicknesses
+set the gauge. A positive offset moves the stack outward from the shell datum.
+Here the outer face stays on the datum.
+
+```python
+import tensyl as ts
+
+metal = ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700, alpha=23e-6)
+plies = [ts.Ply(metal, 0.001), ts.Ply(metal, 0.002)]
+section = ts.prepare(ts.Skin.laminate(plies, offset=-0.0015))
+```
+
+The [laminate calculation](materials-and-laminates.md) retains every ply
+for stress recovery. Compare different stacks with `SectionSweep`. The
+continuous sheet thickness derivative assumes a single isotropic material.
+
 ## Specify what restrains the panel
 
 Let each triple be ordered 11, 22, 12, with engineering shear strain and

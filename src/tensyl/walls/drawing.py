@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
 from tensyl.cells import CanonicalUnitCell, orthogrid_cell
 from tensyl.core._validation import finite_number, positive_number
-from tensyl.materials import IsotropicMaterial, isotropic_plate
+from tensyl.materials import IsotropicMaterial, Ply, isotropic_plate
 from tensyl.sections import blade_section
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Skin:
+class Skin[M: IsotropicMaterial | tuple[Ply, ...]]:
     """Uniform sheet. Offset locates its midplane relative to the reference.
 
     Positive offset is outward. A larger thickness at fixed offset
@@ -20,14 +21,39 @@ class Skin:
     """
 
     thickness: float
-    material: IsotropicMaterial
+    material: M
     offset: float = 0.0
+
+    @staticmethod
+    def laminate(plies: Iterable[Ply], *, offset: float = 0.0) -> Skin[tuple[Ply, ...]]:
+        """Stack plies from inward to outward. Their thicknesses set the full gauge."""
+        stack = tuple(plies)
+        if not stack or not all(isinstance(ply, Ply) for ply in stack):
+            raise ValueError("Supply at least one Ply from inward to outward.")
+        return Skin(thickness=sum(p.thickness for p in stack), material=stack, offset=offset)
+
+    def stiffness(self):
+        """Integrate the layers about the drawing datum, including a signed offset."""
+        from tensyl.core.constitutive import shift_reference_surface
+        from tensyl.materials import laminate_plate
+
+        plate = (
+            laminate_plate(self.material)
+            if isinstance(self.material, tuple)
+            else isotropic_plate(self.material, self.thickness)
+        )
+        return shift_reference_surface(plate, -self.offset) if self.offset else plate
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "offset", finite_number(self.offset, name="offset"))
         object.__setattr__(self, "thickness", positive_number(self.thickness, name="thickness"))
-        if not isinstance(self.material, IsotropicMaterial):
-            raise TypeError("Skin requires an IsotropicMaterial.")
+        if isinstance(self.material, tuple):
+            if not self.material or not all(isinstance(p, Ply) for p in self.material):
+                raise ValueError("Use Skin.laminate with a nonempty sequence of plies.")
+            if self.thickness != sum(p.thickness for p in self.material):
+                raise ValueError("Change ply thicknesses together with the total gauge.")
+        elif not isinstance(self.material, IsotropicMaterial):
+            raise TypeError("Skin requires an IsotropicMaterial or a tuple of plies.")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

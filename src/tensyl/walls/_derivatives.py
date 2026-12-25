@@ -27,6 +27,8 @@ class SectionDerivative(NamedTuple):
 
 def dimensions(wall) -> dict[str, float]:
     if isinstance(wall, Skin):
+        if isinstance(wall.material, tuple):
+            return {}
         return {"thickness": wall.thickness, "offset": wall.offset}
     if isinstance(wall, Orthogrid):
         return dict(zip(_DIMENSIONS, _nominal(wall), strict=True))

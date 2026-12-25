@@ -45,6 +45,8 @@ class SkinSweep:
     ):
         if not isinstance(wall, Skin):
             raise TypeError("Use a Skin as the sweep baseline.")
+        if isinstance(wall.material, tuple):
+            raise ValueError("Use SectionSweep to vary a laminate ply stack.")
         self._wall = wall
         t = _axis(thickness, wall.thickness, "thickness")
         z = _axis(offset, wall.offset, "offset")
@@ -164,6 +166,7 @@ def rows(source: Population, shape: tuple[int, ...], ids: np.ndarray) -> Rows:
         )
     wall = source._wall
     material = wall.material
+    assert not isinstance(material, tuple)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
         if isinstance(source, SkinSweep):
             t = source._thickness.flat[index]

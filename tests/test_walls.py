@@ -368,3 +368,27 @@ def test_plane_stress_invariants_and_in_plane_ordering():
         eigen = np.linalg.eigvalsh([[a, t], [t, b]])
         np.testing.assert_allclose(pair, eigen[::-1], atol=1e-14)
     assert ts.von_mises(stress[0]).shape == ()
+
+
+def test_laminated_skin_uses_the_same_ply_datum_and_thermal_state():
+    plies = [
+        ts.Ply(AL, 0.001),
+        ts.Ply(ts.IsotropicMaterial(50e9, 0.28, alpha=17e-6, density=1500), 0.002),
+    ]
+    skin = ts.Skin.laminate(iter(plies), offset=-0.0015)
+    assert skin.thickness == pytest.approx(0.003)
+    direct = ts.prepare(skin)
+    ref = ts.prepare(ts.shift_reference_surface(ts.laminate_plate(plies), 0.0015))
+    np.testing.assert_allclose(direct.abd, ref.abd)
+    assert direct.areal_mass == ref.areal_mass
+
+    def stress(section):
+        return section.evaluate(
+            strain=[0.0, 0.0, 0.0], curvature=[0.1, 0.01, 0.0], delta_temperature=10.0
+        ).ply_stress()
+
+    np.testing.assert_allclose(stress(direct), stress(ref))
+    with pytest.raises(ValueError, match="SectionSweep"):
+        ts.SkinSweep(skin, thickness=[0.002])
+    with pytest.raises(ValueError, match="Ply"):
+        ts.Skin.laminate([])

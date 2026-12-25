@@ -33,6 +33,8 @@ def _wall(section, materials):
     if scales is not None and scales["min_radius"] == float("inf"):
         scales["min_radius"] = "flat"
     wall = section.wall
+    if isinstance(wall, ts.Skin) and isinstance(wall.material, tuple):
+        wall = wall.stiffness()
     if isinstance(wall, (ts.Skin, ts.Orthogrid)):
         value = asdict(wall)
         value["material"] = _tag(value["material"], materials, "material")
