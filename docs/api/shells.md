@@ -1,7 +1,7 @@
 # Shell analysis API
 
 Use `import tensyl as ts`. Start with a [wall](cells-and-sections.md)
-and a [meridian](geometry-and-fields.md#bounded-meridians-and-joined-shells).
+and a [meridian](geometry.md#bounded-meridians-and-joined-shells).
 Call `assembly.prepare(...)` to make the reusable model. You can
 [solve the loaded shape](../user-guide/equilibrium.md), add
 [coupled harmonics](../user-guide/coupled.md) or run a

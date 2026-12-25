@@ -164,20 +164,3 @@ def test_missing_context_and_unavailable_checks_remain_distinct() -> None:
     assert "h_over_R_unavailable" in inferred.warnings
     assert "p_over_R_unavailable" in inferred.warnings
     assert "p_over_L_response_unavailable" in inferred.warnings
-
-
-def test_validity_context_from_surface_point_supports_flat_and_curved_geometry() -> None:
-    from tensyl import Cylinder, FlatPlate, ValidityContext
-
-    flat = ValidityContext.from_surface_point(FlatPlate().point_at(0.0, 0.0))
-    assert flat.min_radius == np.inf
-    assert flat.pitch is None
-    curved = ValidityContext.from_surface_point(
-        Cylinder(radius=12.0).point_at(0.2, 0.4),
-        characteristic_height=0.2,
-        pitch=1.5,
-        response_length=20.0,
-    )
-    assert curved == ValidityContext(
-        min_radius=12.0, characteristic_height=0.2, pitch=1.5, response_length=20.0
-    )

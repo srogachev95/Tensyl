@@ -86,20 +86,6 @@ def test_pattern_transform_sweep_and_export_examples() -> None:
     assert "*TRANSVERSE SHEAR STIFFNESS" in example["keywords"]
 
 
-def test_surface_and_atlas_examples() -> None:
-    example = runpy.run_path(str(SCRIPTS / "surface_fields.py"))
-    np.testing.assert_array_equal(example["local"].C8, example["skin"].C8)
-    assert example["root"].A[0, 0] > example["tip"].A[0, 0]
-    mid = example["varying"].stiffness_at(example["surface"], 1.5, 0)
-    expected = (example["root"].A[0, 0] + mid.A[0, 0]) / 2
-    assert example["interpolated"].A[0, 0] == pytest.approx(expected)
-    restored = example["restored_atlas"]
-    np.testing.assert_allclose(
-        restored.stiffness_at(restored.surface, 0.75, np.pi / 2).C8,
-        example["interpolated"].C8,
-    )
-
-
 def test_readme_runs_the_same_skin_example() -> None:
     readme = (ROOT / "README.md").read_text()
     model, readme = readme.split("## Standalone section calculator", 1)

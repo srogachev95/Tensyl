@@ -9,23 +9,14 @@ import numpy as np
 import pytest
 
 from tensyl import (
-    ABDAtlas,
     BeamSection,
     CanonicalUnitCell,
-    ConicalFrustum,
-    ConstantStiffnessField,
-    Cylinder,
-    Ellipsoid,
     EnergyHomogenizer,
-    FlatPlate,
     IsotropicMaterial,
-    Sphere,
-    SphericalCap,
     ThermalResultants,
     isotropic_plate,
     unidirectional_cell,
 )
-from tensyl.geometry import Surface
 from tensyl.io import SchemaError, from_json, from_schema, from_yaml, to_json, to_schema, to_yaml
 
 
@@ -58,34 +49,6 @@ def test_v3_cell_round_trip_retains_inputs_geometry_and_recomputed_result() -> N
 
     without_drawing = replace(cell, geometry=None)
     assert to_schema(from_json(to_json(without_drawing))) == to_schema(without_drawing)
-
-
-@pytest.mark.parametrize(
-    "surface",
-    [
-        FlatPlate(),
-        Cylinder(2),
-        Sphere(2),
-        SphericalCap(2),
-        ConicalFrustum(2, 3, 4),
-        Ellipsoid(2, 3, 4),
-    ],
-)
-def test_v3_atlas_round_trip_on_every_builtin_surface(surface: Surface) -> None:
-    atlas = ABDAtlas.from_field(
-        surface,
-        ConstantStiffnessField(_cell().skin, orientation_rad=0.2),
-        u_values=(0.2, 0.4),
-        v_values=(0.3, 0.5),
-    )
-    restored = from_json(to_json(atlas))
-    assert isinstance(restored, ABDAtlas)
-    assert restored.metadata["sample_digest"] == atlas.metadata["sample_digest"]
-    np.testing.assert_array_equal(
-        restored.stiffness_at(restored.surface, 0.3, 0.4).C8,
-        atlas.stiffness_at(surface, 0.3, 0.4).C8,
-    )
-    assert to_schema(restored) == to_schema(atlas)
 
 
 def test_v3_thermal_round_trip() -> None:
@@ -123,33 +86,32 @@ def test_cell_schema_refuses_unknown_fields_bad_numbers_and_indices() -> None:
             from_schema(payload)
 
 
+def _archive():
+    path = Path(__file__).parent / "data" / "external_workflows" / "v3_abd_atlas.json"
+    return json.loads(path.read_text())
+
+
 def test_atlas_schema_refuses_stale_digest_and_unknown_surface_parameters() -> None:
-    atlas = ABDAtlas.from_field(
-        FlatPlate(), ConstantStiffnessField(_cell().skin), u_values=(0, 1), v_values=(0, 1)
-    )
-    payload = to_schema(atlas)
+    payload = _archive()
     payload["payload"]["stiffnesses"][0][0]["tangent_c8"][0][0] += 1
     with pytest.raises(SchemaError, match="digest"):
         from_schema(payload)
-    payload = to_schema(atlas)
+    payload = _archive()
     payload["payload"]["surface"]["parameters"]["radius"] = 1
     with pytest.raises(SchemaError, match="parameters"):
         from_schema(payload)
 
 
 def test_atlas_schema_revalidates_grid_shape_and_sample_frame() -> None:
-    atlas = ABDAtlas.from_field(
-        FlatPlate(), ConstantStiffnessField(_cell().skin), u_values=(0, 1), v_values=(0, 1)
-    )
-    payload = to_schema(atlas)
+    payload = _archive()
     payload["payload"]["u_values"] = [0, 0]
     with pytest.raises(SchemaError, match="increasing"):
         from_schema(payload)
-    payload = to_schema(atlas)
+    payload = _archive()
     payload["payload"]["stiffnesses"].pop()
     with pytest.raises(SchemaError, match="shape"):
         from_schema(payload)
-    payload = to_schema(atlas)
+    payload = _archive()
     payload["payload"]["stiffnesses"][0][0]["frame"]["e1"] = [0, 1, 0]
     payload["payload"]["stiffnesses"][0][0]["frame"]["e2"] = [-1, 0, 0]
     with pytest.raises(SchemaError, match="frame"):
@@ -164,34 +126,11 @@ def test_v3_frozen_artifacts_remain_readable() -> None:
         assert to_schema(restored)["payload"] == payload["payload"]
 
 
-def test_atlas_preserves_recorded_version_across_library_upgrades(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import tensyl.fields.stiffness_field as fields
+def test_grid_is_an_archive_of_samples():
+    from tensyl.io import StoredGrid
 
-    path = Path(__file__).parent / "data" / "external_workflows" / "v3_abd_atlas.json"
-    payload = json.loads(path.read_text())
-    monkeypatch.setattr(fields, "tensyl_version", lambda: "99.0.0")
-    restored = from_schema(payload)
-    assert isinstance(restored, ABDAtlas)
-    assert to_schema(restored)["payload"] == payload["payload"]
-    assert restored.metadata["tensyl_version"] == "0.3.1"
-    resampled = ABDAtlas.from_field(
-        restored.surface,
-        ConstantStiffnessField(restored.stiffnesses[0][0]),
-        u_values=restored.u_values,
-        v_values=restored.v_values,
-        metadata=restored.metadata,
-    )
-    assert resampled.metadata["tensyl_version"] == "99.0.0"
-
-
-def test_custom_surface_is_refused_instead_of_losing_its_behavior() -> None:
-    class CustomPlate(FlatPlate):
-        pass
-
-    atlas = ABDAtlas.from_field(
-        CustomPlate(), ConstantStiffnessField(_cell().skin), u_values=(0, 1), v_values=(0, 1)
-    )
-    with pytest.raises(SchemaError, match="Unsupported atlas surface"):
-        to_schema(atlas)
+    data = from_schema(_archive())
+    assert isinstance(data, StoredGrid)
+    assert data.metadata["tensyl_version"] == "0.3.1"
+    assert data.stiffnesses[0][0].C8.shape == (8, 8)
+    assert not hasattr(data, "stiffness_at")

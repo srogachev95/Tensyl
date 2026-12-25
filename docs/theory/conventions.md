@@ -50,10 +50,7 @@ Continue with the result from the
 --8<-- "docs/examples/scripts/panel_workflows.py:transform"
 ```
 
-The 90° rotation swaps `A11` with `A22` and `D11` with `D22`. A field's
-`orientation_rad` instead specifies the material direction relative to the
-surface axes; see [constant fields](../user-guide/geometry-and-fields.md#constant-stiffness-field)
-for that angle's meaning.
+The 90° rotation swaps `A11` with `A22` and `D11` with `D22`. See the [shell axes](../user-guide/geometry.md) for the direction of positive azimuth.
 
 ## Reference Surface
 

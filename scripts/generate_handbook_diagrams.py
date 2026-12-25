@@ -13,8 +13,6 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
-from tensyl import Cylinder
-
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/assets/diagrams"
 INK = "#18344a"
@@ -341,7 +339,10 @@ def cylinder_axes():
         390,
     )
     d.text(24, 34, "Local directions on a cylindrical shell", bold=True)
-    cylinder = Cylinder(radius=1.0)
+
+    def position(x, t):
+        return np.array([x, np.cos(t), np.sin(t)])
+
     center, scale = np.array([203, 202]), 85
 
     def xy(points):
@@ -350,22 +351,23 @@ def cylinder_axes():
     # Silhouette generators are extrema of the projected cross-section normal
     # to the projected axis. Projecting a circle supplies elliptical end rims.
     theta = np.linspace(0, 2 * pi, 181)
-    ring0 = np.array([cylinder.point_at(0, t).position for t in theta])
+    ring0 = np.array([position(0, t) for t in theta])
     ring1 = ring0 + [4, 0, 0]
     # Far rim first; transparent line drawing keeps shell geometry explicit.
     d.line(xy(ring0), color=GRAY, dash=True, width=1)
     for t in [pi / 2, 3 * pi / 2]:
-        d.line(xy([cylinder.point_at(x, t).position for x in [0, 4]]))
+        d.line(xy([position(x, t) for x in [0, 4]]))
     for x in [1, 2, 3]:
-        ring = np.array([cylinder.point_at(x, t).position for t in theta])
+        ring = np.array([position(x, t) for t in theta])
         d.line(xy(ring), color="#ccdce5", width=1)
     d.line(xy(ring1), width=2)
-    point = cylinder.point_at(2.5, pi / 4)
-    p = point.position
+    p = position(2.5, pi / 4)
+    e1 = np.array([1.0, 0.0, 0.0])
+    normal = position(0, pi / 4)
     for vector, label, offset, color in [
-        (point.frame.e1, "e1 · axial", (152, 5), BLUE),
-        (point.frame.e2, "e2 · circumferential", (20, 117), BLUE),
-        (point.frame.n, "n · outward", (10, -5), ORANGE),
+        (e1, "e1 · axial", (152, 5), BLUE),
+        (np.cross(normal, e1), "e2 · circumferential", (20, 117), BLUE),
+        (normal, "n · outward", (10, -5), ORANGE),
     ]:
         end = p + 0.92 * vector
         d.line(xy([p, end]), color=color, width=2.5, arrow=True)

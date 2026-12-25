@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import fields
 from os import PathLike
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -34,17 +33,8 @@ from tensyl.core.constitutive import ABDStiffness
 from tensyl.core.conventions import Frame2D, StrainConvention
 from tensyl.core.thermal import ThermalResultants
 from tensyl.core.typing import FloatArray
-from tensyl.fields import ABDAtlas
-from tensyl.geometry import (
-    ConicalFrustum,
-    Cylinder,
-    Ellipsoid,
-    FlatPlate,
-    Sphere,
-    SphericalCap,
-    Surface,
-)
 from tensyl.homogenizers import HomogenizationResult, ValidityReport
+from tensyl.io.legacy import PARAMETERS, StoredGrid
 from tensyl.sections import BeamSection
 
 SCHEMA_NAME = "tensyl.external_workflow"
@@ -60,7 +50,7 @@ type ArtifactType = Literal[
     "thermal_resultants",
 ]
 type WorkflowObject = (
-    ABDStiffness | HomogenizationResult | CanonicalUnitCell | ABDAtlas | ThermalResultants
+    ABDStiffness | HomogenizationResult | CanonicalUnitCell | StoredGrid | ThermalResultants
 )
 type HomogenizationSource = Literal["energy", "direct_ec", "rve", "imported"]
 type PlainYaml = None | str | bool | int | float | list[PlainYaml] | dict[str, PlainYaml]
@@ -555,16 +545,6 @@ class CanonicalUnitCellSchema(_MetadataSchema):
         )
 
 
-_SURFACE_TYPES = {
-    "flat_plate": FlatPlate,
-    "cylinder": Cylinder,
-    "sphere": Sphere,
-    "spherical_cap": SphericalCap,
-    "conical_frustum": ConicalFrustum,
-    "ellipsoid": Ellipsoid,
-}
-
-
 class SurfaceSchema(_SchemaModel):
     """Finite built-in geometry parameters; no executable factories."""
 
@@ -575,7 +555,7 @@ class SurfaceSchema(_SchemaModel):
 
     @model_validator(mode="after")
     def _validate_parameters(self) -> SurfaceSchema:
-        expected = {f.name for f in fields(_SURFACE_TYPES[self.kind])}
+        expected = PARAMETERS[self.kind] | {"label"}
         if set(self.parameters) != expected:
             raise ValueError(f"Surface parameters for {self.kind} must be {sorted(expected)}.")
         for name, value in self.parameters.items():
@@ -587,34 +567,23 @@ class SurfaceSchema(_SchemaModel):
             elif value is None and self.kind == "cylinder" and name == "length":
                 continue
             else:
-                _finite_float(value, path=name)
+                if _finite_float(value, path=name) <= 0:
+                    raise ValueError("Surface dimensions must be positive.")
+                if name == "half_angle_rad" and value > np.pi:
+                    raise ValueError("Invalid half angle.")
         return self
 
-    @classmethod
-    def from_tensyl(cls, surface: Surface) -> SurfaceSchema:
-        for kind, surface_type in _SURFACE_TYPES.items():
-            if type(surface) is surface_type:
-                values = {f.name: getattr(surface, f.name) for f in fields(surface_type)}
-                values = {
-                    k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in values.items()
-                }
-                return cls.model_validate({"kind": kind, "parameters": values})
-        raise SchemaError(f"Unsupported atlas surface type {type(surface).__name__!r}.")
 
-    def to_tensyl(self) -> Surface:
-        return _SURFACE_TYPES[self.kind](**self.parameters)
-
-
-class ABDAtlasSchema(_MetadataSchema):
+class StoredGridSchema(_MetadataSchema):
     surface: SurfaceSchema
     u_values: tuple[MechanicsNumber, ...]
     v_values: tuple[MechanicsNumber, ...]
     stiffnesses: tuple[tuple[ABDStiffnessSchema, ...], ...]
 
     @classmethod
-    def from_tensyl(cls, atlas: ABDAtlas) -> ABDAtlasSchema:
+    def from_tensyl(cls, atlas: StoredGrid) -> StoredGridSchema:
         return cls(
-            surface=SurfaceSchema.from_tensyl(atlas.surface),
+            surface=SurfaceSchema.model_validate(atlas.surface),
             u_values=atlas.u_values,
             v_values=atlas.v_values,
             stiffnesses=tuple(
@@ -623,17 +592,14 @@ class ABDAtlasSchema(_MetadataSchema):
             metadata=dict(atlas.metadata),
         )
 
-    def to_tensyl(self) -> ABDAtlas:
-        atlas = ABDAtlas(
-            surface=self.surface.to_tensyl(),
+    def to_tensyl(self) -> StoredGrid:
+        atlas = StoredGrid(
+            surface=self.surface.model_dump(),
             u_values=self.u_values,
             v_values=self.v_values,
             stiffnesses=tuple(tuple(s.to_tensyl() for s in row) for row in self.stiffnesses),
             metadata=self.metadata,
         )
-        recorded = self.metadata.get("sample_digest")
-        if recorded is not None and recorded != atlas.metadata["sample_digest"]:
-            raise SchemaError("Atlas sample_digest does not match its numeric samples.")
         return atlas
 
 
@@ -670,7 +636,7 @@ type WorkflowPayload = (
     ABDStiffnessSchema
     | HomogenizationResultSchema
     | CanonicalUnitCellSchema
-    | ABDAtlasSchema
+    | StoredGridSchema
     | ThermalResultantsSchema
 )
 
@@ -696,7 +662,7 @@ class ExternalWorkflowEnvelope(_SchemaModel):
             "abd_stiffness": ABDStiffnessSchema,
             "homogenization_result": HomogenizationResultSchema,
             "canonical_unit_cell": CanonicalUnitCellSchema,
-            "abd_atlas": ABDAtlasSchema,
+            "abd_atlas": StoredGridSchema,
             "thermal_resultants": ThermalResultantsSchema,
         }
         if self.schema_version == 2 and self.artifact_type not in (
@@ -731,9 +697,9 @@ class ExternalWorkflowEnvelope(_SchemaModel):
         elif isinstance(obj, CanonicalUnitCell):
             artifact_type = "canonical_unit_cell"
             payload = CanonicalUnitCellSchema.from_tensyl(obj)
-        elif isinstance(obj, ABDAtlas):
+        elif isinstance(obj, StoredGrid):
             artifact_type = "abd_atlas"
-            payload = ABDAtlasSchema.from_tensyl(obj)
+            payload = StoredGridSchema.from_tensyl(obj)
         elif isinstance(obj, ThermalResultants):
             artifact_type = "thermal_resultants"
             payload = ThermalResultantsSchema.from_tensyl(obj)

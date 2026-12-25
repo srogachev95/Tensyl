@@ -1,27 +1,12 @@
-# Geometry and Fields API
+# Shell profiles
 
 ::: tensyl.geometry
     options:
-      show_source: false
       members:
-        - SurfacePoint
-        - Surface
-        - FlatPlate
         - Cylinder
         - Sphere
         - SphericalCap
         - ConicalFrustum
-        - Ellipsoid
-
-::: tensyl.fields
-    options:
-      show_source: false
-      members:
-        - StiffnessField
-        - ConstantStiffnessField
-        - HomogenizedStiffnessField
-        - StiffnessCache
-        - ABDAtlas
 
 ## Bounded meridians and joined shells
 

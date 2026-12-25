@@ -3,11 +3,8 @@ from __future__ import annotations
 import numpy as np
 
 from tensyl import (
-    ABDAtlas,
     BeamSection,
-    ConstantStiffnessField,
     EnergyHomogenizer,
-    FlatPlate,
     IsotropicMaterial,
     StiffenerFamily,
     isotropic_plate,
@@ -74,30 +71,6 @@ class HomogenizationSuite:
 
     def time_energy_stiffener_families(self) -> None:
         self.energy.compute(self.family_cell)
-
-
-class StiffnessFieldSuite:
-    def setup(self) -> None:
-        self.surface = FlatPlate()
-        self.field = ConstantStiffnessField(EnergyHomogenizer().compute(_orthogrid()).stiffness)
-        self.u_values = tuple(np.linspace(0.0, 1.0, 8))
-        self.v_values = tuple(np.linspace(0.0, 1.0, 8))
-        self.atlas = ABDAtlas.from_field(
-            self.surface,
-            self.field,
-            u_values=self.u_values,
-            v_values=self.v_values,
-        )
-
-    def time_constant_field_grid(self) -> None:
-        for u in self.u_values:
-            for v in self.v_values:
-                self.field.stiffness_at(self.surface, u, v)
-
-    def time_abd_atlas_grid(self) -> None:
-        for u in self.u_values:
-            for v in self.v_values:
-                self.atlas.stiffness_at(self.surface, u, v)
 
 
 class SerializationSuite:

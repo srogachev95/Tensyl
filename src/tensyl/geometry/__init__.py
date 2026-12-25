@@ -1,23 +1,15 @@
-"""Geometry surfaces for stiffness embedding."""
+"""Bounded profiles for shells of revolution."""
 
 from tensyl.geometry.surfaces import (
     ConicalFrustum,
     Cylinder,
-    Ellipsoid,
-    FlatPlate,
     Sphere,
     SphericalCap,
-    Surface,
-    SurfacePoint,
 )
 
 __all__ = [
     "ConicalFrustum",
     "Cylinder",
-    "Ellipsoid",
-    "FlatPlate",
     "Sphere",
     "SphericalCap",
-    "Surface",
-    "SurfacePoint",
 ]

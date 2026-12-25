@@ -61,7 +61,7 @@ nav:
       - Materials and Laminates: user-guide/materials-and-laminates.md
       - Rib Sections: user-guide/beam-sections-and-cells.md
       - Rib Patterns: user-guide/rib-patterns.md
-      - Surfaces and Fields: user-guide/geometry-and-fields.md
+      - Shell Profiles: user-guide/geometry.md
       - Longitudinal Lands: user-guide/lands.md
       - Assemble a Vessel: user-guide/assembly.md
       - Work with a Stage: user-guide/stage.md
@@ -78,8 +78,6 @@ nav:
       - Bending and Ovalization: user-guide/coupled.md
       - Loads, Mass, and Reports: user-guide/homogenization.md
       - Files and Design Sweeps: user-guide/external-workflows.md
-      - Sampled Stiffness: examples/sampled-stiffness-atlas.md
-      - Stiffness Maps: examples/stiffness-field-maps.md
       - Solver Handoff: user-guide/solver-handoff.md
       - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - Verification:
@@ -99,7 +97,7 @@ nav:
           - Materials: api/materials.md
           - Cells and Sections: api/cells-and-sections.md
           - Homogenizers: api/homogenizers.md
-          - Geometry and Fields: api/geometry-and-fields.md
+          - Shell Profiles: api/geometry.md
           - Shells: api/shells.md
           - Design and Studies: api/studies.md
           - Files: api/io.md

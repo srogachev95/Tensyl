@@ -36,19 +36,6 @@ def test_geometry_does_not_depend_on_cells_homogenizers_fields_or_adapters() -> 
     assert violations == []
 
 
-def test_fields_do_not_depend_on_external_workflow_layers() -> None:
-    forbidden_prefixes = ("tensyl.adapters", "tensyl.io", "tensyl.optimize")
-    field_files = sorted((ROOT / "src" / "tensyl" / "fields").glob("*.py"))
-
-    violations: list[str] = []
-    for path in field_files:
-        for module in _imports_for(path):
-            if module.startswith(forbidden_prefixes):
-                violations.append(f"{path.relative_to(ROOT)} imports {module}")
-
-    assert violations == []
-
-
 def test_io_does_not_depend_on_solver_or_optimization_layers() -> None:
     forbidden_prefixes = ("tensyl.adapters", "tensyl.optimize")
     io_files = sorted((ROOT / "src" / "tensyl" / "io").glob("*.py"))

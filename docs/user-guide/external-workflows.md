@@ -53,9 +53,7 @@ A cell artifact stores the resolved skin and member stiffnesses, offsets,
 multiplicity, drawing, and metadata. Keep original material and design inputs
 in the project model when you also need to regenerate the sections themselves.
 
-An `ABDAtlas` stores a built-in surface, coordinate grids, and sampled local
-stiffnesses. Its restored values can be queried independently of the Python
-field factory. See the [worked atlas](../examples/sampled-stiffness-atlas.md).
+The version 3 reader preserves archived stiffness samples in `StoredGrid`.
 Thermal resultants have a separate artifact type and accompany the mechanical
 stiffness when the handoff includes temperature loads.
 

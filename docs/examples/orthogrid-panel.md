@@ -17,6 +17,4 @@ produced by an axial load on eccentric ribs.
 
 ## Constant Stiffness Barrel
 
-[Surfaces and fields](../user-guide/geometry-and-fields.md#constant-stiffness-field)
-places a construction on a cylinder. The [varying-field example](sampled-stiffness-atlas.md)
-changes rib spacing along the cylinder and saves an interpolated atlas.
+The [tank example](../getting-started/first-tank.md) puts the orthogrid on a barrel.

@@ -18,7 +18,7 @@ Schema **version 3** supports:
 | `abd_stiffness` | `ABDStiffness` | Tangent, frame, convention, mass, metadata, validity |
 | `homogenization_result` | `HomogenizationResult` | Stiffness plus diagnostics and assumptions |
 | `canonical_unit_cell` | `CanonicalUnitCell` | Skin, area, members and full beam sections, offsets, multiplicity, frame, drawing, metadata |
-| `abd_atlas` | `ABDAtlas` | Built-in surface definition, coordinate grids, stiffness samples, metadata |
+| `abd_atlas` | `StoredGrid` | Built-in surface definition, coordinate grids, stiffness samples, metadata |
 | `thermal_resultants` | `ThermalResultants` | N_T and M_T per temperature increment, frame and convention |
 
 The canonical stiffness payload is the $8\times8$ `tangent_c8` operator. ABD and
@@ -61,11 +61,9 @@ It does not serialize a Python factory or reconstruct the original material
 layup or named-builder arguments. Member thermal expansion is preserved; skin
 thermal loads remain a separate `thermal_resultants` artifact.
 
-Atlases use the same `to_json`, `to_yaml`, and file helpers. The supported
-surfaces are `FlatPlate`, `Cylinder`, `Sphere`, `SphericalCap`,
-`ConicalFrustum`, and `Ellipsoid`, with their explicit constructor parameters.
-Custom surface implementations and live field callables are refused; no Python
-code is executed from a serialized factory. Loading rebuilds the sampled atlas
-and recomputes its derived metadata, while retaining caller provenance. Save a
-sampled atlas rather than its live field when you need a portable handoff.
-
+The version 3 reader returns a `tensyl.io.StoredGrid` for an archived
+`abd_atlas`. Read `stiffnesses[i][j]` at the original `u_values[i]` and
+`v_values[j]`. The original chart parameters remain in `surface`. These
+coordinates predate the [meridian convention](../user-guide/geometry.md).
+The reader checks the original frames and sample digest before handing
+back the data. It does not interpolate or create new samples.

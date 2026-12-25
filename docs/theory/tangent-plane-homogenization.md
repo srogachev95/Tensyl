@@ -75,12 +75,7 @@ records that choice.
 
 ## How Geometry Enters the ABD Law
 
-The calculation takes place in the local tangent plane. A surface supplies
-local directions and curvature; a field supplies the stiffness at that point.
-With zero material angle, a constant field uses the original numeric matrix.
-A nonzero angle rotates it into the surface axes. A varying field builds a
-new local cell as the layout changes. See
-[surfaces and fields](../user-guide/geometry-and-fields.md).
+The cell uses the [local shell directions](../user-guide/geometry.md).
 
 ## Diagnostics
 

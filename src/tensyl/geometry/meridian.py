@@ -179,8 +179,6 @@ def meridian(surface: Profile, u: ArrayLike) -> Meridian:
         )
     if isinstance(surface, (Cylinder, ConicalFrustum)):
         length = surface.length
-        if length is None:
-            raise ValueError("Specify cylinder length to bound the shell.")
         a, b = (
             (surface.radius, surface.radius)
             if isinstance(surface, Cylinder)

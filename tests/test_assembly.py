@@ -54,10 +54,11 @@ def test_sphere_cap_and_frustum():
     assert frustum.volume == pytest.approx(np.pi * 4 * 13 / 3, rel=1.0e-13)
     assert frustum.area == pytest.approx(np.pi * 4 * np.hypot(4.0, 2.0), rel=1.0e-13)
     for u in (0.2, 0.6, 0.9):
-        p = frustum.surface.point_at(4 * u, 0)
         q = ts.meridian(frustum.surface, u)
-        np.testing.assert_allclose(q.normal, p.frame.n[:2], atol=1.0e-14)
-        np.testing.assert_allclose(sorted(q.curvature), p.principal_curvatures, atol=1.0e-14)
+        np.testing.assert_allclose(q.normal, np.array([1, 2]) / np.sqrt(5), atol=1.0e-14)
+        np.testing.assert_allclose(
+            sorted(q.curvature), [-2 / (np.sqrt(5) * (3 - 2 * u)), 0], atol=1.0e-14
+        )
 
 
 def test_truncated_head_and_tangent_arc():
@@ -98,7 +99,7 @@ def test_open_cut_unknown_mass_and_bad_joints():
     missing = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(1.0, 0.3)))
     assert ts.Assembly({"b": replace(barrel, section=missing)}).mass is None
     with pytest.raises(ValueError, match="length"):
-        shell(ts.Cylinder(2.0))
+        shell(ts.Cylinder(2.0, 0))
     with pytest.raises(ValueError, match="unequal"):
         ts.Assembly({"a": barrel, "b": shell(ts.Cylinder(3.0, 2.0))})
     with pytest.raises(ValueError, match="corner"):
