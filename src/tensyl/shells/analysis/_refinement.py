@@ -9,27 +9,9 @@ import numpy as np
 
 from tensyl.shells.analysis.accuracy import Convergence, evidence, limits, passed, symmetry
 from tensyl.shells.analysis.capability import progress
+from tensyl.shells.analysis.refine import refine
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, label, pair_reason
-
-
-def refine(windows, solve, compare, *, stop=None):
-    """Solve each prescribed window and compare it with its immediate predecessor.
-
-    Keep only the latest full result and compact evidence for every level.
-    Some path tests must stop on an invalid inventory or unresolved solve.
-    """
-    history: list[Evidence] = []
-    current = None
-    for index, window in enumerate(windows):
-        current = solve(window, current, index)
-        row = compare(window, current, history[-1] if history else None)
-        history.append(row)
-        if stop is not None and stop(row):
-            break
-    if current is None:
-        raise ValueError("Choose at least one refinement window.")
-    return current, history
 
 
 def _audit(rows, control):

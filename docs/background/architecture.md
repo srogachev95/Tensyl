@@ -60,10 +60,11 @@ The common loss bisection in `analysis/loss.py` accepts signed evaluations
 in either load or arc coordinates. Each path controls its own load steps
 and retries. A rejected solve supplies no sign.
 
-`analysis/_refinement.py` compares successive angular windows, retaining
-the full result at the last level and the evidence for each earlier level.
-Prescribed search windows and adaptive equilibrium enrichment have different
-stopping rules. An unresolved preload can withhold a critical factor even
+`analysis/refine.py` compares successive angular windows. A search
+supplies its solve and comparison functions. A prescribed window and an
+adaptive equilibrium check use different rules for choosing the next
+orders. Both keep the last successful result and one evidence record
+per accepted level. A failed enlargement supplies no new comparison. An unresolved preload can withhold a critical factor even
 when two successive mode calculations agree.
 
 The dependency checks in `tests/test_shell_architecture.py` include imports

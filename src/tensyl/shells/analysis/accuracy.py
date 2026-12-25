@@ -8,6 +8,7 @@ from math import gcd
 import numpy as np
 
 from tensyl.core._validation import positive_number
+from tensyl.shells.analysis.refine import refine
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, compare, in_transition, label, pair_reason
 
@@ -436,6 +437,60 @@ def readings(state, probes, absolute, control, previous, common):
     return rows
 
 
+def _sizes(cap: int, required: int):
+    size = min(cap, max(2, required))
+    while size < cap:
+        yield size
+        size = min(cap, 2 * size)
+    yield cap
+
+
+def _basis(size, previous, candidates, required):
+    """Keep the prior space. Add its worst force and work orders first."""
+    retained = set(required)
+    if previous is not None:
+        retained.update(previous.orders[1:])
+        for n in (previous["worst_order"], previous["work_order"]):
+            if len(retained) < size and n in candidates:
+                retained.add(n)
+    for n in candidates:
+        if len(retained) >= size:
+            break
+        retained.add(n)
+    return (0, *sorted(retained))
+
+
+def _initial(start, fixed, options):
+    if start is None or options.get("steps", 1) > 1 or options.get("geometry") == "linear":
+        return None
+    if not set(start.model.orders) <= set(fixed.orders):
+        return None
+    if fixed.is_graph:
+        # Reuse motion only. Recompute all forces, liquid levels and stiffnesses.
+        return replace(start, model=fixed, q=_lift(start, fixed.space))
+    return start
+
+
+def _selection(base, loads, control, seed):
+    repeat, counts, required = symmetry(base, loads)
+    repeat = repeat or 1
+    if max(required, default=0) > control.max_order or len(required) > control.max_pairs:
+        raise ValueError("Raise max_order and max_pairs to include the specified harmonic loads.")
+    stage = base.is_graph
+    if (
+        seed is not None
+        and seed.model.base is not base
+        and not (stage and seed.model.coordinates is base.coordinates)
+    ):
+        raise ValueError("Warm starts need the same prepared model.")
+
+    if repeat > control.max_order:
+        repeat = 1
+    candidates = range(repeat, control.max_order + 1, repeat)
+    cap = min(len(candidates), control.max_pairs)
+    return repeat, counts, required, candidates, cap
+
+
 def automatic(base, case, loads, accuracy, **options):
     """Grow a nested symmetry-compatible basis. Reapply all physical loads."""
     from tensyl.shells.drawing.loads import ConvergenceError
@@ -448,96 +503,70 @@ def automatic(base, case, loads, accuracy, **options):
     snapshot = None
     warning_retry = False
     loads = tuple(loads)
-    repeat, counts, required = symmetry(base, loads)
-    repeat = repeat or 1
-    if max(required, default=0) > control.max_order or len(required) > control.max_pairs:
-        raise ValueError("Raise max_order and max_pairs to include the specified harmonic loads.")
-    stage = base.is_graph
     seed = options.pop("initial", None)
-    if (
-        seed is not None
-        and seed.model.base is not base
-        and not (stage and seed.model.coordinates is base.coordinates)
-    ):
-        raise ValueError("Warm starts need the same prepared model.")
-    history = []
-    previous = None
-    status = Status.ORDER_LIMIT
-    message = ""
-    retained = set(required)
-    if repeat > control.max_order:
-        repeat = 1
-    candidates = list(range(repeat, control.max_order + 1, repeat))
-    cap = min(len(candidates), control.max_pairs)
-    size = min(cap, max(2, len(required)))
-    while True:
-        for n in candidates:
-            if len(retained) >= size:
-                break
-            retained.add(n)
-        basis = (0, *sorted(retained))
-        trial = tuple(
-            sorted(
-                set(basis)
-                | counts
-                | set(
-                    range(repeat, max(basis) + repeat * (max(control.guard, size // 2) + 1), repeat)
-                )
-            )
-        )
+    repeat, counts, required, candidates, cap = _selection(base, loads, control, seed)
+    failure = None
+
+    def evaluate(size, prior, index):
+        nonlocal failure
+        previous = prior[0] if prior is not None else None
+        basis = _basis(size, prior[1] if prior is not None else None, candidates, required)
+        end = max(basis) + repeat * (max(control.guard, size // 2) + 1)
+        trial = tuple(sorted(set(basis) | counts | set(range(repeat, end, repeat))))
         fixed = base.fourier(orders=basis, enrichment=control.enrichment, loads=loads)
         try:
-            start = previous or seed
-            if (
-                options.get("steps", 1) > 1
-                or options.get("geometry") == "linear"
-                or (start and not set(getattr(start.model, "orders", ())) <= set(basis))
-            ):
-                start = None
-            if stage and start is not None:
-                # Reuse displacement only. Every force, liquid level and
-                # stiffness is evaluated again on the enlarged basis.
-                start = replace(start, model=fixed, q=_lift(start, fixed.space))
+            start = _initial(previous or seed, fixed, options)
             state = fixed.solve(case, loads=loads, initial=start, **options)
-            row = evidence(state, trial, previous)
+            return state, evidence(state, trial, previous)
         except (ArithmeticError, ConvergenceError, np.linalg.LinAlgError) as exc:
             if previous is None:
                 raise
-            state = previous
-            status = Status.SOLVER_LIMIT
-            for output in history[-1]["outputs"]:
-                if output["estimate"] is None:
-                    continue
-                output.update(status=status, numerical=status, **label(output["estimate"], status))
-            message = str(exc)
-            break
-        ok = passed(row, control) and previous is not None
-        common = pair_reason(row, history[-1] if history else None, control)
+            failure = str(exc)
+            return None
+
+    last_state = None
+
+    def compare(size, sample, prior):
+        nonlocal snapshot, last_state
+        state, row = sample
+        common = pair_reason(row, prior, control)
         row["comparison"] = common
-        row["outputs"] = readings(state, probes, absolute, control, previous, common)
-        if previous is not None:
-            snapshot = (previous.model.space, previous._local().copy())
-        history.append(row)
-        status = Status.RESOLVED_ON_MESH if ok else Status.ORDER_LIMIT
-        if size >= cap:
-            break
-        if previous is not None and size >= control.min_pairs and balanced(row, control):
-            unsettled = any(
-                not r["edge_transition"] and r["numerical"] in ("changing", "peak_switch")
-                for r in row["outputs"]
-            )
-            if not unsettled:
-                if common != "fresh_warning" or warning_retry:
-                    break
-                warning_retry = True
-        previous = state
-        size = min(cap, 2 * size)
-        for n in (row["worst_order"], row["work_order"]):
-            if len(retained) < size and n in candidates:
-                retained.add(n)
+        row["outputs"] = readings(state, probes, absolute, control, last_state, common)
+        if last_state is not None:
+            snapshot = (last_state.model.space, last_state._local().copy())
+        last_state = state
+        return row
+
+    def stop(row):
+        nonlocal warning_retry
+        if (
+            snapshot is None
+            or len(row.orders) - 1 < control.min_pairs
+            or not balanced(row, control)
+        ):
+            return False
+        if any(
+            not r["edge_transition"] and r["numerical"] in ("changing", "peak_switch")
+            for r in row["outputs"]
+        ):
+            return False
+        if row["comparison"] == "fresh_warning" and not warning_retry:
+            warning_retry = True
+            return False
+        return True
+
+    (state, row), history = refine(_sizes(cap, len(required)), evaluate, compare, stop=stop)
+    status = (
+        Status.RESOLVED_ON_MESH if len(history) > 1 and passed(row, control) else Status.ORDER_LIMIT
+    )
+    if failure is not None:
+        status = Status.SOLVER_LIMIT
+        for output in row["outputs"]:
+            if output["estimate"] is not None:
+                output.update(status=status, numerical=status, **label(output["estimate"], status))
     return replace(
         state,
         convergence=Convergence(
-            status, state.model.orders, tuple(history), control, message, snapshot
+            status, state.model.orders, tuple(history), control, failure or "", snapshot
         ),
     )

@@ -321,7 +321,7 @@ def screen(state, orders, accuracy):
 
         report = state.convergence
         controls = limits(accuracy or (report.limits if report else None))
-        from tensyl.shells.analysis._refinement import refine
+        from tensyl.shells.analysis.refine import refine
 
         def evaluate(n, previous, index):
             trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))

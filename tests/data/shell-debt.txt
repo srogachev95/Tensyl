@@ -1,8 +1,6 @@
 # Existing exceptions only. Remove each entry with its owning change.
 complex analysis/_batch_probe.py `readings` is too complex (20 > 15)
-complex analysis/accuracy.py `automatic` is too complex (21 > 15)
 complex analysis/capability.py Path`__init__` is too complex (22 > 15)
-complex analysis/enrichment.py `enrich` is too complex (17 > 15)
 complex analysis/path_stability.py `first_loss` is too complex (16 > 15)
 complex drawing/loads.py Case`__post_init__` is too complex (17 > 15)
 complex drawing/topology.py `compile_layout` is too complex (20 > 15)

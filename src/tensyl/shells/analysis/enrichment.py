@@ -10,8 +10,9 @@ import polars as pl
 
 from tensyl.core._validation import nonnegative_number, positive_number
 from tensyl.shells.analysis._matrix_free import TrialSpace
+from tensyl.shells.analysis.refine import refine
 from tensyl.shells.drawing.loads import ConvergenceError
-from tensyl.shells.results.evidence import Status
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.probe import Peak, Probe, readings
 
 if TYPE_CHECKING:
@@ -47,36 +48,7 @@ def _select(spectrum, through, add):
     return sorted([first, *rest["order"].head(add - 1).to_list()])
 
 
-def enrich(
-    state,
-    through,
-    guard,
-    add,
-    max_steps,
-    probes,
-    rtol,
-    atol,
-    equilibrium_tolerance,
-    tolerance,
-    solver,
-):
-    """Re-evaluate the true residual on a larger fixed test interval at every step."""
-    shell = state.model
-    repeat = shell.repeats
-    for name, k in (("guard", guard), ("add", add), ("max_steps", max_steps), ("through", through)):
-        if type(k) is not int or k < 1:
-            raise ValueError(f"Use a positive integer for {name}.")
-    if through < shell.orders[-1] or through % repeat:
-        raise ValueError(f"Use through >= {shell.orders[-1]} and a multiple of {repeat}.")
-    if solver not in ("direct", "krylov"):
-        raise ValueError("Choose solver='direct' or 'krylov'.")
-    for name, value in (
-        ("rtol", rtol),
-        ("tolerance", tolerance),
-        ("equilibrium_tolerance", equilibrium_tolerance),
-    ):
-        if positive_number(value, name=name) >= 1.0:
-            raise ValueError(f"Use {name} below one.")
+def _targets(probes, atol, through, repeat):
     probes = {} if probes is None else probes
     if not isinstance(probes, Mapping) or any(
         not isinstance(k, str) or not k.strip() or not isinstance(v, (Probe, Peak))
@@ -94,20 +66,95 @@ def enrich(
     if not isinstance(atol, Mapping) or not atol.keys() <= probes.keys():
         raise ValueError("Use an atol mapping keyed by the requested response names.")
     floors = {k: nonnegative_number(atol.get(k, 0.0), name=k) for k in probes}
+    return probes, floors
+
+
+def _limits(shell, through, guard, add, max_steps, solver, rtol, tolerance, equilibrium_tolerance):
+    repeat = shell.repeats
+    for name, k in (("guard", guard), ("add", add), ("max_steps", max_steps), ("through", through)):
+        if type(k) is not int or k < 1:
+            raise ValueError(f"Use a positive integer for {name}.")
+    if through < shell.orders[-1] or through % repeat:
+        raise ValueError(f"Use through >= {shell.orders[-1]} and a multiple of {repeat}.")
+    if solver not in ("direct", "krylov"):
+        raise ValueError("Choose solver='direct' or 'krylov'.")
+    for name, value in (
+        ("rtol", rtol),
+        ("tolerance", tolerance),
+        ("equilibrium_tolerance", equilibrium_tolerance),
+    ):
+        if positive_number(value, name=name) >= 1.0:
+            raise ValueError(f"Use {name} below one.")
+
+
+def enrich(
+    state,
+    through,
+    guard,
+    add,
+    max_steps,
+    probes,
+    rtol,
+    atol,
+    equilibrium_tolerance,
+    tolerance,
+    solver,
+):
+    """Re-evaluate the true residual on a larger fixed test interval at every step."""
+    shell = state.model
+    repeat = shell.repeats
+    _limits(shell, through, guard, add, max_steps, solver, rtol, tolerance, equilibrium_tolerance)
+    probes, floors = _targets(probes, atol, through, repeat)
     trial = tuple(range(0, through + repeat * guard + 1, repeat))
     angles = max(shell.angles, 4 * (trial[-1] // repeat) + 1)
-    metric = None
-    history = []
     responses = []
     previous = {}
-    added = []
     error = None
-    for step in range(max_steps + 1):
-        space = TrialSpace(state, trial, angles, metric=metric)
-        metric = space.metric
-        spectrum = space.spectrum()
-        residual = space.equilibrium_residual
-        values, peaks = readings(probes, state)
+
+    def evaluate(step, prior, index):
+        nonlocal error
+        current, metric, added = state, None, []
+        if prior is not None:
+            current, metric, spectrum, _ = prior
+            added = _select(spectrum, through, add)
+            if not added:
+                return None
+            selected = sorted((*current.model.orders, *added))
+            model = shell.base.fourier(
+                orders=selected,
+                enrichment=shell.enrichment,
+                loads=shell.pattern_loads,
+                angles=max(shell.angles, 4 * (selected[-1] // repeat) + 1),
+            )
+            try:
+                current = model.solve(
+                    current.case,
+                    loads=current.loads,
+                    geometry=current.geometry,
+                    solver=solver,
+                    tolerance=tolerance,
+                    initial=None if current.geometry == "linear" else current,
+                )
+            except ConvergenceError as exc:
+                error = f"Adding orders {added}: {exc}"
+                return None
+        space = TrialSpace(current, trial, angles, metric=metric)
+        row = Evidence(
+            step=step,
+            orders=current.model.orders,
+            added=added,
+            solver=current.solver,
+            iterations=current.iterations,
+            products=current.products,
+            residual=current.residual,
+            wider_residual=space.equilibrium_residual,
+        )
+        return current, space.metric, space.spectrum(), row
+
+    def compare(step, sample, prior):
+        nonlocal previous
+        current, _, _, row = sample
+        values, peaks = readings(probes, current)
         settled = True
         for name, value in values.items():
             p = peaks.get(name, probes[name])
@@ -120,50 +167,24 @@ def enrich(
             responses.append(
                 (step, name, value, delta, ok, p.part, p.u, p.theta, p.side, p.region, p.fiber)
             )
-        history.append(
-            dict(
-                step=step,
-                orders=list(state.model.orders),
-                added=added,
-                solver=state.solver,
-                iterations=state.iterations,
-                products=state.products,
-                residual=state.residual,
-                wider_residual=residual,
-                settled=settled,
-            )
-        )
-        if residual <= equilibrium_tolerance and settled:
-            status = Status.BALANCED
-            break
-        added = _select(spectrum, through, add)
-        if not added:
-            status = Status.ORDER_LIMIT
-            break
-        if step == max_steps:
-            status = Status.STEP_LIMIT
-            break
-        selected = sorted((*state.model.orders, *added))
-        model = shell.base.fourier(
-            orders=selected,
-            enrichment=shell.enrichment,
-            loads=shell.pattern_loads,
-            angles=max(shell.angles, 4 * (selected[-1] // repeat) + 1),
-        )
         previous = values
-        try:
-            state = model.solve(
-                state.case,
-                loads=state.loads,
-                geometry=state.geometry,
-                solver=solver,
-                tolerance=tolerance,
-                initial=None if state.geometry == "linear" else state,
-            )
-        except ConvergenceError as exc:
-            status = Status.SOLVE_FAILED
-            error = f"Adding orders {added}: {exc}"
-            break
+        row["settled"] = settled
+        return row
+
+    def balanced(row):
+        return row["wider_residual"] <= equilibrium_tolerance and row["settled"]
+
+    (state, _, spectrum, row), history = refine(
+        range(max_steps + 1), evaluate, compare, stop=balanced
+    )
+    if error is not None:
+        status = Status.SOLVE_FAILED
+    elif balanced(row):
+        status = Status.BALANCED
+    elif not _select(spectrum, through, add):
+        status = Status.ORDER_LIMIT
+    else:
+        status = Status.STEP_LIMIT
     response_schema = {
         "step": pl.Int64,
         "name": pl.String,
@@ -180,7 +201,7 @@ def enrich(
     return Enrichment(
         status,
         state,
-        pl.DataFrame(history, schema_overrides={"added": pl.List(pl.Int64)}),
+        pl.DataFrame([r.to_dict() for r in history], schema_overrides={"added": pl.List(pl.Int64)}),
         spectrum,
         pl.DataFrame(responses, orient="row", schema=response_schema),
         error,
