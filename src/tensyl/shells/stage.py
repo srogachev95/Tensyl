@@ -830,15 +830,19 @@ class Connection:
             )
             data = {"end": [end] * len(t), "theta": t, **dict(zip(keys, values.T, strict=True))}
             ring = self.state.model.layout.rings[self.name]
-            if any(law.pattern is not None for law in ring.attachments.values()):
+            if any(law.pattern is not None or law.arcs for law in ring.attachments.values()):
                 law = ring.attachments.get(end)
                 traction = values[:, :4].copy()
                 active = np.ones(len(t), bool)
-                if law and law.pattern is not None:
-                    active = law.pattern.contains(self.radius, t)
+                if law and (law.pattern is not None or law.arcs):
                     finite = ~law.rigid
-                    physical = (values[:, 4:] @ law.stiffness.T) * active[:, None]
-                    traction[:, finite] = physical[:, finite]
+                    active[:] = False
+                    traction[:, finite] = 0
+                    for _, local in law.intervals(self.radius):
+                        mask = local.pattern.contains(self.radius, t) & ~active
+                        physical = values[:, 4:] @ local.stiffness.T
+                        traction[np.ix_(mask, finite)] = physical[np.ix_(mask, finite)]
+                        active |= mask
                 data.update(
                     on_pad=active,
                     **{"traction_" + k: v for k, v in zip(keys[:4], traction.T, strict=True)},
@@ -858,7 +862,12 @@ class Connection:
         ring = self.state.model.layout.rings[self.name]
         rows = []
         space = self.state.model.space
-        for end, law in ring.attachments.items():
+        intervals = (
+            (end, label, local)
+            for end, law in ring.attachments.items()
+            for label, local in law.intervals(self.radius)
+        )
+        for end, label, law in intervals:
             pattern = law.pattern
             if pattern is None:
                 continue
@@ -877,6 +886,7 @@ class Connection:
                 rows.append(
                     dict(
                         end=end,
+                        arc=label,
                         pad=i,
                         theta=center,
                         axial=weight @ x,

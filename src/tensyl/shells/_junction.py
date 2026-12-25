@@ -135,7 +135,10 @@ class Coordinates:
         self.pad_names = []
 
         def spring(ids, radius, law, owner):
-            if law.pattern is None:
+            if law.arcs:
+                for name, arc in law.intervals(radius):
+                    spring(ids, radius, arc, f"{owner}/{name}")
+            elif law.pattern is None:
                 self.springs.append((ids, radius * law.stiffness))
             else:
                 law.pattern.aperture(radius)

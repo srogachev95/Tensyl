@@ -19,9 +19,21 @@ _GC = 9.80665 / 0.0254
 
 def _arguments(item):
     args = item.model_dump()
+    if isinstance(item, spec.Interface):
+        args["arcs"] = tuple((k, ts.Attachment(**_arguments(a))) for k, a in item.arcs.items())
     if args.get("pattern") is not None:
         args["pattern"] = ts.Pattern(**args["pattern"])
     return args
+
+
+def _law(item):
+    if isinstance(item, ts.Attachment):
+        if item.arcs:
+            return {"arcs": {k: _law(a) for k, a in item.arcs}}
+        data = asdict(item)
+        data.pop("arcs")
+        return data
+    return asdict(item)
 
 
 def mounts(items):
@@ -348,7 +360,7 @@ def capture_stage(model, id, units, materials, walls, parts, cases, loads, probe
         k: dict(
             ends=list(r.ends),
             radius=r.radius,
-            attachments={e: asdict(s) for e, s in r.attachments.items()},
+            attachments={e: _law(s) for e, s in r.attachments.items()},
         )
         for k, r in g.rings.items()
     }
@@ -371,7 +383,7 @@ def capture_stage(model, id, units, materials, walls, parts, cases, loads, probe
     stage = dict(
         rings=rings,
         cavities=cavities,
-        supports={k: asdict(s) for k, s in model.supports.items()},
+        supports={k: _law(s) for k, s in model.supports.items()},
         orders=list(model.orders),
         enrichment=model.enrichment,
         cases=inputs,

@@ -446,3 +446,37 @@ enriched stage equilibrates one common sector. `state.model.repeats`
 gives its multiplicity. `connection.pads()` reports each physical pad
 around the complete ring. The automatic buckling search includes order
 one, restoring the whole circumference for symmetry-breaking modes.
+
+## Give each elastic arc its own stiffness
+
+Use separate names when two groups on the same rim have different stiffness.
+Here the first arc crosses the azimuth seam. The second has twice its axial
+stiffness. The uncovered angle carries no direct attachment load.
+
+```python
+import math
+import tensyl as ts
+
+def pad(center, stiffness):
+    return ts.Attachment(
+        pattern=ts.Pattern(angle=center, span=math.radians(80)),
+        axial=stiffness, radial=2e8, circumferential=2e8, rotation=1e5,
+    )
+
+joint = ts.Ring("lower.end", "upper.start", attachments={
+    "upper.start": ts.Attachment(arcs=(
+        ("front", pad(0, 1e8)),
+        ("back", pad(math.pi, 2e8)),
+    )),
+})
+```
+
+Choose finite stiffness or a release in each direction of each named arc.
+The strain energy is the integral of \(d^T K d / 2\) over its reference
+length. The slip components and stiffness units follow the single pad
+convention above. Use `connection.pads()` for the integral by name and
+`connection.at(theta=...)` for the physical spring traction. A truncated
+Fourier reconstruction of the branch force can oscillate across the edge.
+A rigid direction on the original single patterned attachment still acts
+around the entire rim.
+

@@ -391,13 +391,17 @@ class Sweep(AutomaticJob):
     candidates: list[Annotated[int, Field(ge=0)]] | None = None
 
 
-class Interface(_Spec):
+class ArcLaw(_Spec):
     pattern: Pattern | None = None
     axial: Literal["rigid", "free"] | float = "rigid"
     radial: Literal["rigid", "free"] | float = "rigid"
     circumferential: Literal["rigid", "free"] | float = "rigid"
     rotation: Literal["rigid", "free"] | float = "rigid"
     matrix: list[list[float]] | None = None
+
+
+class Interface(ArcLaw):
+    arcs: dict[Name, ArcLaw] = Field(default_factory=dict)
 
 
 class Junction(_Spec):

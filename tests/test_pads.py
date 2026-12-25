@@ -120,3 +120,37 @@ def test_study_keeps_pad_law_and_force_measure():
     assert b.model.layout.rings["joint"].attachments["b.start"].pattern.count == 4
     run = study.run(b)
     assert len(run.objects["test"].connection("joint").pads()) == 4
+
+
+def test_named_arcs_at_the_seam():
+    from tensyl import study
+
+    m, a = sleeve(0)
+
+    def arc(angle, scale):
+        return ts.Attachment(pattern=ts.Pattern(angle=angle, span=0.5), matrix=np.eye(4) * scale)
+
+    laws = (("front", arc(0, 1e8)), ("aft", arc(np.pi, 2e8)))
+
+    def model(laws):
+        ring = ts.Ring("a.end", "b.start", attachments={"b.start": ts.Attachment(arcs=laws)})
+        return (
+            ts.Assembly(m.assembly.parts, rings={"joint": ring})
+            .prepare(supports=m.supports)
+            .fourier(range(4))
+        )
+
+    with pytest.raises(ValueError, match="Overlapping"):
+        model((*laws, ("conflict", arc(-0.1, 2e8))))
+    base = model(laws)
+    state = base.solve(loads=[a], geometry="linear")
+    joint = state.connection("joint")
+    assert joint.pads()["arc"].to_list() == ["front", "aft"]
+    assert joint.pads()["axial"].sum() == pytest.approx(1000, abs=1e-6)
+    data = joint.at(theta=[0, 1, np.pi]).filter(end="b.start")
+    np.testing.assert_allclose(
+        data["traction_axial"], data["slip_axial"].to_numpy() * [1e8, 0, 2e8]
+    )
+    spec = study.capture(base, id="arcs", units="SI", cases=[ts.Case(name="test")])
+    restored = study.prepare(study.parse(spec.yaml()))
+    assert restored.model.layout.rings["joint"].attachments["b.start"].arcs == laws

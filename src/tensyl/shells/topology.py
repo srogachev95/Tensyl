@@ -35,9 +35,22 @@ class Attachment:
     rotation: Restraint = "rigid"
     matrix: object | None = None
     pattern: Pattern | None = None
+    arcs: tuple[tuple[str, Attachment], ...] = ()
 
     def __post_init__(self):
         values = [getattr(self, k) for k in DIRECTIONS]
+        if self.arcs:
+            if values != ["rigid"] * 4 or self.pattern is not None or self.matrix is not None:
+                raise ValueError("Set each arc law separately.")
+            entries = tuple((name, law) for name, law in self.arcs)
+            _names([name for name, _ in entries], "attachment arcs")
+            for _, law in entries:
+                if not isinstance(law, Attachment) or law.pattern is None or law.rigid.any():
+                    raise ValueError("Give each arc a pattern and finite stiffness or releases.")
+            object.__setattr__(self, "arcs", entries)
+            for k in DIRECTIONS:
+                object.__setattr__(self, k, "free")
+            return
         if self.matrix is not None:
             if values != ["rigid"] * 4:
                 raise ValueError("Choose independent stiffnesses or a matrix.")
@@ -71,6 +84,22 @@ class Attachment:
     @property
     def rigid(self):
         return np.array([self.matrix is None and getattr(self, k) == "rigid" for k in DIRECTIONS])
+
+    def intervals(self, radius):
+        """Validate arc lengths at the actual ring radius, including across the seam."""
+        if not self.arcs:
+            return (("", self),) if self.pattern else ()
+        occupied = []
+        for name, law in self.arcs:
+            p = law.pattern
+            assert p is not None
+            half = float(p.aperture(radius)) / 2
+            for center in p.angle + p.period * np.arange(p.count):
+                for other, width in occupied:
+                    if abs((other - center + np.pi) % (2 * np.pi) - np.pi) < width + half - 1e-14:
+                        raise ValueError(f"Overlapping attachment arcs at {name}.")
+                occupied.append((center, half))
+        return self.arcs
 
     @property
     def stiffness(self):
