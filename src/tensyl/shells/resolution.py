@@ -74,8 +74,8 @@ def _geometry(section: PreparedSection):
         a, b = cell.geometry.repeat_vectors
         pitch = (abs(a.e1) + abs(b.e1), abs(a.e2) + abs(b.e2))
         source = "projected_cell"
-    elif cell is not None and "spacings" in cell.metadata:
-        p = max(cell.metadata["spacings"])
+    elif cell is not None and cell.family_pitches:
+        p = max(cell.family_pitches)
         pitch = (p, p)
         source = "largest_spacing"
     elif cell is None and section.layers:

@@ -7,7 +7,7 @@ from itertools import product
 
 import numpy as np
 
-from tensyl.cells.tangent_plane import CanonicalUnitCell
+from tensyl.cells.members import CanonicalUnitCell
 from tensyl.core.typing import FloatArray
 
 _TOL = 1.0e-10

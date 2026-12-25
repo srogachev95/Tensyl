@@ -56,6 +56,12 @@ assert isinstance(restored, CanonicalUnitCell)
 recomputed = EnergyHomogenizer().compute(restored)
 ```
 
+Independent stiffener families carry one normal pitch per member in
+`family_pitches`. The reader of an older family cell recovers each pitch
+from the represented area divided by the member length. A drawn cell uses
+its repeat vectors. Changes to descriptive metadata leave the calculated
+scale separation unchanged.
+
 The artifact stores the resolved skin and beam properties used in the solve.
 It does not serialize a Python factory or reconstruct the original material
 layup or named-builder arguments. Member thermal expansion is preserved; skin

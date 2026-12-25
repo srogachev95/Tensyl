@@ -392,3 +392,11 @@ def test_laminated_skin_uses_the_same_ply_datum_and_thermal_state():
         ts.SkinSweep(skin, thickness=[0.002])
     with pytest.raises(ValueError, match="Ply"):
         ts.Skin.laminate([])
+
+
+def test_cell_reports_the_member_mass_basis():
+    result = ts.EnergyHomogenizer().compute(GRID.unit_cell())
+    assert any("mass is additive" in message for message in result.assumptions)
+    section = ts.prepare(GRID)
+    assert result.stiffness.areal_mass > section.areal_mass
+    assert not any("mass is additive" in message for message in section.assumptions)

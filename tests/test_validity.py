@@ -164,3 +164,25 @@ def test_missing_context_and_unavailable_checks_remain_distinct() -> None:
     assert "h_over_R_unavailable" in inferred.warnings
     assert "p_over_R_unavailable" in inferred.warnings
     assert "p_over_L_response_unavailable" in inferred.warnings
+
+
+def test_independent_pitch_survives_changed_provenance_and_grid_handoff():
+    from dataclasses import replace
+
+    import tensyl as ts
+    from tensyl.io import from_schema, to_schema
+    from tensyl.shells.resolution import _geometry
+
+    family = ts.StiffenerFamily(beam_section(), 0.25, 0.4, 0.02, label="web")
+    cell = ts.stiffener_family_cell(skin=zero_skin(), families=(family,))
+    payload = to_schema(cell)
+    assert payload["payload"].pop("family_pitches") == [0.25]
+    assert from_schema(payload).pitch == 0.25
+    misleading = replace(cell, metadata={"source": "changed", "spacings": [0.01]})
+    for value in [misleading, from_schema(to_schema(misleading))]:
+        assert value.families == (family,)
+        wall = ts.prepare(value, context=ts.ValidityContext(min_radius=5))
+        assert wall.validity.p_over_R == pytest.approx(0.05)
+        assert _geometry(wall)[0] == (0.25, 0.25)
+    with pytest.raises(ValueError, match="pitch"):
+        replace(cell, family_pitches=(0.13,))

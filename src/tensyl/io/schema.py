@@ -518,11 +518,13 @@ class CanonicalUnitCellSchema(_MetadataSchema):
     frame: FrameSchema
     strain_convention: StrainConventionSchema
     geometry: CellGeometrySchema | None
+    family_pitches: tuple[MechanicsNumber, ...] = Field(default=(), exclude_if=lambda v: not v)
 
     @classmethod
     def from_tensyl(cls, cell: CanonicalUnitCell) -> CanonicalUnitCellSchema:
         return cls(
             area=cell.area,
+            family_pitches=cell.family_pitches,
             skin=ABDStiffnessSchema.from_tensyl(cell.skin),
             members=tuple(BeamMemberSchema.from_tensyl(m) for m in cell.members),
             frame=FrameSchema.from_tensyl(cell.frame),
@@ -534,7 +536,17 @@ class CanonicalUnitCellSchema(_MetadataSchema):
         )
 
     def to_tensyl(self) -> CanonicalUnitCell:
+        pitches = self.family_pitches
+        # v3 originally stored independent-family spacing only in provenance.
+        # Reconstruct from the represented length, never from untrusted metadata values.
+        if (
+            "family_pitches" not in self.model_fields_set
+            and self.geometry is None
+            and self.metadata.get("source") == "stiffener_family_cell"
+        ):
+            pitches = tuple(self.area / m.length for m in self.members if m.length > 0)
         return CanonicalUnitCell(
+            family_pitches=pitches,
             area=self.area,
             skin=self.skin.to_tensyl(),
             members=tuple(m.to_tensyl() for m in self.members),

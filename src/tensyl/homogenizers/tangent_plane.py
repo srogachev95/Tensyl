@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 
 import numpy as np
 
-from tensyl.cells.tangent_plane import BeamMember, CanonicalUnitCell
+from tensyl.cells.members import BeamMember, CanonicalUnitCell
 from tensyl.core._validation import (
     finite_number,
     frozen_value,
@@ -375,6 +375,12 @@ class MemberLoads:
             object.__setattr__(self, name, finite_number(getattr(self, name), name=name))
 
 
+def member_operators(member: BeamMember) -> tuple[FloatArray, FloatArray]:
+    """Return the five member strain rows and their conjugate force rows."""
+    transform = _member_transform(member)
+    return transform, _beam_stiffness(member.section) @ transform
+
+
 def member_loads(
     cell: CanonicalUnitCell, eta: GeneralizedStrain | FloatArray
 ) -> tuple[MemberLoads, ...]:
@@ -405,7 +411,8 @@ def member_loads(
     strain = generalized_strain(eta)
     recovered = []
     for index, member in enumerate(cell.members):
-        loads = _beam_stiffness(member.section) @ (_member_transform(member) @ strain)
+        _, recovery = member_operators(member)
+        loads = recovery @ strain
         recovered.append(MemberLoads(index, member.label, *(float(value) for value in loads)))
     return tuple(recovered)
 
@@ -423,9 +430,12 @@ def _cell_areal_mass(cell: CanonicalUnitCell) -> float | None:
     return cell.skin.areal_mass + member_mass / cell.area
 
 
+ADDITIVE_MASS = "Member mass is additive. Crossing members each retain their full mass."
+
+
 def _mass_assumptions(areal_mass: float | None) -> tuple[str, ...]:
     if areal_mass is not None:
-        return ()
+        return (ADDITIVE_MASS,)
     return (
         "Areal mass is not reported because the skin or at least one member "
         "section has no mass data.",
@@ -458,11 +468,8 @@ def _context_with_cell_pitch(
 ) -> ValidityContext | None:
     if context is not None and context.pitch is not None:
         return context
-    if cell.geometry is not None:
-        pitch = max(float(np.hypot(v.e1, v.e2)) for v in cell.geometry.repeat_vectors)
-    elif cell.metadata.get("source") == "stiffener_family_cell":
-        pitch = max(cell.metadata["spacings"])
-    else:
+    pitch = cell.pitch
+    if pitch is None:
         return context
     return replace(ValidityContext() if context is None else context, pitch=pitch)
 

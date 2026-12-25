@@ -15,7 +15,7 @@ from tensyl.core.typing import FloatArray
 from tensyl.core.validity import ValidityContext, ValidityReport
 from tensyl.core.validity_checks import validity_report_for_stiffness
 from tensyl.homogenizers import EnergyHomogenizer, cell_thermal_resultants
-from tensyl.homogenizers.tangent_plane import _beam_stiffness, _member_transform
+from tensyl.homogenizers.tangent_plane import ADDITIVE_MASS, member_operators
 from tensyl.materials.laminates import PlateLayer
 from tensyl.walls import _derivatives
 from tensyl.walls._layers import LayerMap, layer_map
@@ -243,9 +243,9 @@ def _member_map(cell: CanonicalUnitCell) -> tuple[FloatArray, FloatArray]:
     projection = []
     for m in cell.members:
         matrix = np.empty((5, 7))
-        T = _member_transform(m)[:, :6]
-        matrix[:, :6] = _beam_stiffness(m.section) @ T
-        projection.append(T * (m.multiplicity * m.length / cell.area))
+        T, recovery = member_operators(m)
+        matrix[:, :6] = recovery[:, :6]
+        projection.append(T[:, :6] * (m.multiplicity * m.length / cell.area))
         matrix[:, 6] = 0.0
         if m.section.thermal_expansion is not None:
             matrix[0, 6] = -m.section.EA * m.section.thermal_expansion
@@ -286,7 +286,7 @@ def prepare(
         validity = result.validity
         assumptions = result.assumptions
         if isinstance(wall, Orthogrid):
-            assumptions += (
+            assumptions = tuple(a for a in assumptions if a != ADDITIVE_MASS) + (
                 "Integral wall mass counts crossings once. Beam stiffness is additive.",
             )
     else:

@@ -33,7 +33,9 @@ sums the strain energies of the skin and two continuous blades. Each
 member passes through the crossing. Blade torsion uses the open-strip
 approximation and the blade shear corrections are omitted. The skin
 supplies the transverse shear block. For a general beam cell the mass
-also follows its additive member definition. Use the physical orthogrid
+also follows its additive member definition. `EnergyHomogenizer.compute`
+records that mass assumption with the result. For the same drawing the two
+complete blades give 7.650 kg/m² before subtracting their common volume. Use the physical orthogrid
 drawing for the mass of an integral crossing. Unknown density gives `None`.
 
 You can also prepare a `Skin`, any [cell pattern](rib-patterns.md), or an
