@@ -7,6 +7,11 @@ Call `assembly.prepare(...)` to make the reusable model. You can
 [coupled harmonics](../user-guide/coupled.md) or run a
 [design population](studies.md) on that mesh.
 
+Use `ts.shells.Model` and `ts.shells.Solution` for type annotations.
+The same module exports the results of stability and continuation,
+including `ts.shells.CoupledBuckling`, `ts.shells.StageStability`
+and `ts.shells.Capability`. Accessing a solver type loads its dependencies.
+
 ## Restraints and cases
 
 ::: tensyl.shells.drawing.loads
@@ -24,11 +29,11 @@ Call `assembly.prepare(...)` to make the reusable model. You can
 
 ## Equilibrium
 
-::: tensyl.shells.model.Model
+::: tensyl.shells.Model
 
-::: tensyl.shells.solution.Solution
+::: tensyl.shells.Solution
 
-::: tensyl.shells.results.solution.ShellState
+::: tensyl.shells.ShellState
 
 ## Coupled Fourier equilibrium
 
@@ -36,11 +41,11 @@ The orders used for the loaded shape can be much lower than the orders
 needed for a [buckling check](../user-guide/stability.md). Test the
 force imbalance in a wider space when using `fourier`.
 
-::: tensyl.shells.analysis.accuracy.Accuracy
+::: tensyl.shells.Accuracy
 
-::: tensyl.shells.analysis.accuracy.Convergence
+::: tensyl.shells.Convergence
 
-::: tensyl.shells.results.evidence.Evidence
+::: tensyl.shells.Evidence
 
 ### Analysis outcomes
 
@@ -101,7 +106,7 @@ successful test to a prescribed load.
 
 ::: tensyl.shells.drawing.lands.Land
 
-::: tensyl.shells.analysis.enrichment.Enrichment
+::: tensyl.shells.Enrichment
 
 ## Stress and resolution
 
@@ -111,7 +116,7 @@ successful test to a prescribed load.
 
 ::: tensyl.shells.results.strength.strength
 
-::: tensyl.shells.results.resolution.Resolution
+::: tensyl.shells.Resolution
 
 ## Stability
 
@@ -122,21 +127,21 @@ successful test to a prescribed load.
         - BucklingResult
         - Mode
 
-::: tensyl.shells.analysis._matrix_free.CoupledStability
+::: tensyl.shells.CoupledStability
 
-::: tensyl.shells.analysis.cyclic.CyclicStability
+::: tensyl.shells.CyclicStability
 
-::: tensyl.shells.analysis._coupled_path.CoupledBuckling
+::: tensyl.shells.CoupledBuckling
 
-::: tensyl.shells.analysis.prestress.LinearBuckling
+::: tensyl.shells.LinearBuckling
 
 ## Continuation
 
 Use [continuation](../user-guide/continuation.md) to follow a branch
 through simple turning points. Test stability along it separately.
 
-::: tensyl.shells.analysis.continuation.EquilibriumPath
+::: tensyl.shells.EquilibriumPath
 
-::: tensyl.shells.analysis.continuation.PathPoint
+::: tensyl.shells.PathPoint
 
-::: tensyl.shells.analysis.path_stability.PathBuckling
+::: tensyl.shells.PathBuckling

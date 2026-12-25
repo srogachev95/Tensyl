@@ -1,5 +1,11 @@
 # Cells and Sections API
 
+Start with `ts.prepare(wall)`. For a custom wall, look up rib profiles in
+`ts.sections`, cell builders in `ts.cells`, and plate coefficients in
+[`ts.core`](core.md). For example, use `ts.sections.blade_section` and
+`ts.cells.orthogrid_cell`. The earlier explicit imports of these names from
+`tensyl` still work. Wildcard imports now select the drawing and analysis API.
+
 ## Physical walls and section loads
 
 ::: tensyl.walls

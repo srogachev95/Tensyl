@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 
+import pytest
+
 import tensyl
 
 
@@ -65,3 +67,23 @@ def test_validity_types_live_in_core() -> None:
     assert HomogenizerValidityReport is ValidityReport
     assert ValidityContext.__module__ == ValidityThresholds.__module__ == "tensyl.core.validity"
     assert validity_report_for_stiffness.__module__ == "tensyl.core.validity_checks"
+
+
+def test_section_names_are_available_by_module_and_explicit_import():
+    for module, names in (
+        (tensyl.core, ["ABDStiffness", "ReducedOrthotropicProperties", "Frame2D"]),
+        (tensyl.homogenizers, ["EnergyHomogenizer", "member_loads"]),
+        (tensyl.cells, tensyl.cells.__all__),
+        (tensyl.sections, tensyl.sections.__all__),
+    ):
+        for name in names:
+            assert name not in tensyl.__all__
+            assert getattr(tensyl, name) is getattr(module, name)
+
+
+def test_public_shell_types_resolve():
+    pytest.importorskip("jax")
+    for name in tensyl.shells.__all__:
+        assert getattr(tensyl.shells, name).__name__ == name
+    assert tensyl.Model is tensyl.shells.Model
+    assert tensyl.Solution is tensyl.shells.Solution
