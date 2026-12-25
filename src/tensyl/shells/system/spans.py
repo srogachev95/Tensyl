@@ -7,6 +7,7 @@ interior pivot triggers a full solve/check, never a ring-only verdict.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,8 +48,6 @@ def _band(a):
 
 def full_solve(a, b):
     """General fallback, including nonsymmetric follower-load derivatives."""
-    import warnings
-
     with warnings.catch_warnings():
         warnings.simplefilter("error", MatrixRankWarning)
         try:

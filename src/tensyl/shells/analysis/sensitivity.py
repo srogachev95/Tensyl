@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -12,7 +13,8 @@ from tensyl.shells.analysis._batch_probe import locate
 from tensyl.shells.analysis._probe_gradient import reading
 from tensyl.shells.analysis._sensitivity import System
 from tensyl.shells.analysis.variable import bind
-from tensyl.shells.system._band import multiply, solve
+from tensyl.shells.solve.krylov import Krylov
+from tensyl.shells.system.band import multiply, solve
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
@@ -146,8 +148,6 @@ def linearize(state, probes, *, wrt, method):
         ):
             # The endpoints, the QR transform and projected actions all
             # move together. Difference the full residual at fixed DOFs.
-            from types import SimpleNamespace
-
             h = 1e-5 * (abs(keys[k]) if not k.endswith(".angle") else 1.0)
             variations[k] = SimpleNamespace(
                 step=h,
@@ -165,8 +165,6 @@ def linearize(state, probes, *, wrt, method):
     R[system.band.fixed] = 0.0
     rhs = G.T if method == "adjoint" else -R
     if state._tangent is None:
-        from tensyl.shells.solve._krylov import Krylov
-
         model = state.model
         operator = Krylov(
             model, state.case, state.geometry, system.layout, model._forces(state.case, state.loads)

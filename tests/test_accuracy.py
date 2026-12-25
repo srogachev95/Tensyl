@@ -188,7 +188,7 @@ def test_selected_levels_keep_the_physical_arc_and_angular_budget():
 
 
 def test_clustered_low_load_tangent_matches_the_full_matrix():
-    from tensyl.shells.analysis._matrix_free import CoupledTangent
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
 
     chain, _ = models(contrast=1.5)
     action = ts.RingLoad(at="end", pattern=ts.Pattern(span=0.55), cosine=(1200, 0, 0))

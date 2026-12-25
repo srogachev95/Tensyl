@@ -12,7 +12,7 @@ from scipy.sparse.linalg import LinearOperator, cg, minres
 
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.solve.metric import Metric
-from tensyl.shells.system import _action
+from tensyl.shells.system import action as tangent_action
 
 
 class Krylov(LinearOperator):
@@ -61,9 +61,9 @@ class Krylov(LinearOperator):
         """Whitened linear acreage is the identity. Cache only the strip corrections there."""
         if self.linear:
             if self._strips is None:
-                self._strips = _action.elastic_strips(self.projection, self.local)
+                self._strips = tangent_action.elastic_strips(self.projection, self.local)
         else:
-            self._cache = _action.prepare(self.projection, self.local, self.args, self.dt, 1)
+            self._cache = tangent_action.prepare(self.projection, self.local, self.args, self.dt, 1)
 
     def _matvec(self, x):
         self.products += 1
@@ -72,9 +72,9 @@ class Krylov(LinearOperator):
             return x.copy()
         raw = self.metric.expand(x).ravel()[self.layout.band.indices]
         if self.linear:
-            force = _action.elastic_action(self._strips, raw)
+            force = tangent_action.elastic_action(self._strips, raw)
         else:
-            force = _action.tangent_action(
+            force = tangent_action.tangent_action(
                 raw,
                 self.joint,
                 self.raw,

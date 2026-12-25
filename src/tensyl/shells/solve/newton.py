@@ -11,7 +11,7 @@ import numpy as np
 from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
 from tensyl.shells.drawing.loads import ConvergenceError
-from tensyl.shells.system._band import multiply, solve
+from tensyl.shells.system.band import multiply, solve
 
 
 class Equilibrium(NamedTuple):

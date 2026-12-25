@@ -19,17 +19,17 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
-from tensyl.shells.analysis._matrix_free import (
+from tensyl.shells.analysis.matrix_free import (
     CoupledStability,
     CoupledTangent,
     ModalCoordinates,
     minimum,
 )
-from tensyl.shells.element import _harmonics
-from tensyl.shells.element._kernel import _density
+from tensyl.shells.element import harmonics
+from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.solve.metric import Metric
-from tensyl.shells.system import _action
-from tensyl.shells.system._fourier import orders_tuple, restriction
+from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system.fourier import orders_tuple, restriction
 
 if TYPE_CHECKING:
     import polars as pl
@@ -91,7 +91,7 @@ class CyclicStability:
 
 def _basis(orders, theta, repeats, k):
     """Phase quadrature for one nonzero residue pair on an arbitrary sector grid."""
-    b = _harmonics.basis(orders, theta)
+    b = harmonics.basis(orders, theta)
     b[..., 0] = 0.0
     if 2 * k == repeats:
         # Alternating sign. Second variation has the same value on every sector.
@@ -109,7 +109,7 @@ def _directional(q, v, shape, ref, weights, abd, thermal, p, phi, basis):
 
     def physical(data, values):
         a = jnp.einsum("qijv,vw->qijw", shape, data.reshape(12, -1))
-        return _harmonics.fields(a[:, None], values, jnp)
+        return harmonics.fields(a[:, None], values, jnp)
 
     state = physical(q, phi)
 
@@ -118,7 +118,7 @@ def _directional(q, v, shape, ref, weights, abd, thermal, p, phi, basis):
         # or just (phase, angle, derivative, wave) for a fixed arc.
         values = jnp.moveaxis(basis, 0, 1) if basis.ndim == 5 else basis[:, None]
         field = state + physical(a, values)
-        density = _density(field, ref[:, None, :], abd, thermal, p)
+        density = energy_density(field, ref[:, None, :], abd, thermal, p)
         if weights.ndim == 2:
             return jnp.sum(weights * density)
         return jnp.dot(weights, jnp.mean(density, axis=-1).sum(axis=0))
@@ -150,7 +150,7 @@ def _term(local, args, basis, cached):
         return _Direct(local, args, basis)
     if basis.ndim == 6:
         basis = basis.swapaxes(1, 2).reshape(len(local), basis.shape[2], -1, *basis.shape[-2:])
-    return _action.Term(cached.H, basis)
+    return tangent_action.Term(cached.H, basis)
 
 
 class _Block(ModalCoordinates, LinearOperator):
@@ -233,7 +233,7 @@ def blocks(state, orders, angles, *, metrics=None):
     if repeats < 2:
         raise ValueError("Use stability() for an equilibrium without rotational repetition.")
     orders = tuple(sorted(orders_tuple(orders)))
-    _harmonics.columns(state.model.orders, orders)
+    harmonics.columns(state.model.orders, orders)
     groups = {}
     for n in orders:
         k = min(n % repeats, (-n) % repeats)

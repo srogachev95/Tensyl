@@ -9,7 +9,8 @@ import numpy as np
 import polars as pl
 from scipy.special import roots_legendre
 
-from tensyl.shells.element import _harmonics
+from tensyl.shells.drawing.lands import arcs
+from tensyl.shells.element import harmonics
 from tensyl.shells.results.solution import station
 from tensyl.walls.state import _real
 
@@ -34,7 +35,7 @@ def _mean(
     count = max(quadrature, 8 + ceil(orders[-1] * float(np.max(width))))
     t, w = roots_legendre(count)
     theta = center[..., None] + 0.5 * width[..., None] * t
-    eta, _ = _harmonics.response(value, ref, state.model.space, theta, state.geometry)
+    eta, _ = harmonics.response(value, ref, state.model.space, theta, state.geometry)
     load = eta @ section.abd[0]
     if state.case.delta_temperature:
         if section.thermal is None:
@@ -57,8 +58,6 @@ def pickup(
     u, pos, shell, ref, shape, elements = station(model.base, part, u=coords, side=side)
     if np.any(pos.radius == 0.0):
         raise ValueError("Measure land load sharing away from the exact pole.")
-    from tensyl.shells.drawing.lands import arcs
-
     value = np.einsum("aijk,akm->aijm", shape[:, 0], state._local()[elements])
     repeat = model.repeats
     period = 2 * np.pi / repeat

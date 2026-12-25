@@ -9,8 +9,11 @@ import numpy as np
 
 from tensyl.core._validation import positive_number
 from tensyl.shells.analysis.refine import refine
+from tensyl.shells.drawing.loads import Case, ConvergenceError
 from tensyl.shells.results.evidence import Evidence, Status
+from tensyl.shells.results.probe import Peak
 from tensyl.shells.results.sizing import balanced, compare, in_transition, label, pair_reason
+from tensyl.walls.state import MissingFeature
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -128,7 +131,7 @@ def _lift(state, space):
 
 
 def _chain(state, trial, q):
-    from tensyl.shells.element import _harmonics
+    from tensyl.shells.element import harmonics
 
     base = state.model.base
     m = base._mesh
@@ -137,7 +140,7 @@ def _chain(state, trial, q):
 
     def work(y):
         local = y[m.indices].reshape(len(m.indices), -1)
-        f = _harmonics.product(
+        f = harmonics.product(
             np.zeros_like(local),
             local,
             *trial.space.args(base._args(state.case, 0.0)),
@@ -150,8 +153,7 @@ def _chain(state, trial, q):
 
 
 def _stage(state, model, q):
-    from tensyl.shells.drawing.loads import Case
-    from tensyl.shells.system._spans import full_solve, reduce_field
+    from tensyl.shells.system.spans import full_solve, reduce_field
 
     case = state.case
     c = model.coordinates
@@ -270,7 +272,7 @@ def evidence(state, orders, previous=None):
     attachment springs on graphs. A chain uses the uniform panel metric
     from TrialSpace. Weight rotations by length and moments by its inverse.
     """
-    from tensyl.shells.analysis._matrix_free import TrialSpace
+    from tensyl.shells.analysis.matrix_free import TrialSpace
 
     stage = state.model.is_graph
     trial = state.model.fourier(orders) if stage else TrialSpace(state, orders)
@@ -357,9 +359,9 @@ def passed(row, accuracy):
 
 def _peak_pair(probe, state, previous):
     """Use the finer physical reporting grid on both fields, then densify it."""
-    from tensyl.shells.results.sampling import _sampling
+    from tensyl.shells.results.sampling import sampling_grid
 
-    _, _, theta = _sampling(state, probe.part, probe.samples_per_element, probe.angles)
+    _, _, theta = sampling_grid(state, probe.part, probe.samples_per_element, probe.angles)
     common = replace(probe, angles=len(theta))
     value, where = common.find(state)
     old, before = common.find(previous)
@@ -382,9 +384,6 @@ def _peak_pair(probe, state, previous):
 
 def readings(state, probes, absolute, control, previous, common):
     """Preserve an edge warning separately from the numerical comparison."""
-    from tensyl.shells.results.probe import Peak
-    from tensyl.walls.state import MissingFeature
-
     rows = []
     for name, probe in probes.items():
         details = {}
@@ -493,8 +492,6 @@ def _selection(base, loads, control, seed):
 
 def automatic(base, case, loads, accuracy, **options):
     """Grow a nested symmetry-compatible basis. Reapply all physical loads."""
-    from tensyl.shells.drawing.loads import ConvergenceError
-
     control = limits(accuracy)
     probes = options.pop("probes", None) or {}
     absolute = options.pop("absolute", None) or {}

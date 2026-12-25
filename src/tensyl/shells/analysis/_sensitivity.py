@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 
 from tensyl.shells.drawing.loads import Case
-from tensyl.shells.element import _harmonics, _kernel
+from tensyl.shells.element import harmonics, kernel
 from tensyl.shells.results.sampling import base_model
 
 
@@ -101,9 +101,9 @@ class System:
             )
         point = self.zero if self.linear else self.physical
         if self.coupled:
-            F = _harmonics.residual(point, *self.model.space.args(args), phi=self.model._phi)
+            F = harmonics.residual(point, *self.model.space.args(args), phi=self.model._phi)
         else:
-            F = _kernel.residual(point, *args)
+            F = kernel.residual(point, *args)
         if self.linear and np.any(abd):
             F = F + self.action(
                 self.physical,
@@ -122,10 +122,10 @@ class System:
         """Physical element tangent times a local direction."""
         point = self.zero if self.linear else self.physical
         if self.coupled:
-            return _harmonics.product(
+            return harmonics.product(
                 point, direction, *self.model.space.args(args), phi=self.model._phi
             )
-        return np.einsum("eij,ej->ei", _kernel.derivatives(point, *args)[1], direction)
+        return np.einsum("eij,ej->ei", kernel.derivatives(point, *args)[1], direction)
 
     def extension(self):
         """Lifting of the prescribed end displacement into the interior equations.
@@ -150,10 +150,10 @@ class System:
         span = strip.indices
         point = self.zero if self.linear else self.physical
         force = np.zeros_like(point)
-        force[span] = _harmonics.residual(point[span], *args)
+        force[span] = harmonics.residual(point[span], *args)
         if self.linear and np.any(args[3]):
             stiffness = (*args[:4], np.zeros_like(args[4]), *args[5:])
-            force[span] += _harmonics.product(point[span], self.physical[span], *stiffness)
+            force[span] += harmonics.product(point[span], self.physical[span], *stiffness)
         return self.scatter(force)
 
     def _contrast(self, key, derivative):

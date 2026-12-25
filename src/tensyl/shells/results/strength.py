@@ -9,6 +9,7 @@ import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
 from tensyl.materials import IsotropicMaterial
+from tensyl.shells.results.resolution import _transition, strain_resolution
 from tensyl.shells.results.sizing import compare, in_transition
 from tensyl.walls.state import principal_stresses, von_mises
 
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 _DEFAULT = ValidityThresholds()
 
 
-def _metrics(state: SectionState, axes: Literal["wall", "material"], missing: list[str]):
+def feature_metrics(state: SectionState, axes: Literal["wall", "material"], missing: list[str]):
     """Yield component fields one feature at a time so samples can be released."""
     section = state.section
     for k, name in enumerate(("11", "22", "12")):
@@ -77,7 +78,7 @@ def _rows(
     angles: int | None,
 ):
     """Compare matching member fields on the same grid without retaining full extrema maps."""
-    from tensyl.shells.results.sampling import _sampling
+    from tensyl.shells.results.sampling import sampling_grid
 
     rows = []
     missing = []
@@ -91,16 +92,16 @@ def _rows(
         if proof.status == "solver_limit":
             common = "solver_limit"
         earlier = solution._sample(state.part, samples, angles, state.region, replay=previous)
-        _, _, theta = _sampling(solution, state.part, samples, angles)
+        _, _, theta = sampling_grid(solution, state.part, samples, angles)
         dense = solution.sample(
             state.part,
             samples_per_element=2 * samples - 1,
             angles=2 * len(theta),
             region=state.region,
         )
-        old_metrics = _metrics(earlier, axes, [])
-        dense_metrics = _metrics(dense, axes, [])
-    for meta, values in _metrics(state, axes, missing):
+        old_metrics = feature_metrics(earlier, axes, [])
+        dense_metrics = feature_metrics(dense, axes, [])
+    for meta, values in feature_metrics(state, axes, missing):
         if old_metrics is not None and dense_metrics is not None:
             old_meta, coarse = next(old_metrics)
             dense_meta, fine = next(dense_metrics)
@@ -213,7 +214,6 @@ def strength(
     """
     import polars as pl
 
-    from tensyl.shells.results.resolution import _transition, strain_resolution
     from tensyl.shells.results.sampling import base_model
 
     if axes not in ("wall", "material"):

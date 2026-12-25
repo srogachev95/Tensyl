@@ -5,9 +5,9 @@ from scipy.sparse import bmat, csc_matrix, diags
 from scipy.sparse.linalg import splu
 
 from tensyl.shells.drawing.loads import ConvergenceError
-from tensyl.shells.system._band import solve
-from tensyl.shells.system._fourier import positive
-from tensyl.shells.system._spans import full_solve
+from tensyl.shells.system.band import solve
+from tensyl.shells.system.fourier import positive
+from tensyl.shells.system.spans import full_solve
 
 
 def correct(predicted, row, evaluate, max_iterations, *, radius=None):

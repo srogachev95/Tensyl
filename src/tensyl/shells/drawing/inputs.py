@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from tensyl.shells.drawing.assembly import Drawing
     from tensyl.shells.drawing.loads import Edge
     from tensyl.shells.drawing.topology import Layout
-    from tensyl.shells.element._mesh import Mesh
+    from tensyl.shells.element.mesh import Mesh
 
 
 def locations(drawing: Drawing) -> dict[str, str | Joint]:

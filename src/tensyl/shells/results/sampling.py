@@ -7,8 +7,15 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
-from tensyl.shells.element._mesh import interpolate
-from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution
+from tensyl.shells.drawing.lands import tiled, tiles
+from tensyl.shells.element import harmonics
+from tensyl.shells.element.harmonics import basis
+from tensyl.shells.element.kinematics import volume_moments
+from tensyl.shells.element.mesh import interpolate
+from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, strain_resolution
+from tensyl.shells.results.solution import ShellState, axis_strain
+from tensyl.shells.system.angular import side_angles
+from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
     import polars as pl
@@ -16,7 +23,7 @@ if TYPE_CHECKING:
     from tensyl.shells.drawing.lands import Region
     from tensyl.shells.drawing.loads import Case
     from tensyl.shells.results.solution import ShellState
-    from tensyl.shells.system._angular import Angular
+    from tensyl.shells.system.angular import Angular
 
 
 def base_model(solution: FieldQueries):
@@ -24,7 +31,7 @@ def base_model(solution: FieldQueries):
     return model.base
 
 
-def _sampling(solution: FieldQueries, part: str, samples_per_element: int, angles: int | None):
+def sampling_grid(solution: FieldQueries, part: str, samples_per_element: int, angles: int | None):
     base = base_model(solution)
     model = solution.model
     harmonic = model is not base or getattr(model, "width", 1) > 1
@@ -51,7 +58,7 @@ def _sampling(solution: FieldQueries, part: str, samples_per_element: int, angle
     return shell, local, theta
 
 
-def _pressure(solution: FieldQueries, x: np.ndarray, ref: np.ndarray, field: np.ndarray):
+def face_pressure(solution: FieldQueries, x: np.ndarray, ref: np.ndarray, field: np.ndarray):
     """Evaluate the same controlled pressure on the loaded face as in the potential."""
     offset = base_model(solution).assembly.pressure_offset
     case = solution.case
@@ -111,22 +118,19 @@ class FieldQueries:
         return self._integral(moment=True)
 
     def _integral(self, *, moment: bool) -> float:
-        from tensyl.shells.element import _harmonics
-        from tensyl.shells.element.kinematics import volume_moments
-
         base = base_model(self)
         if not (base.assembly.closed or self.case.caps):
             raise ValueError("Enclosed volume requires a sealed shell or caps=True.")
         mesh = base._mesh
         q = self._local().reshape(len(mesh.indices), 12, -1)
         value = np.einsum("eqijk,ekw->eqijw", mesh.shape, q)
-        phi = _harmonics.basis((0,), [0.0]) if self.model is base else self.model._phi
+        phi = harmonics.basis((0,), [0.0]) if self.model is base else self.model._phi
         weights = np.ones(1) if self.model is base else self.model.space.weights
         # Bound temporary physical-field storage at large Fourier orders.
         block = max(1, 65536 // mesh.weights.size)
         total = 0.0
         for i in range(0, len(phi), block):
-            field = _harmonics.fields(value[:, :, None], phi[i : i + block], np)
+            field = harmonics.fields(value[:, :, None], phi[i : i + block], np)
             ref = mesh.reference[:, :, None, :]
             x = mesh.graded_reference[:, :, None, -1] if moment else None
             linear = self.geometry == "linear"
@@ -145,8 +149,6 @@ class FieldQueries:
         the infinitesimal normal, so the gap is the normal slope difference.
         """
         import polars as pl
-
-        from tensyl.shells.element._harmonics import basis
 
         base = base_model(self)
         m = base._mesh
@@ -222,8 +224,6 @@ class FieldQueries:
         region includes both bounding lines, with at least four intervals
         per strip. angles sets the target spacing over the whole sector.
         """
-        from tensyl.shells.results.solution import ShellState
-
         result = self._sample(part, samples_per_element, angles, region)
         assert isinstance(result, ShellState)
         return result
@@ -238,15 +238,10 @@ class FieldQueries:
         replay: tuple[Angular, np.ndarray] | None = None,
     ) -> ShellState:
         """Recover either field on the current physical grid, including one-sided cuts."""
-        from tensyl.shells.results.solution import ShellState, _strain
-        from tensyl.walls.state import _readonly
-
-        shell, local, theta = _sampling(self, part, samples_per_element, angles)
+        shell, local, theta = sampling_grid(self, part, samples_per_element, angles)
         base = base_model(self)
         model = self.model
         e = np.arange(shell.elements)
-        from tensyl.shells.drawing.lands import tiled, tiles
-
         section = shell.section
         if shell.regions:
             sections = {"acreage": section, **{b.name: b.section for b in shell.regions}}
@@ -281,25 +276,23 @@ class FieldQueries:
 
         if base is model and getattr(model, "width", 1) == 1:
             value = np.einsum("eqijk,ek->eqij", shape, local_q)
-            eta = _strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), linear)
+            eta = axis_strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), linear)
             eta = np.broadcast_to(eta.reshape(*u.shape, 1, 6), (*dims, 6))
             displacement = np.broadcast_to(value[:, :, None, 0, :], (*dims, 3))
-            pressure = grid(_pressure(self, profile.x, ref, value))
+            pressure = grid(face_pressure(self, profile.x, ref, value))
         else:
-            from tensyl.shells.element import _harmonics
-
             value = np.einsum("eqijk,ekm->eqijm", shape, local_q)
             t = theta
             assert space is not None
             if space.knots and shell.regions:
-                from tensyl.shells.system._angular import side_angles
-
                 t = side_angles(shell.regions, profile.radius[..., None], theta, region)
-            eta, field = _harmonics.response(
+            eta, field = harmonics.response(
                 value[:, :, None], ref[:, :, None, :], space, t, self.geometry
             )
             displacement = field[..., 0, :]
-            pressure = _readonly(_pressure(self, profile.x[..., None], ref[:, :, None, :], field))
+            pressure = _readonly(
+                face_pressure(self, profile.x[..., None], ref[:, :, None, :], field)
+            )
         state = section.evaluate(
             strain=eta[..., :3],
             curvature=eta[..., 3:],
@@ -339,6 +332,4 @@ class FieldQueries:
         thresholds: ValidityThresholds = DEFAULT_THRESHOLDS,
     ) -> tuple[Resolution, ...]:
         """Compare directional strain variation to grid spacing on each part."""
-        from tensyl.shells.results.resolution import strain_resolution
-
         return strain_resolution(self, samples_per_element, angles, thresholds)

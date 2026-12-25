@@ -9,17 +9,22 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
+from tensyl.shells.analysis.capability import progress
+from tensyl.shells.analysis.continuation import trace as trace_path
+from tensyl.shells.analysis.coupled_path import scan
+from tensyl.shells.analysis.refinement import fixed_path
 from tensyl.shells.drawing.loads import Case, Joint, RingAction
-from tensyl.shells.solve._newton import iterate
-from tensyl.shells.system import _angular
-from tensyl.shells.system._band import Band
-from tensyl.shells.system._fourier import orders_tuple, restriction
-from tensyl.shells.system._projection import Projection
+from tensyl.shells.solve.krylov import Krylov
+from tensyl.shells.solve.newton import iterate
+from tensyl.shells.system import angular
+from tensyl.shells.system.band import Band
+from tensyl.shells.system.fourier import orders_tuple, restriction
+from tensyl.shells.system.projection import Projection
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis._coupled_path import CoupledBuckling
     from tensyl.shells.analysis.continuation import EquilibriumPath
+    from tensyl.shells.analysis.coupled_path import CoupledBuckling
     from tensyl.shells.drawing.loads import Joint
     from tensyl.shells.model import Model
     from tensyl.shells.solution import Solution
@@ -101,15 +106,15 @@ def initialize(
     if type(angles) is not int or angles < minimum:
         raise ValueError(f"Use at least {minimum} angles per repeated sector.")
     self.angles = angles
-    self.enrichment = _angular.policy(enrichment)
+    self.enrichment = angular.policy(enrichment)
     self.pattern_loads = tuple(loads)
     owners = []
     knots = (
         ()
         if self.enrichment == "off"
-        else _angular.edges(base, self.repeats, self.pattern_loads, owners=owners)
+        else angular.edges(base, self.repeats, self.pattern_loads, owners=owners)
     )
-    self.space = _angular.Angular(self.orders, self.repeats, angles, knots, owners=owners)
+    self.space = angular.Angular(self.orders, self.repeats, angles, knots, owners=owners)
     self.width = self.space.width
     self._phi = self.space.phi
     self.regions = base.assembly.region_map
@@ -266,7 +271,7 @@ def solve(
     loads = tuple(loads)
     if self.enrichment == "auto" and any(getattr(a, "pattern", None) for a in loads):
         union = (*self.pattern_loads, *loads)
-        if _angular.edges(base, self.repeats, union) != self.space.knots:
+        if angular.edges(base, self.repeats, union) != self.space.knots:
             prepared = base.fourier(
                 orders=self.orders, angles=self.angles, enrichment="auto", loads=union
             )
@@ -307,8 +312,6 @@ def solve(
 
     system = None
     if solver == "krylov":
-        from tensyl.shells.solve._krylov import Krylov
-
         system = Krylov(self, case, geometry, layout, applied)
 
     def assemble(q, fraction):
@@ -359,9 +362,7 @@ def trace(
     displacement_scale to fix this norm across meshes. Turning points
     on this branch do not exclude earlier symmetry-breaking modes.
     """
-    from tensyl.shells.analysis.continuation import trace
-
-    return trace(
+    return trace_path(
         self,
         increment,
         preload=preload,
@@ -408,8 +409,6 @@ def buckling(
     With cyclic=True, test each phase family independently and give
     angles per equilibrium sector. Each witness stores its own family.
     """
-    from tensyl.shells.analysis._coupled_path import scan
-
     options = dict(
         loads=tuple(loads),
         preload=preload,
@@ -424,13 +423,9 @@ def buckling(
         cyclic=cyclic,
     )
     if orders is None:
-        from tensyl.shells.analysis._refinement import fixed_path
-
         return fixed_path(self, increment, accuracy, options, required_factor)
     if accuracy is not None:
         raise ValueError("Choose automatic accuracy or explicit orders.")
-    from tensyl.shells.analysis.capability import progress
-
     progress(required_factor, max_factor)
     return replace(
         scan(self, increment, orders=orders, audit=_audit, **options),

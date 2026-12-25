@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.linalg import cholesky_banded
 
-from tensyl.shells.element import _kernel
-from tensyl.shells.system._band import Band
+from tensyl.shells.element import kernel
+from tensyl.shells.system.band import Band
 
 if TYPE_CHECKING:
     from tensyl.shells.drawing.loads import Case
@@ -146,9 +146,9 @@ def polynomial(model, q, case, fraction):
     joint = m.joints.axis(raw_q) if m.joints else None
     physical = joint.local if joint else raw_q
     args = model._args(case, fraction)
-    local = _kernel.modal_coefficients(physical, *args)
+    local = kernel.modal_coefficients(physical, *args)
     if joint:
-        local = joint.polynomial(local, _kernel.residual(physical, *args))
+        local = joint.polynomial(local, kernel.residual(physical, *args))
     if not np.isfinite(local).all():
         raise ArithmeticError("Non-finite Fourier coefficients.")
     raw = Band(m.indices, m.size, np.empty(0, dtype=int))

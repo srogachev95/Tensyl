@@ -48,7 +48,7 @@ can run without importing JAX or SciPy.
 ## What the analyses share
 
 `shells/model.py` and `shells/solution.py` present the same calls for
-a shared node or an explicit ring. The Newton loop in `solve/_newton.py`
+a shared node or an explicit ring. The Newton loop in `solve/newton.py`
 compares dimensionless force and motion errors. The band and ring systems
 supply the constrained equations and the linear correction. The ring
 system also checks a backtracking step against a fixed residual norm.
@@ -64,12 +64,16 @@ and retries. A rejected solve supplies no sign.
 supplies its solve and comparison functions. A prescribed window and an
 adaptive equilibrium check use different rules for choosing the next
 orders. Both keep the last successful result and one evidence record
-per accepted level. A failed enlargement supplies no new comparison. An unresolved preload can withhold a critical factor even
-when two successive mode calculations agree.
+per accepted level. A failed enlargement supplies no new comparison. An
+unresolved preload can withhold a critical factor even when two
+successive mode calculations agree.
 
 The dependency checks in `tests/test_shell_architecture.py` include imports
-inside functions. The drawing, element and system layers must remain acyclic.
-The exceptions in `tests/data/shell-debt.txt` track cross-layer private
-imports and the remaining cycles among analyses. Remove the corresponding
-entry when a dependency disappears. The shell package has a separate
-McCabe complexity limit of 15 per function, with no exceptions.
+inside functions. Runtime imports must respect the layer order and remain
+acyclic. A module or function with a leading underscore belongs to its
+own layer. The other layers use shared names such as
+`element.kernel.energy_density` and `system.fourier.restriction`.
+Keep imports at the top of the module. Defer a solver import only where
+a base installation must work without JAX, SciPy or Polars.
+Applications should use the [public API](../api/shells.md).
+A separate check limits each shell function to a McCabe complexity of 15.

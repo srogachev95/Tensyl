@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from scipy import linalg
 
-from tensyl.shells.analysis._spectrum import Spectrum, static_candidates
-from tensyl.shells.analysis.capability import Capability, Path, Point
+from tensyl.shells.analysis.capability import Capability, Path, Point, progress
 from tensyl.shells.analysis.loss import bisect
+from tensyl.shells.analysis.spectrum import Spectrum, static_candidates
 from tensyl.shells.drawing.fluids import InventoryError
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.solve.continuation import correct, sparse_border
-from tensyl.shells.system._fourier import orders_tuple
-from tensyl.shells.system._spans import full_solve, reduce_field, symmetric
+from tensyl.shells.system.fourier import orders_tuple
+from tensyl.shells.system.spans import full_solve, reduce_field, symmetric
 
 
 class Branch:
@@ -75,8 +77,6 @@ class Branch:
 
 def _linearization(path, base):
     """Reference spectrum and centered changes along the equilibrated test direction."""
-    from dataclasses import replace
-
     zero = Spectrum(base)
     origin = zero.block(0)
     T = origin.T
@@ -105,8 +105,6 @@ def _linear(path, base, orders, result):
     Central differences at two spacings check convergence of the predicted
     multiplier. A pressure stiffness is retained at the reference equilibrium.
     """
-    from dataclasses import replace
-
     zero, pair = _linearization(path, base)
     candidates = []
     previous = {}
@@ -273,8 +271,6 @@ def search(
     else:
         scan = requested
     path = Path(model, test, preload, preload_loads)
-    from tensyl.shells.analysis.capability import progress
-
     target = progress(required, path.scale)
     limit = target if audit and not continuation and method == "nonlinear" else 1.0
     result = Capability(test, method, requested, fixture=path.fixture, required=required)

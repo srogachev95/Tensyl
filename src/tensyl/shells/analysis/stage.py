@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, replace
 from math import gcd
 from types import MappingProxyType
@@ -11,15 +12,19 @@ import numpy as np
 from scipy.sparse import csc_matrix, diags, kron
 
 from tensyl.shells.analysis.accuracy import automatic, symmetry
+from tensyl.shells.analysis.capability import DeltaPressure, progress
+from tensyl.shells.drawing.inputs import single_cavity
 from tensyl.shells.drawing.loads import Case, ConvergenceError
-from tensyl.shells.element import _kernel
-from tensyl.shells.solve._newton import controls, newton
-from tensyl.shells.system import _angular
-from tensyl.shells.system._fourier import orders_tuple
-from tensyl.shells.system._junction import Coordinates
-from tensyl.shells.system._pressure import Boundary, PressureWork
-from tensyl.shells.system._projection import Projection
-from tensyl.shells.system._spans import Partition, full_solve, reduce_field, scatter, symmetric
+from tensyl.shells.drawing.topology import Action
+from tensyl.shells.element import kernel
+from tensyl.shells.element.mesh import section_data
+from tensyl.shells.solve.newton import controls, newton
+from tensyl.shells.system import angular
+from tensyl.shells.system.fourier import orders_tuple
+from tensyl.shells.system.junction import Coordinates
+from tensyl.shells.system.pressure import Boundary, PressureWork, cuts
+from tensyl.shells.system.projection import Projection
+from tensyl.shells.system.spans import Partition, full_solve, reduce_field, scatter, symmetric
 
 
 def pressure_test(
@@ -36,9 +41,6 @@ def pressure_test(
     required_factor,
 ):
     """Scale a uniform cavity increment only where all signed faces agree."""
-    from tensyl.shells.analysis.capability import DeltaPressure, progress
-    from tensyl.shells.drawing.inputs import single_cavity
-
     progress(required_factor, max_factor)
     if tuple(loads) or replace(increment, pressure=0) != Case(increment.name):
         raise ValueError("Use capability for a stage test other than uniform cavity pressure.")
@@ -92,7 +94,7 @@ def initialize(
     self.orders = tuple(sorted(orders_tuple(orders)))
     if self.orders[0] != 0:
         raise ValueError("Include order zero in equilibrium.")
-    self.enrichment = _angular.policy(enrichment)
+    self.enrichment = angular.policy(enrichment)
     self.pattern_loads = tuple(loads)
     if space is None:
         # Use one periodic sector for identical repeats. Buckling
@@ -104,10 +106,10 @@ def initialize(
         knots = (
             ()
             if self.enrichment == "off" or len(self.orders) == 1
-            else _angular.edges(self, repeat, self.pattern_loads, owners=owners)
+            else angular.edges(self, repeat, self.pattern_loads, owners=owners)
         )
         angle_count = 8 * (max(self.orders) // repeat) + 1
-        space = _angular.Angular(self.orders, repeat, angle_count, knots, owners=owners)
+        space = angular.Angular(self.orders, repeat, angle_count, knots, owners=owners)
     self.space = space
     self.repeats = space.repeat
     self.phi = space.phi
@@ -181,10 +183,6 @@ def _parts(self, parts):
 def with_sections(self, sections):
     if not sections or not sections.keys() <= self.assembly.parts.keys():
         raise ValueError("Replace sections of existing parts.")
-    from copy import copy
-
-    from tensyl.shells.element._mesh import section_data
-
     if self.restraint is not None:
         raise ValueError("Rebuild the installed stage before changing sections.")
     other = copy(self)
@@ -210,8 +208,6 @@ def with_sections(self, sections):
 
 
 def _actions(self, loads):
-    from tensyl.shells.drawing.topology import Action
-
     f = np.zeros((self.coordinates.size, self.width))
     for a in loads:
         if not isinstance(a, Action) or a.at not in self.layout.rings:
@@ -259,7 +255,7 @@ def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
         np.zeros(len(m.indices)),
     )
     if w == 1 and not self.regions:
-        F, K = _kernel.derivatives(mapping.local[..., 0], *args)
+        F, K = kernel.derivatives(mapping.local[..., 0], *args)
     else:
         F, K = self._projection.derivatives(mapping.local, args, case.delta_temperature)
     size = m.size * w
@@ -279,8 +275,6 @@ def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
         # Only the pressure increment is balanced. Its current projected
         # area controls a uniform axial action, without tying rim motions.
         ring, parts, delta = case._balance
-        from tensyl.shells.system._pressure import cuts
-
         fixture = Case(
             name="balance",
             increments={p: delta for p in parts},
@@ -421,7 +415,7 @@ def solve(
         union = (*self.pattern_loads, *loads)
         if (
             any(a.pattern and a.pattern.count % self.repeats for a in loads)
-            or _angular.edges(self, self.repeats, union) != self.space.knots
+            or angular.edges(self, self.repeats, union) != self.space.knots
         ):
             prepared = self.fourier(self.orders, loads=union)
             if initial is not None:

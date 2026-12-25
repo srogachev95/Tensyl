@@ -184,7 +184,7 @@ class Layout:
     points: Mapping[str, tuple[float, float]] = field(repr=False)
 
 
-def _orient(
+def orient_cavity(
     name: str,
     cavity: Cavity,
     parts: Mapping[str, _Volume],
@@ -266,7 +266,7 @@ def _faces(
     for name, cavity in cavities.items():
         if not isinstance(cavity, Cavity) or not name:
             raise ValueError("Supply named Cavity objects.")
-        f, vol = _orient(name, cavity, parts, ends, points)
+        f, vol = orient_cavity(name, cavity, parts, ends, points)
         if occupied.intersection(f.items()):
             raise ValueError(f"{name}: pressure face already belongs to another cavity.")
         occupied.update(f.items())

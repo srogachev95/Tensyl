@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from tensyl.shells.drawing.topology import Cavity, _orient
+from tensyl.shells.drawing.topology import Cavity, orient_cavity
 
 from .mesh import TOL, inside, mesh
 from .profiles import Profile
@@ -114,7 +114,7 @@ class Model:
                     if end in study.rings[ring].attachments:
                         raise ValueError(f"Require a continuously sealed pressure face at {end}.")
                     ends[end] = ring
-            f, v = _orient(name, Cavity(*sides), parts, ends, points)
+            f, v = orient_cavity(name, Cavity(*sides), parts, ends, points)
             if occupied.intersection(f.items()):
                 raise ValueError("Duplicate pressure face.")
             occupied.update(f.items())

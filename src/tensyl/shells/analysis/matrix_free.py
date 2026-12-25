@@ -10,19 +10,19 @@ import numpy as np
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
 from tensyl.core.validity import ValidityThresholds
-from tensyl.shells.analysis.accuracy import Convergence
-from tensyl.shells.element import _harmonics
-from tensyl.shells.element._mesh import Mesh
+from tensyl.shells.element import harmonics
+from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.shells.solve.metric import Metric
-from tensyl.shells.system import _action
-from tensyl.shells.system._angular import Angular
-from tensyl.shells.system._fourier import orders_tuple, restriction
-from tensyl.shells.system._projection import Projection
+from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system.angular import Angular
+from tensyl.shells.system.fourier import orders_tuple, restriction
+from tensyl.shells.system.projection import Projection
 from tensyl.walls.state import _readonly, _real
 
 if TYPE_CHECKING:
-    from tensyl.shells.element._joint import HarmonicMap
+    from tensyl.shells.analysis.accuracy import Convergence
+    from tensyl.shells.element.joint import HarmonicMap
     from tensyl.shells.solution import Solution
 
 
@@ -83,7 +83,7 @@ class HarmonicShape:
         basis = (
             self._space.at(_real(theta, "theta"))
             if self._space
-            else _harmonics.basis(self.orders, _real(theta, "theta"))
+            else harmonics.basis(self.orders, _real(theta, "theta"))
         )
         nodal = self.coefficients
         return np.einsum("...k,ijk->...ij", basis[..., 0, :], nodal)
@@ -159,7 +159,7 @@ class TrialSpace(ModalCoordinates):
             retained = state.model.orders
             sectors = state.model.repeats // repeat
             minimum = state.model.angles * sectors
-        indices = _harmonics.columns(retained, self.orders)
+        indices = harmonics.columns(retained, self.orders)
         required = max(2 * (self.orders[-1] + retained[-1]) // repeat + 1, minimum)
         if angles is None:
             angles = required
@@ -167,7 +167,7 @@ class TrialSpace(ModalCoordinates):
             raise ValueError(f"Use at least {required} angles per perturbation sector.")
         self.angles = angles
         self._copies = gcd(sectors, angles)
-        self._action: _action.Action | None = None
+        self._action: tangent_action.Action | None = None
         m = base._mesh
         if metric is not None and state.case.axial_force and 1 in self.orders:
             # Validate the tilt condition when axial loading begins at
@@ -344,7 +344,7 @@ class CoupledTangent(TrialSpace, LinearOperator):
     def prepare(self):
         """Cache local physical stiffness only for repeated applications."""
         if self._action is None:
-            self._action = _action.prepare(
+            self._action = tangent_action.prepare(
                 self._projection, self.local, self.args, self._temperature, self._copies
             )
 
@@ -352,7 +352,7 @@ class CoupledTangent(TrialSpace, LinearOperator):
         self.products += 1
         q = self.metric.expand(np.ravel(x))
         v = q[self._indices].reshape(self.local.shape)
-        actions = _action.tangent_action(
+        actions = tangent_action.tangent_action(
             v,
             self.joint,
             self.raw,

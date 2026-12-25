@@ -17,11 +17,11 @@ from scipy.sparse import coo_matrix
 from tensyl.shells.drawing.assembly import Drawing
 from tensyl.shells.drawing.loads import Edge
 from tensyl.shells.drawing.topology import DIRECTIONS, Attachment
-from tensyl.shells.element._mesh import discretize
-from tensyl.shells.system._spans import Partition, scatter
+from tensyl.shells.element.mesh import discretize
+from tensyl.shells.system.spans import Partition, scatter
 
 
-def _endpoint(z, info):
+def endpoint_motion(z, info):
     # Rotating cylindrical components (x,r,theta). Align e_theta to the
     # deformed hoop by the shortest rotation, then turn about that hoop.
     R, offset, tx, tr = info
@@ -54,11 +54,11 @@ def _endpoint(z, info):
 
 
 def _mapping(z, info):
-    return _endpoint(z, info), jax.jacfwd(_endpoint)(z, info)
+    return endpoint_motion(z, info), jax.jacfwd(endpoint_motion)(z, info)
 
 
 def _virtual(z, info, action):
-    return jnp.dot(_endpoint(z, info), action)
+    return jnp.dot(endpoint_motion(z, info), action)
 
 
 _maps = jax.jit(jax.vmap(_mapping))

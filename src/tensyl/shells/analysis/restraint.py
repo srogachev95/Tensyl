@@ -13,11 +13,11 @@ import numpy as np
 from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import splu
 
-from tensyl.shells.analysis._spectrum import Spectrum
+from tensyl.shells.analysis.spectrum import Spectrum
 from tensyl.shells.drawing.fluids import Fill, Pressure, Profile
 from tensyl.shells.drawing.loads import Edge
-from tensyl.shells.system._fourier import orders_tuple
-from tensyl.shells.system._spans import Partition, symmetric
+from tensyl.shells.system.fourier import orders_tuple
+from tensyl.shells.system.spans import Partition, symmetric
 
 
 def _transfer(full, model, state):

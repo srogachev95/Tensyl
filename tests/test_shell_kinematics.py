@@ -54,8 +54,8 @@ def test_cylinder_metric_and_volume_increment():
 
 def test_axisymmetric_tangent_including_pressure_and_thermal_load():
     jax = pytest.importorskip("jax")
-    from tensyl.shells.element._kernel import derivatives, residual
-    from tensyl.shells.element._mesh import discretize
+    from tensyl.shells.element.kernel import derivatives, residual
+    from tensyl.shells.element.mesh import discretize
 
     before = jax.config.x64_enabled
     wall = ts.Orthogrid(
@@ -95,7 +95,7 @@ def test_axisymmetric_tangent_including_pressure_and_thermal_load():
 
 def test_hermite_patch_tracks_distance_with_unequal_element_lengths():
     pytest.importorskip("scipy")
-    from tensyl.shells.element._mesh import discretize
+    from tensyl.shells.element.mesh import discretize
 
     s = ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(1.0e9, 0.2)))
     model = ts.Assembly(

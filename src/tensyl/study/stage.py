@@ -104,11 +104,11 @@ def _hardware(bound, j, *, solve):
                     # Start on the first complete perturbation window so that
                     # both reductions use the same installed loads.
                     if not selected:
-                        from tensyl.shells.analysis._refinement import _cutoffs
                         from tensyl.shells.analysis.accuracy import limits
+                        from tensyl.shells.analysis.refinement import cutoffs
 
                         required = max([model.orders[-1], *(a.order for a in loads)])
-                        first = _cutoffs(limits(j.controls), required, coupled=True)[0]
+                        first = cutoffs(limits(j.controls), required, coupled=True)[0]
                         selected = range(first + 1)
                     model = model.fourier(sorted(set(selected) | {0}))
                 state = model.solve(case, loads=loads)

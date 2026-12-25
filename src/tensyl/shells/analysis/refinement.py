@@ -8,10 +8,22 @@ from math import gcd
 import numpy as np
 
 from tensyl.shells.analysis.accuracy import Convergence, evidence, limits, passed, symmetry
-from tensyl.shells.analysis.capability import progress
+from tensyl.shells.analysis.capability import Path, progress
+from tensyl.shells.analysis.coupled_path import scan
+from tensyl.shells.analysis.matrix_free import CoupledTangent
+from tensyl.shells.analysis.path_stability import first_loss
+from tensyl.shells.analysis.prestress import _Pencil
 from tensyl.shells.analysis.refine import refine
+from tensyl.shells.analysis.spectrum import Spectrum, StageStability
+from tensyl.shells.analysis.stability import search
+from tensyl.shells.analysis.stage_path import _linearization
+from tensyl.shells.analysis.stage_path import search as stage_search
+from tensyl.shells.drawing.loads import Case
+from tensyl.shells.element import harmonics
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, label, pair_reason
+from tensyl.shells.system.fourier import orders_tuple
+from tensyl.shells.system.spans import full_solve, symmetric
 
 
 def _audit(rows, control):
@@ -47,7 +59,7 @@ def _record_path(row, result, checks):
         row["mode_unique"] = len(result.modes) == 1
 
 
-def _cutoffs(control, required=0, *, coupled=False):
+def cutoffs(control, required=0, *, coupled=False):
     stop = min(control.max_order, control.max_pairs) if coupled else control.max_order
     if stop < required:
         raise ValueError("Increase the order limit to include all retained and applied harmonics.")
@@ -225,10 +237,6 @@ def _mode_guard(row, state, mode, control):
     """
     if not mode._space or not mode._space.knots:
         return
-    from tensyl.shells.analysis._matrix_free import CoupledTangent
-    from tensyl.shells.analysis.prestress import _Pencil
-    from tensyl.shells.element import _harmonics
-
     n = max(row["orders"])
     width = max(control.guard, n // 3, state.model.repeats)
     trial = tuple(range(n + width + 1))
@@ -237,7 +245,7 @@ def _mode_guard(row, state, mode, control):
     q = op.space.transfer(mode._space, mode._amplitude)
     local = q[op._indices].reshape(op.local.shape)
     args = op.space.args(state.model.base._args(state.case, 0.0))
-    ref = _harmonics.product(np.zeros_like(local), local, *args, phi=op.phi)
+    ref = harmonics.product(np.zeros_like(local), local, *args, phi=op.phi)
     v = op.metric.adjoint(op._scatter(ref))
     if isinstance(op, _Pencil):
         rhs = mode.reciprocal * op.elastic(v)
@@ -275,7 +283,7 @@ def mode_check(state, control, solve):
         row["quantity"] = "reciprocal" if hasattr(result, "reciprocal") else "stability_ratio"
         return row
 
-    (_, result), history = refine(_cutoffs(control), evaluate, compare)
+    (_, result), history = refine(cutoffs(control), evaluate, compare)
     checks = (
         [report.history[-1]]
         if report and report.limits.guard >= control.guard
@@ -321,12 +329,6 @@ def _stage_guard(row, state, result, options, control):
     Transfer the ring and interior motions before rebuilding the compatible
     endpoint slopes. Keep the same signed test direction for a frozen pencil.
     """
-    from tensyl.shells.analysis._spectrum import Spectrum
-    from tensyl.shells.analysis._stage_path import _linearization
-    from tensyl.shells.analysis.capability import Path
-    from tensyl.shells.drawing.loads import Case
-    from tensyl.shells.system._spans import full_solve
-
     old = state.model
     stop = old.orders[-1]
     trial = tuple(range(stop + max(control.guard, stop // 3) + 1))
@@ -365,8 +367,6 @@ def _stage_guard(row, state, result, options, control):
 
 def capability(model, test, control, options):
     """Recheck the preload, all intervening samples and the bracket on each space."""
-    from tensyl.shells.analysis._stage_path import search
-
     control = limits(control)
     loads = tuple(options["preload_loads"])
     options["preload_loads"] = loads
@@ -389,7 +389,9 @@ def capability(model, test, control, options):
         settings = options.copy()
         if index and settings["method"] == "nonlinear":
             settings["steps"] *= 2
-        result = search(current, test, orders=orders, audit=_audit(checks, control), **settings)
+        result = stage_search(
+            current, test, orders=orders, audit=_audit(checks, control), **settings
+        )
         return orders, current, result, checks
 
     def compare(n, sample, prior):
@@ -431,8 +433,6 @@ def capability(model, test, control, options):
                         except (ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
                             row.update(edge=True, mode_diagnostic=str(exc))
                 if result.method == "linear" and state.model.restraint is None:
-                    from tensyl.shells.analysis.capability import Path
-
                     path = Path(state.model, test, options["preload"], loads)
                     case, applied = path.at(1.0)
                     trial = state.model.solve(case, loads=applied, geometry="linear")
@@ -440,7 +440,7 @@ def capability(model, test, control, options):
         return row
 
     (_, _, result, _), history = refine(
-        _cutoffs(control, required, coupled=coupled),
+        cutoffs(control, required, coupled=coupled),
         evaluate,
         compare,
         stop=lambda row: row.outcome in ("unresolved", "invalid_inventory"),
@@ -483,7 +483,7 @@ def path_check(base, increment, control, options, orders, required_factor=None):
         windows = [(max(requested), requested)]
     else:
         minimum = max(stride, *required) if required else stride
-        windows = [(n, tuple(range(n + 1))) for n in _cutoffs(control, minimum)]
+        windows = [(n, tuple(range(n + 1))) for n in cutoffs(control, minimum)]
     return _paths(
         lambda n: _basis(base, loads, control, n),
         increment,
@@ -498,16 +498,13 @@ def path_check(base, increment, control, options, orders, required_factor=None):
 def fixed_path(model, increment, accuracy, options, required_factor=None):
     """Enlarge all perturbation families on a prescribed equilibrium basis."""
     control = limits(accuracy)
-    windows = [(n, tuple(sorted(set(range(n + 1)) | set(model.orders)))) for n in _cutoffs(control)]
+    windows = [(n, tuple(sorted(set(range(n + 1)) | set(model.orders)))) for n in cutoffs(control)]
     return _paths(
         lambda n: model, increment, control, options, required_factor, windows, fixed=True
     )
 
 
 def _paths(prepare, increment, control, options, required, windows, *, fixed=False, explicit=False):
-    from tensyl.shells.analysis._coupled_path import scan
-    from tensyl.shells.analysis.stability import search
-
     progress(required, options["max_factor"])
 
     def evaluate(window, previous, index):
@@ -560,48 +557,8 @@ def _paths(prepare, increment, control, options, required, windows, *, fixed=Fal
     return replace(result, convergence=_report(history, control), required_factor=required)
 
 
-def trace_check(base, increment, control, options):
-    from tensyl.shells.analysis.continuation import trace
-
-    control = limits(control)
-    loads = (*options["loads"], *options["preload_loads"])
-    stride, _, required = symmetry(base, loads)
-    if not stride and not loads:
-        return trace(base, increment, **options)
-    stride = stride or 1
-    cap = min(control.max_order // stride, control.max_pairs)
-    windows = sorted({max(1, cap // 2, max(required, default=0) // stride), cap})
-
-    def evaluate(count, previous, index):
-        model = _basis(base, loads, control, count * stride)
-        return model, replace(
-            model.trace(increment, **options), _prior=previous[1] if previous else None
-        )
-
-    def compare(count, current, prior):
-        model, path = current
-        row = _row(
-            model.orders,
-            path.turns[0].factor if path.turns else path.points[-1].factor,
-            prior,
-            path.status,
-            path.status == "step_too_small",
-        )
-        row["equilibrium_orders"] = list(model.orders)
-        row["equilibria"] = [
-            dict(factor=p.factor, **check)
-            for p in (*path.points, *path.turns)
-            for check in _state_check(p.solution(), control)
-        ]
-        return row
-
-    (_, path), history = refine(windows, evaluate, compare)
-    return replace(path, convergence=_report(history, control))
-
-
 def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
     """Independently enlarge perturbations and recheck all accepted points and subdivisions."""
-    from tensyl.shells.analysis.path_stability import first_loss
 
     def evaluate(n, previous, index):
         current = path._prior if n != control.max_order and path._prior else path
@@ -648,7 +605,7 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             row["growth"] = len(trial) - len(prior["orders"]) >= model.repeats
         return row
 
-    (result, _, _, _, _), history = refine(_cutoffs(control), evaluate, compare)
+    (result, _, _, _, _), history = refine(cutoffs(control), evaluate, compare)
     proof = _report(history, control)
     if path.convergence and not path.convergence.resolved:
         # A strict warning beyond the first crossing still belongs to the
@@ -659,3 +616,52 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
                 reading.update(status="equilibrium", **label(reading["estimate"], "equilibrium"))
         proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
     return replace(result, convergence=proof)
+
+
+def screen(state, orders, accuracy):
+    """Check independent modes or the complete coupled tangent at fixed loads."""
+    if state.geometry != "nonlinear":
+        raise ValueError("Check stability at a nonlinear equilibrium.")
+    model = state.model
+    coupled = model.width != 1 or model.patterned
+    if orders is None:
+        report = state.convergence
+        controls = limits(accuracy or (report.limits if report else None))
+
+        def evaluate(n, previous, index):
+            trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
+            sample = state
+            if coupled and trial != model.orders:
+                sample = model.fourier(trial).solve(state.case, loads=state.loads)
+            result = screen(sample, trial, None)
+            return sample, result, trial
+
+        def compare(n, point, prior):
+            sample, result, trial = point
+            status = {True: "positive", False: "nonpositive", None: "unresolved_follower"}[
+                result.positive_definite
+            ]
+            row = _row(trial, None, prior, status, False)
+            row["equilibria"] = _state_check(sample, controls)
+            return row
+
+        (_, result, _), history = refine(cutoffs(controls, coupled=coupled), evaluate, compare)
+        proof = _report(history, controls)
+        if report and not report.resolved:
+            proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
+        return replace(result, convergence=proof)
+    elif accuracy is not None:
+        raise ValueError("Choose automatic accuracy or explicit orders.")
+    trial = tuple(sorted(set(orders_tuple(orders)) | {0}))
+    if coupled:
+        if len(trial) == 1 or not set(model.orders) <= set(trial):
+            raise ValueError("Include all equilibrium orders and at least one positive order.")
+        if trial != model.orders:
+            state = model.fourier(trial).solve(state.case, loads=state.loads)
+    spectrum = Spectrum(state)
+    groups, positive = [], []
+    for n in (0,) if coupled else trial:
+        block = spectrum.block(n)
+        groups.append(block.orders)
+        positive.append(bool(block.positive()) if symmetric(block.K) else None)
+    return StageStability(trial, tuple(groups), tuple(positive), state.residual)

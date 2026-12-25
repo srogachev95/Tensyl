@@ -9,8 +9,8 @@ import numpy as np
 from scipy.special import roots_legendre
 
 from tensyl.shells.drawing.lands import Land
-from tensyl.shells.element import _harmonics
-from tensyl.shells.element._mesh import interpolate
+from tensyl.shells.element import harmonics
+from tensyl.shells.element.mesh import interpolate
 
 
 @dataclass(slots=True)
@@ -39,7 +39,7 @@ class _Strip:
         radius = self.reference[..., 0]
         r = radius[0, 0] if land.span is not None or np.ptp(radius) == 0 else radius
         angles = land._points(r, repeat, "land", np.array([-1.0, 1.0]))
-        phi = _harmonics.basis(model.orders, angles)
+        phi = harmonics.basis(model.orders, angles)
         weights = self.meridional * (repeat / (2 * np.pi))
         if name == "width":
             weights = weights / radius
@@ -101,7 +101,7 @@ def _strip(mesh, name, land, orders, cutoff, space):
     copies = land.count // repeat
     r = radius[0, 0] if np.ptp(aperture) == 0 else radius
     theta = land._points(r, repeat, "land", t)
-    phi = _harmonics.basis(orders, theta) if space is None else space.at(theta)
+    phi = harmonics.basis(orders, theta) if space is None else space.at(theta)
     # Work per radian on a sector of angular extent 2*pi/repeat.
     weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
     if space is not None and space.knots:
@@ -167,7 +167,7 @@ class Projection:
             np.add.at(force, mesh.indices[p.indices], -acceleration * contrast * action)
 
     def residual(self, local, args, dt, *, loads_only=False):
-        force = _harmonics.residual(local, *self.args(args), phi=self.phi)
+        force = harmonics.residual(local, *self.args(args), phi=self.phi)
         if self.strips:
             force = force.copy()
             for p in self.strips:
@@ -176,25 +176,25 @@ class Projection:
                     if not dt:
                         continue
                     data = (*data[:3], np.zeros_like(p.abd), *data[4:])
-                force[p.indices] += _harmonics.residual(local[p.indices], *data)
+                force[p.indices] += harmonics.residual(local[p.indices], *data)
         return force
 
     def derivatives(self, local, args, dt):
-        f, k = _harmonics.derivatives(local, *self.args(args), phi=self.phi)
+        f, k = harmonics.derivatives(local, *self.args(args), phi=self.phi)
         if self.strips:
             f, k = f.copy(), k.copy()
             for p in self.strips:
-                df, dk = _harmonics.derivatives(local[p.indices], *p.args(dt))
+                df, dk = harmonics.derivatives(local[p.indices], *p.args(dt))
                 f[p.indices] += df
                 k[p.indices] += dk
         return f, k
 
     def product(self, local, direction, args, dt):
-        action = _harmonics.product(local, direction, *self.args(args), phi=self.phi)
+        action = harmonics.product(local, direction, *self.args(args), phi=self.phi)
         if self.strips:
             action = action.copy()
             for p in self.strips:
-                action[p.indices] += _harmonics.product(
+                action[p.indices] += harmonics.product(
                     local[p.indices], direction[p.indices], *p.args(dt)
                 )
         return action

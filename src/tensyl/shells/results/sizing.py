@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from tensyl.shells.analysis.accuracy import Accuracy
-    from tensyl.shells.system._angular import Angular
+    from tensyl.shells.system.angular import Angular
 
 # Engineering screening hypothesis from the sizing pilot. Require numerical
 # movement below one fifth of the gap on either side of a sizing decision.

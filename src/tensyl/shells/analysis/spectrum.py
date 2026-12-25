@@ -6,7 +6,7 @@ same virtual motions as the equilibrium solve, including follower forces.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -14,10 +14,9 @@ from scipy import linalg
 from scipy.sparse import diags
 from scipy.sparse.linalg import eigsh, splu
 
-from tensyl.shells.element import _kernel
-from tensyl.shells.results.evidence import Status
+from tensyl.shells.element import kernel
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, mode_resolution
-from tensyl.shells.system._spans import Partition, scatter, symmetric
+from tensyl.shells.system.spans import Partition, scatter, symmetric
 
 
 @dataclass(frozen=True)
@@ -257,7 +256,7 @@ class Spectrum:
             if model.width != 1 or model.patterned:
                 raise ValueError("Use one coupled test on a nonaxisymmetric equilibrium.")
             if self.coeff is None:
-                self.coeff = _kernel.modal_coefficients(
+                self.coeff = kernel.modal_coefficients(
                     e.mapping.local[..., 0],
                     m.shape,
                     m.reference,
@@ -305,58 +304,3 @@ class StageStability:
     @property
     def positive_definite(self):
         return None if None in self.positive else all(self.positive)
-
-
-def screen(state, orders, accuracy):
-    """Check independent modes or the complete coupled tangent at fixed loads."""
-    from tensyl.shells.analysis.accuracy import limits
-    from tensyl.shells.system._fourier import orders_tuple
-
-    if state.geometry != "nonlinear":
-        raise ValueError("Check stability at a nonlinear equilibrium.")
-    model = state.model
-    coupled = model.width != 1 or model.patterned
-    if orders is None:
-        from tensyl.shells.analysis._refinement import _cutoffs, _report, _row, _state_check
-
-        report = state.convergence
-        controls = limits(accuracy or (report.limits if report else None))
-        from tensyl.shells.analysis.refine import refine
-
-        def evaluate(n, previous, index):
-            trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
-            sample = state
-            if coupled and trial != model.orders:
-                sample = model.fourier(trial).solve(state.case, loads=state.loads)
-            result = screen(sample, trial, None)
-            return sample, result, trial
-
-        def compare(n, point, prior):
-            sample, result, trial = point
-            status = {True: "positive", False: "nonpositive", None: "unresolved_follower"}[
-                result.positive_definite
-            ]
-            row = _row(trial, None, prior, status, False)
-            row["equilibria"] = _state_check(sample, controls)
-            return row
-
-        (_, result, _), history = refine(_cutoffs(controls, coupled=coupled), evaluate, compare)
-        proof = _report(history, controls)
-        if report and not report.resolved:
-            proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
-        return replace(result, convergence=proof)
-    elif accuracy is not None:
-        raise ValueError("Choose automatic accuracy or explicit orders.")
-    trial = tuple(sorted(set(orders_tuple(orders)) | {0}))
-    if coupled:
-        if len(trial) == 1 or not set(model.orders) <= set(trial):
-            raise ValueError("Include all equilibrium orders and at least one positive order.")
-        if trial != model.orders:
-            state = model.fourier(trial).solve(state.case, loads=state.loads)
-    spectrum = Spectrum(state)
-    groups, positive = [], []
-    for n in (0,) if coupled else trial:
-        block = spectrum.block(n)
-        groups.append(block.orders)
-        positive.append(bool(block.positive()) if symmetric(block.K) else None)
-    return StageStability(trial, tuple(groups), tuple(positive), state.residual)

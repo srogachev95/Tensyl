@@ -6,8 +6,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tensyl.shells.element._joint import _correction
-from tensyl.shells.element._kernel import _density
+from tensyl.shells.element.joint import slope_correction
+from tensyl.shells.element.kernel import energy_density
 
 
 def _work(q, abd, offset, pressure, v, shape, ref, weights, n, D, A):
@@ -24,11 +24,11 @@ def _work(q, abd, offset, pressure, v, shape, ref, weights, n, D, A):
             return jnp.einsum("qijk,k->qij", shape, a)
 
         y = D @ z
-        correction = _correction(y)
+        correction = slope_correction(y)
 
         def change(du):
             def first(point):
-                return jax.jvp(_correction, (point,), (du,))[1]
+                return jax.jvp(slope_correction, (point,), (du,))[1]
 
             return jax.jvp(first, (y,), (du,))
 
@@ -54,7 +54,7 @@ def _work(q, abd, offset, pressure, v, shape, ref, weights, n, D, A):
     field, r, i, second = physical(q)
 
     def energy(a):
-        return jnp.dot(weights, _density(a, ref, abd, offset, pressure))
+        return jnp.dot(weights, energy_density(a, ref, abd, offset, pressure))
 
     gradient = jax.grad(energy)
     g, hr = jax.jvp(gradient, (field,), (r,))

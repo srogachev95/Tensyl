@@ -9,7 +9,7 @@ import numpy as np
 from tensyl.shells.element.kinematics import measures, volume_moments
 
 
-def _density(field, reference, abd, offset, pressure):
+def energy_density(field, reference, abd, offset, pressure):
     # Keep a scalar pressure argument and the smaller reference array
     # for uniform cases. Only the gradient kernel needs the axial coordinate.
     if jnp.ndim(pressure):
@@ -26,7 +26,7 @@ def _potential(q, shape, reference, weights, abd, offset, pressure):
     # The axisymmetric block includes twist when extension couples to shear.
     value = jnp.einsum("qijk,k->qij", shape, q)
     field = jnp.concatenate((value, jnp.zeros_like(value)), axis=1)
-    return jnp.dot(weights, _density(field, reference, abd, offset, pressure))
+    return jnp.dot(weights, energy_density(field, reference, abd, offset, pressure))
 
 
 _force = jax.grad(_potential)
@@ -56,7 +56,7 @@ def residual(q, shape, reference, weights, abd, offset, pressure):
 
 # A Fourier displacement has angular derivatives i*n and -n². Form the
 # local Hessian in the physical field just once and collect powers of n.
-_density_hessian = jax.vmap(jax.hessian(_density), in_axes=(0, 0, None, None, None))
+_density_hessian = jax.vmap(jax.hessian(energy_density), in_axes=(0, 0, None, None, None))
 
 
 def _coefficients(q, shape, reference, weights, abd, offset, pressure):

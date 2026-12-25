@@ -111,7 +111,7 @@ def test_nonlinear_ovalization_rotation_and_order_refinement(coupled):
 
 
 def test_angular_projection_matches_residual_derivative(coupled):
-    from tensyl.shells.element import _harmonics
+    from tensyl.shells.element import harmonics
 
     rng = np.random.default_rng(123)
     args = coupled.base._args(
@@ -120,13 +120,13 @@ def test_angular_projection_matches_residual_derivative(coupled):
     u = rng.normal(scale=0.001, size=(40, 12 * coupled.width))
     v = rng.normal(size=u.shape)
     phi = coupled._phi
-    _, H = _harmonics.derivatives(u, *args, phi=phi)
+    _, H = harmonics.derivatives(u, *args, phi=phi)
     np.testing.assert_allclose(H, H.swapaxes(-1, -2), atol=1.0e-5, rtol=1.0e-10)
     exact = H @ v[..., None]
     h = 1.0e-6
     diff = (
-        _harmonics.residual(u + h * v, *args, phi=phi)
-        - _harmonics.residual(u - h * v, *args, phi=phi)
+        harmonics.residual(u + h * v, *args, phi=phi)
+        - harmonics.residual(u - h * v, *args, phi=phi)
     ) / (2 * h)
     assert np.linalg.norm(diff - exact[..., 0]) / np.linalg.norm(diff) < 1.0e-8
 
@@ -202,8 +202,8 @@ def test_example():
 
 
 def test_matrix_free_projection_and_pole_work(coupled):
-    from tensyl.shells.analysis._matrix_free import CoupledTangent
-    from tensyl.shells.system._band import multiply
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
+    from tensyl.shells.system.band import multiply
 
     cap = ts.Assembly({"sphere": ts.Shell(surface=ts.Sphere(2.0), section=SECTION, elements=40)})
     head = cap.prepare().fourier(orders=range(4)).solve(ts.Case(name="closed", pressure=1e4))
@@ -324,7 +324,7 @@ def test_increasing_ring_load_only():
 def test_zero_mode_is_not_lost_to_a_well_resolved_second_eigenvalue():
     from scipy.sparse import diags
 
-    from tensyl.shells.analysis._matrix_free import extremal_vector
+    from tensyl.shells.analysis.matrix_free import extremal_vector
 
     spectrum = np.r_[0.0, np.linspace(0.03, 1.8, 359)]
     start = np.random.default_rng(1343).standard_normal(len(spectrum))

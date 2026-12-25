@@ -3,9 +3,9 @@
 import numpy as np
 from scipy.linalg import cholesky_banded, get_blas_funcs
 
-from tensyl.shells.element import _harmonics
-from tensyl.shells.system._band import Band
-from tensyl.shells.system._fourier import evaluate, polynomial, restriction
+from tensyl.shells.element import harmonics
+from tensyl.shells.system.band import Band
+from tensyl.shells.system.fourier import evaluate, polynomial, restriction
 
 dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
 ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
@@ -46,7 +46,7 @@ class Metric:
             band = Band(ids, m.size * count, blocked)
             zeros = np.zeros_like(ids, dtype=float)
             args = space.args(base._args(case, 0.0))
-            _, K = _harmonics.derivatives(zeros, *args, phi=space.phi[:, :, self.core :])
+            _, K = harmonics.derivatives(zeros, *args, phi=space.phi[:, :, self.core :])
             self.extra = np.asfortranarray(cholesky_banded(band.assemble(K), lower=True))
         if omit_constant:
             free[:, 0] = False

@@ -8,6 +8,7 @@ stage handbook for sign conventions, data and independent force checks.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 from scipy.optimize import brentq
@@ -15,7 +16,7 @@ from scipy.sparse import csc_matrix
 
 from tensyl.shells.drawing.fluids import Fill, InventoryError, Pressure, Profile
 from tensyl.shells.system._face import Surface
-from tensyl.shells.system._spans import scatter
+from tensyl.shells.system.spans import scatter
 
 
 def prescribed(data):
@@ -57,8 +58,6 @@ class Boundary:
         self.gaps = []
         # Distinct offsets spanning the same two rings can trap a volume
         # between two seals. Mechanical constraints do not establish pressure.
-        from itertools import combinations
-
         graph = model.layout
         for p, q in combinations(model.assembly.parts, 2):
             a = tuple(graph.ends.get(p + "." + side) for side in ("start", "end"))

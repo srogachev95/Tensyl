@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
+from tensyl.shells.drawing.lands import tiled
 from tensyl.walls.drawing import Orthogrid
 
 DEFAULT_THRESHOLDS = ValidityThresholds()
@@ -15,10 +16,10 @@ DEFAULT_THRESHOLDS = ValidityThresholds()
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from tensyl.shells.element._mesh import Mesh
+    from tensyl.shells.element.mesh import Mesh
     from tensyl.shells.results.sampling import FieldQueries
     from tensyl.shells.results.solution import ShellState
-    from tensyl.shells.system._angular import Angular
+    from tensyl.shells.system.angular import Angular
     from tensyl.walls.section import PreparedSection
 
 
@@ -343,8 +344,6 @@ def strain_resolution(
     ] = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:
-        from tensyl.shells.drawing.lands import tiled
-
         shell = mesh.assembly.parts[name]
         copies = 0
         if shell.regions:

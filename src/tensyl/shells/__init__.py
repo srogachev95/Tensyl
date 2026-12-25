@@ -6,20 +6,20 @@ from typing import TYPE_CHECKING
 from tensyl.shells.assembly import Assembly, Shell
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis._coupled_path import CoupledBuckling, StabilitySample
-    from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
     from tensyl.shells.analysis._progressive import Selection
-    from tensyl.shells.analysis._spectrum import StageMode, StageStability
     from tensyl.shells.analysis.accuracy import Accuracy, Convergence
     from tensyl.shells.analysis.capability import Capability, Point
     from tensyl.shells.analysis.continuation import EquilibriumPath, PathPoint
+    from tensyl.shells.analysis.coupled_path import CoupledBuckling, StabilitySample
     from tensyl.shells.analysis.critical import CriticalSensitivity
     from tensyl.shells.analysis.cyclic import CyclicStability, CyclicTangent
     from tensyl.shells.analysis.designs import DesignSweep
     from tensyl.shells.analysis.enrichment import Enrichment
+    from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
     from tensyl.shells.analysis.path_stability import PathBuckling, PathSample
     from tensyl.shells.analysis.prestress import LinearBuckling
     from tensyl.shells.analysis.sensitivity import Linearization
+    from tensyl.shells.analysis.spectrum import StageMode, StageStability
     from tensyl.shells.analysis.stability import BucklingResult, Mode, StabilityCheck
     from tensyl.shells.analysis.stage import Connection
     from tensyl.shells.drawing.loads import RingReaction
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from tensyl.shells.results.resolution import Resolution
     from tensyl.shells.results.solution import ShellState
     from tensyl.shells.solution import Solution
-    from tensyl.shells.system._pressure import Liquid
+    from tensyl.shells.system.pressure import Liquid
 
 # Loading a result type may require the optional solver dependencies.
 _MODULES = {
@@ -38,9 +38,9 @@ _MODULES = {
     "Capability": "analysis.capability",
     "Connection": "analysis.stage",
     "Convergence": "analysis.accuracy",
-    "CoupledBuckling": "analysis._coupled_path",
-    "CoupledStability": "analysis._matrix_free",
-    "CoupledTangent": "analysis._matrix_free",
+    "CoupledBuckling": "analysis.coupled_path",
+    "CoupledStability": "analysis.matrix_free",
+    "CoupledTangent": "analysis.matrix_free",
     "CriticalSensitivity": "analysis.critical",
     "CyclicStability": "analysis.cyclic",
     "CyclicTangent": "analysis.cyclic",
@@ -51,7 +51,7 @@ _MODULES = {
     "Layout": "drawing.topology",
     "LinearBuckling": "analysis.prestress",
     "Linearization": "analysis.sensitivity",
-    "Liquid": "system._pressure",
+    "Liquid": "system.pressure",
     "Mode": "analysis.stability",
     "Model": "model",
     "PathBuckling": "analysis.path_stability",
@@ -64,9 +64,9 @@ _MODULES = {
     "ShellState": "results.solution",
     "Solution": "solution",
     "StabilityCheck": "analysis.stability",
-    "StabilitySample": "analysis._coupled_path",
-    "StageMode": "analysis._spectrum",
-    "StageStability": "analysis._spectrum",
+    "StabilitySample": "analysis.coupled_path",
+    "StageMode": "analysis.spectrum",
+    "StageStability": "analysis.spectrum",
     "Status": "results.evidence",
 }
 

@@ -52,9 +52,9 @@ def test_jump_in_shear_transmits_same_torque():
 
 
 def test_joint_second_variation_in_both_formulations():
-    from tensyl.shells.element import _harmonics
-    from tensyl.shells.system._band import multiply
-    from tensyl.shells.system._fourier import FourierTangent
+    from tensyl.shells.element import harmonics
+    from tensyl.shells.system.band import multiply
+    from tensyl.shells.system.fourier import FourierTangent
 
     model = stepped(coupled=True)
     case = ts.Case(name="internal", pressure=6e4, caps=True)
@@ -88,26 +88,26 @@ def test_joint_second_variation_in_both_formulations():
         v[:, 0] = 0.0
         complex_v = v[:, 1] - 1j * v[:, 2]
         predicted = 0.5 * np.vdot(complex_v, multiply(op.band(n), complex_v)).real
-        phi = _harmonics.basis((0, n), np.arange(29) * 2 * np.pi / 29)
+        phi = harmonics.basis((0, n), np.arange(29) * 2 * np.pi / 29)
         raw = q[m.indices].reshape(len(m.indices), -1)
         delta = v[m.indices].reshape(raw.shape)
         joint = m.joints.harmonic(raw, phi)
         args = model._args(case, 1.0)
-        f, k = _harmonics.derivatives(joint.local, *args, phi=phi)
+        f, k = harmonics.derivatives(joint.local, *args, phi=phi)
         _, K = joint.pull(f, k)
         action = np.einsum("eij,ej->ei", K, delta)
         assert np.sum(action * delta) == pytest.approx(predicted, rel=1e-12)
-        direct = _harmonics.product(joint.local, joint.direct(delta), *args, phi=phi)
+        direct = harmonics.product(joint.local, joint.direct(delta), *args, phi=phi)
         implicit = joint.adjoint(direct, base_force=f, direction=delta)
         np.testing.assert_allclose(implicit, action, rtol=2e-11, atol=3e-5)
 
 
 def test_harmonic_joint_energy_gradient_and_directional_tangent():
-    from tensyl.shells.element import _harmonics
+    from tensyl.shells.element import harmonics
 
     m = stepped(coupled=True)._mesh
     rng = np.random.default_rng(470)
-    phi = _harmonics.basis((0, 1, 4), np.arange(23) * 2 * np.pi / 23)
+    phi = harmonics.basis((0, 1, 4), np.arange(23) * 2 * np.pi / 23)
     q = rng.normal(scale=0.06, size=(len(m.indices), 60))
     v = rng.normal(size=q.shape)
     f = rng.normal(size=q.shape)
@@ -162,8 +162,8 @@ def test_third_variation_of_twisted_joint_matches_directional_work():
     from dataclasses import replace
 
     from tensyl.shells.analysis._modal_gradient import work_gradient
-    from tensyl.shells.system._band import multiply
-    from tensyl.shells.system._fourier import FourierTangent
+    from tensyl.shells.system.band import multiply
+    from tensyl.shells.system.fourier import FourierTangent
 
     model = stepped(coupled=True)
     s = model.solve(ts.Case(name="pressure", pressure=3e4, caps=True))

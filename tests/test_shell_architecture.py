@@ -1,4 +1,4 @@
-"""Ratchet architectural debt. Runtime imports include imports inside functions."""
+"""Enforce a directed, acyclic shell package. Runtime imports include imports inside functions."""
 
 import ast
 import json
@@ -9,7 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELLS = ROOT / "src/tensyl/shells"
-LEDGER = ROOT / "tests/data/shell-debt.txt"
 LAYERS = ("drawing", "element", "system", "solve", "results", "analysis", "assembly", "model")
 
 
@@ -103,12 +102,49 @@ def complexities():
 
 
 def test_shell_boundaries():
-    debt = set(violations())
-    assert not {v for v in debt if v.startswith(("cycle ", "up ")) and layer(v.split()[1]) < 3}
+    assert not (debt := sorted(set(violations()))), debt
     assert not (over_limit := list(complexities())), over_limit
-    expected = {
-        line for line in LEDGER.read_text().splitlines() if line and not line.startswith("#")
+
+
+def test_local_imports_only_defer_optional_solver_dependencies():
+    # The base install exposes drawings, accuracy controls and strength queries.
+    # Their implementations need JAX or SciPy only when a calculation starts.
+    deferred = {
+        "assembly": {"model"},
+        "analysis.accuracy": {
+            "element.harmonics",
+            "system.spans",
+            "analysis.matrix_free",
+            "results.sampling",
+        },
+        "analysis.capability": {"system.junction", "system.pressure"},
+        "results.strength": {"results.sampling"},
     }
-    assert debt == expected, (
-        f"New violations {debt - expected}. Retire fixed entries {expected - debt}."
-    )
+    for path in SHELLS.rglob("*.py"):
+        source = ".".join(path.relative_to(SHELLS).with_suffix("").parts)
+        package = ("tensyl.shells." + source).rpartition(".")[0]
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for module, name in imports(node, package):
+                if module.partition(".")[0] in {"jax", "polars", "scipy"}:
+                    continue
+                target = module.removeprefix("tensyl.shells.")
+                allowed = deferred.get(source, set())
+                assert target in allowed or f"{target}.{name}" in allowed, (
+                    source,
+                    node.name,
+                    module,
+                )
+
+
+def test_study_and_inspection_use_shared_shell_names():
+    private = []
+    for path in (SHELLS.parent / "inspection.py", *(SHELLS.parent / "study").rglob("*.py")):
+        package = ".".join(path.relative_to(ROOT / "src").parts[:-1])
+        for module, name in imports(ast.parse(path.read_text()), package):
+            if module.startswith("tensyl.shells.") and (
+                name.startswith("_") or any(part.startswith("_") for part in module.split("."))
+            ):
+                private.append((str(path.relative_to(ROOT)), module, name))
+    assert not private

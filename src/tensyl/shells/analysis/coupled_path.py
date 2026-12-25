@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from tensyl.core._validation import positive_number
-from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.accuracy import Convergence
+from tensyl.shells.analysis.capability import verdict
 from tensyl.shells.analysis.cyclic import CyclicTangent
-from tensyl.shells.analysis.stability import _bracket, _combine
+from tensyl.shells.analysis.loss import bracket, combine
+from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.drawing.loads import Case, RingAction, RingLoad
 from tensyl.shells.results.evidence import Status
-from tensyl.shells.system._fourier import orders_tuple
+from tensyl.shells.system.fourier import orders_tuple
 
 if TYPE_CHECKING:
     from tensyl.shells.solution import Solution
@@ -66,8 +67,6 @@ class CoupledBuckling:
 
     @property
     def requirement(self):
-        from tensyl.shells.analysis.capability import verdict
-
         if self.required_factor is None:
             return None
         if not self.convergence:
@@ -149,16 +148,16 @@ def scan(
     orders = tuple(sorted(orders_tuple(orders)))
     preload_loads = tuple(preload_loads)
     loads = tuple(loads)
-    start = _combine(preload, increment, 0.0)
+    start = combine(preload, increment, 0.0)
     model._forces(start, preload_loads)
-    action = model._forces(_combine(preload, increment, 1.0), loads)
+    action = model._forces(combine(preload, increment, 1.0), loads)
     if not (
         increment.pressure
         or increment.pressure_gradient
         or increment.axial_force
         or increment.extension
         or increment.delta_temperature
-        or np.any(action - model._forces(_combine(preload, increment, 1.0), ()))
+        or np.any(action - model._forces(combine(preload, increment, 1.0), ()))
     ):
         raise ValueError("Specify a nonzero load increment.")
     rings = tuple(model._ring(load)[2] for load in loads)
@@ -167,7 +166,7 @@ def scan(
 
     def test(factor, initial):
         nonlocal metric
-        case = _combine(preload, increment, factor)
+        case = combine(preload, increment, factor)
         actions = preload_loads + tuple(_scale(r, factor) for r in rings)
         solution = model.solve(
             case, loads=actions, initial=initial, tolerance=tolerance, solver=solver
@@ -190,7 +189,7 @@ def scan(
         )
         return _Point(solution, check, tangent), check.ratio <= 0.0
 
-    lo, hi, left, right, _, rejected = _bracket(test, max_factor, intervals, rtol)
+    lo, hi, left, right, _, rejected = bracket(test, max_factor, intervals, rtol)
     work = None
     if right is not None:
         work = left.tangent.work(right.check)

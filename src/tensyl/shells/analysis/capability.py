@@ -233,7 +233,7 @@ def _thrust_areas(graph, test: DeltaPressure):
 
 
 def _reactions(model, test: DeltaPressure, net: float):
-    from tensyl.shells.system._junction import support_directions
+    from tensyl.shells.system.junction import support_directions
 
     graph = model.layout
     paths = (test.reaction,) if isinstance(test.reaction, str) else tuple(test.reaction or ())
@@ -268,7 +268,7 @@ class Path:
         self.loads = tuple(loads)
         self.fixture = {}
         if isinstance(test, DeltaPressure):
-            from tensyl.shells.system._pressure import cuts
+            from tensyl.shells.system.pressure import cuts
 
             graph = model.layout
             if not set(test.parts) <= model.assembly.parts.keys():

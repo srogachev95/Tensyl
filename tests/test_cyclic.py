@@ -6,10 +6,10 @@ import pytest
 import tensyl as ts
 
 pytest.importorskip("jax")
-from tensyl.shells.analysis._matrix_free import CoupledTangent
 from tensyl.shells.analysis.cyclic import blocks
-from tensyl.shells.element import _harmonics
-from tensyl.shells.system import _action
+from tensyl.shells.analysis.matrix_free import CoupledTangent
+from tensyl.shells.element import harmonics
+from tensyl.shells.system import action as tangent_action
 
 METAL = ts.IsotropicMaterial(70e9, 0.3, density=2700)
 SKIN = ts.prepare(ts.Skin(material=METAL, thickness=0.006))
@@ -31,7 +31,7 @@ def conical():
 
 def expand(op, full, x):
     """Embed only the family's unconstrained vectors, without rotating a basis."""
-    cols = _harmonics.columns(op.orders, full.orders)
+    cols = harmonics.columns(op.orders, full.orders)
     q = np.zeros(full.metric.raw)
     y = np.zeros(op.metric.raw)
     y[op.metric.free] = x
@@ -51,7 +51,7 @@ def compare(s, orders, points, *, uncached):
         # Relative vector norm also bounds leakage to other sector phases.
         assert np.linalg.norm(result - expected) < 2e-10 * np.linalg.norm(expected)
         if k and not uncached:
-            assert isinstance(op.main, _action.Term)
+            assert isinstance(op.main, tangent_action.Term)
         assert op.equilibrium_residual == pytest.approx(
             full.equilibrium_residual, rel=1e-8, abs=1e-10
         )
@@ -61,7 +61,7 @@ def compare(s, orders, points, *, uncached):
 @pytest.mark.parametrize("uncached", [False, True])
 def test_cone_two_lands_per_sector_joints_and_nonuniform_quadrature(uncached, monkeypatch):
     if uncached:
-        monkeypatch.setattr(_action, "_MAX_BYTES", 0)
+        monkeypatch.setattr(tangent_action, "_MAX_BYTES", 0)
     compare(conical(), tuple(range(12)), 14, uncached=uncached)
 
 

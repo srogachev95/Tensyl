@@ -5,13 +5,13 @@ from __future__ import annotations
 import numpy as np
 
 from tensyl.geometry.meridian import _sweep_angle
-from tensyl.shells.element._mesh import _basis
+from tensyl.shells.element.mesh import hermite_basis
 
 
 def cardinal(x, h):
     if not np.ndim(h):
-        return _basis(x, h)
-    return tuple(y[:, 0] for y in _basis(x[:, None], h[:, None]))
+        return hermite_basis(x, h)
+    return tuple(y[:, 0] for y in hermite_basis(x[:, None], h[:, None]))
 
 
 def hoop(a, b, t):

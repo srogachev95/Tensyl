@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tensyl.shells.element._kernel import _density
+from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.element.kinematics import measures
 
 
@@ -71,7 +71,7 @@ def _potential(q, shape, ref, weights, abd, offset, pressure, phi):
     dofs = q.reshape((12, phi.shape[-1]))
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
     field = fields(value[:, None], phi, jnp)
-    density = _density(field, ref[:, None, :], abd, offset, pressure)
+    density = energy_density(field, ref[:, None, :], abd, offset, pressure)
     if weights.ndim == 2:
         return jnp.sum(weights * density)
     return jnp.dot(weights, jnp.mean(density, axis=1))
@@ -79,7 +79,7 @@ def _potential(q, shape, ref, weights, abd, offset, pressure, phi):
 
 _force = jax.grad(_potential)
 _hessian = jax.vmap(
-    jax.vmap(jax.hessian(_density), in_axes=(0, None, None, None, None)),
+    jax.vmap(jax.hessian(energy_density), in_axes=(0, None, None, None, None)),
     in_axes=(0, 0, None, None, None),
 )
 

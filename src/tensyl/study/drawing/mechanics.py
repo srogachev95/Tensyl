@@ -8,16 +8,16 @@ import numpy as np
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
-from tensyl.shells.element._kernel import _density
+from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.element.kinematics import measures
-from tensyl.shells.system._spans import scatter
+from tensyl.shells.system.spans import scatter
 
 from .basis import frame, interpolation
 from .junctions import Coordinates, matrix
 
 
 def _point(q, reference, abd, offset, pressure):
-    return _density(q.reshape(6, 3), reference, abd, offset, pressure)
+    return energy_density(q.reshape(6, 3), reference, abd, offset, pressure)
 
 
 def _response(*args):

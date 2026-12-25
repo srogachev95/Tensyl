@@ -248,7 +248,7 @@ def test_steps_and_frozen_component_and_axial_end_control(held):
 
 
 def test_batched_lower_band_equals_independent_dense_residual_derivative():
-    from tensyl.shells.solve._batch import bands
+    from tensyl.shells.solve.batch import bands
 
     b = tank(n=4)._band
     rng = np.random.default_rng(29)

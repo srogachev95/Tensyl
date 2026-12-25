@@ -13,7 +13,7 @@ from scipy.special import roots_legendre
 from tensyl.core.typing import FloatArray
 from tensyl.geometry.meridian import _sweep_angle, meridian
 from tensyl.shells.drawing.assembly import Drawing, Shell
-from tensyl.shells.element._joint import Joints
+from tensyl.shells.element.joint import Joints
 
 _EYE = np.eye(4)
 _HERMITE = CubicHermiteSpline([0.0, 1.0], _EYE[::2], _EYE[1::2])
@@ -54,7 +54,7 @@ def _cardinal(angle: float):
     return _transform(angle)
 
 
-def _basis(x, angle):
+def hermite_basis(x, angle):
     # A cubic cannot represent the displacement of a rigidly rotating
     # ellipse. Interpolate in the exact generating space on curved elements.
     if not np.any(angle):
@@ -105,7 +105,7 @@ def interpolate(part: Shell, element, local):
         slope *= (ends.speed[..., end] * delta)[..., None, None]
 
     angle = _sweep_angle(part.surface)
-    phi, first, second = _basis(
+    phi, first, second = hermite_basis(
         local, angle / n if part.cluster is None else angle * delta[..., None]
     )
     # d²u/ds² = (u'' - u' J'/J) / J² with J the local arc speed.

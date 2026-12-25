@@ -6,13 +6,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from tensyl.core._validation import positive_number
-from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.loss import bisect
+from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.stability import Mode, _mode
 from tensyl.shells.results.evidence import Status
-from tensyl.shells.system._fourier import FourierTangent, orders_tuple
+from tensyl.shells.system.fourier import FourierTangent, orders_tuple
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis.continuation import EquilibriumPath, PathPoint

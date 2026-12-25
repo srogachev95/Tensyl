@@ -22,7 +22,7 @@ from pydantic import (
 
 import tensyl as ts
 from tensyl.io.schema import ABDStiffnessSchema, CanonicalUnitCellSchema
-from tensyl.shells.results.probe import _QUANTITIES
+from tensyl.shells.results.probe import QUANTITIES
 
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 type Ratio = Annotated[float, Field(gt=0, lt=1)]
@@ -277,7 +277,7 @@ Case = _record(
 
 class _Reading(_Spec):
     part: Name
-    quantity: str = Field(json_schema_extra={"enum": list(_QUANTITIES)})
+    quantity: str = Field(json_schema_extra={"enum": list(QUANTITIES)})
     region: Name | None = None
     member: Name | Annotated[int, Field(ge=0)] | None = None
     fiber: Literal["inward", "outward", "centroid"] | None = None

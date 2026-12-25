@@ -17,7 +17,7 @@ from tensyl.shells.drawing.lands import Pattern
 from tensyl.shells.drawing.topology import Action
 
 if TYPE_CHECKING:
-    from tensyl.shells.element._mesh import Mesh
+    from tensyl.shells.element.mesh import Mesh
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,8 +7,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.linalg import get_lapack_funcs
 
-from tensyl.shells.element import _kernel
-from tensyl.shells.system._band import Band, solve
+from tensyl.shells.element import kernel
+from tensyl.shells.system.band import Band, solve
+from tensyl.shells.system.fourier import nonpositive, orders_tuple, restriction
 
 _PBSV = get_lapack_funcs("pbsv", dtype=np.float64)
 _I, _J = np.tril_indices(12)
@@ -134,7 +135,7 @@ def equilibrate(model, coefficients, axial, extension, error, *, steps, max_iter
             iterations[active] += 1
             raw = q[:, m.indices]
             joint = m.joints.axis(raw) if m.joints else None
-            F, K = _kernel.batch_derivatives(
+            F, K = kernel.batch_derivatives(
                 joint.local if joint else raw,
                 m.shape,
                 ref,
@@ -187,8 +188,6 @@ class StabilityScan:
     """Share support maps for all candidate tangents with the same load definitions."""
 
     def __init__(self, model, cases, orders):
-        from tensyl.shells.system._fourier import orders_tuple, restriction
-
         self.orders = orders_tuple(orders)
         self.mesh = model._mesh
         self.raw = Band(self.mesh.indices, self.mesh.size, np.empty(0, dtype=int))
@@ -199,8 +198,6 @@ class StabilityScan:
             self.boundaries[case.name] = {n: maps[min(n, 3)] for n in self.orders}
 
     def evaluate(self, coefficients, cases, state):
-        from tensyl.shells.system._fourier import nonpositive
-
         valid = state.error == ""
         result: list[list[int] | None] = [None] * len(cases)
         if not np.any(valid):
@@ -216,9 +213,9 @@ class StabilityScan:
         physical = joint.local if joint else raw
         ref = m.graded_reference if coefficients[2].ndim == 3 else m.reference
         args = (m.shape, ref, m.weights, *coefficients)
-        local = _kernel.batch_modal(physical, *args)
+        local = kernel.batch_modal(physical, *args)
         if joint:
-            local = joint.polynomial(local, _kernel.batch_residual(physical, *args))
+            local = joint.polynomial(local, kernel.batch_residual(physical, *args))
         poly = np.stack([bands(local[:, :, i], self.raw) for i in range(local.shape[2])], axis=1)
         del local
         for i in np.flatnonzero(valid):

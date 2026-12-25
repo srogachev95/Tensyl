@@ -11,13 +11,26 @@ from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
 from tensyl.core.validity import ValidityThresholds
+from tensyl.shells.analysis.accuracy import limits
+from tensyl.shells.analysis.cyclic import cyclic_stability
+from tensyl.shells.analysis.enrichment import enrich
+from tensyl.shells.analysis.matrix_free import CoupledTangent, TrialSpace
+from tensyl.shells.analysis.prestress import predict
+from tensyl.shells.analysis.refinement import mode_check, screen
+from tensyl.shells.analysis.sensitivity import linearize
+from tensyl.shells.analysis.stability import StabilityCheck
+from tensyl.shells.analysis.stage import Connection
+from tensyl.shells.analysis.stage_gradient import linearize as graph_linearize
 from tensyl.shells.drawing.lands import section_at
 from tensyl.shells.drawing.loads import Case
-from tensyl.shells.element import _harmonics
+from tensyl.shells.element import harmonics as harmonics_ops
+from tensyl.shells.results.pickup import pickup
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS
-from tensyl.shells.results.sampling import FieldQueries, _pressure
-from tensyl.shells.results.solution import ShellState, _strain, station
-from tensyl.shells.system import _angular
+from tensyl.shells.results.sampling import FieldQueries, face_pressure
+from tensyl.shells.results.solution import ShellState, axis_strain, station
+from tensyl.shells.results.strength import strength
+from tensyl.shells.system import angular as angular_ops
+from tensyl.shells.system.fourier import FourierTangent, orders_tuple
 from tensyl.walls.state import _readonly, _real
 
 if TYPE_CHECKING:
@@ -96,7 +109,7 @@ class Solution(FieldQueries):
 
     def _station_angles(self, shell, radius, angles, region):
         if self.model.width > 1 and self.model.space.knots:
-            return _angular.side_angles(shell.regions, radius, angles, region)
+            return angular_ops.side_angles(shell.regions, radius, angles, region)
         return angles
 
     def at(
@@ -125,20 +138,20 @@ class Solution(FieldQueries):
         linear = self.geometry == "linear"
         if model.width == 1:
             value = np.einsum("aijk,ak->aij", shape[:, 0], q)
-            eta = _strain(value, ref[:, 0], linear)
+            eta = axis_strain(value, ref[:, 0], linear)
         else:
             if np.any(ref[:, 0, 0] == 0):
                 raise ValueError("Sample coupled strains away from the exact pole.")
             t = self._station_angles(shell, pos.radius, angles, region)
             v = np.einsum("aijk,akm->aijm", shape[:, 0], q)
-            eta, value = _harmonics.response(v, ref[:, 0], model.space, t.ravel(), self.geometry)
+            eta, value = harmonics_ops.response(v, ref[:, 0], model.space, t.ravel(), self.geometry)
         disp = value[:, 0, :].reshape(coords.shape + (3,))
         if model.is_graph:
             pressure = self.evaluation.work.at(
                 part, pos.x, pos.x if linear else pos.x + disp[..., 0]
             )["total"]
         else:
-            pressure = _pressure(self, np.ravel(pos.x), ref[:, 0], value).reshape(coords.shape)
+            pressure = face_pressure(self, np.ravel(pos.x), ref[:, 0], value).reshape(coords.shape)
         eta = eta.reshape(coords.shape + (6,))
         state = section.evaluate(
             strain=eta[..., :3],
@@ -187,8 +200,6 @@ class Solution(FieldQueries):
         copies counting equivalent patches in the full circle. quadrature
         raises the minimum Gauss count on each land and half panel.
         """
-        from tensyl.shells.results.pickup import pickup
-
         return pickup(self, part, u, side, by_land, quadrature)
 
     def equilibrium_error(self, *, orders: Iterable[int], angles: int | None = None) -> float:
@@ -200,8 +211,6 @@ class Solution(FieldQueries):
         """
         if not self.model.coupled:
             raise ValueError("Use a coupled Fourier chain for this check.")
-        from tensyl.shells.analysis._matrix_free import TrialSpace
-
         return TrialSpace(self, orders, angles).equilibrium_residual
 
     def equilibrium_spectrum(
@@ -217,8 +226,6 @@ class Solution(FieldQueries):
         """
         if not self.model.coupled:
             raise ValueError("Use a coupled Fourier chain for this check.")
-        from tensyl.shells.analysis._matrix_free import TrialSpace
-
         return TrialSpace(self, orders, angles).spectrum()
 
     def enrich(
@@ -245,8 +252,6 @@ class Solution(FieldQueries):
         """
         if not self.model.coupled:
             raise ValueError("Use a coupled Fourier chain for this check.")
-        from tensyl.shells.analysis.enrichment import enrich
-
         return enrich(
             self,
             through,
@@ -278,8 +283,6 @@ class Solution(FieldQueries):
         """
         if not self.model.coupled:
             raise ValueError("Use a coupled Fourier chain for this check.")
-        from tensyl.shells.analysis.cyclic import cyclic_stability
-
         return cyclic_stability(self, orders, angles, tolerance, max_iterations)
 
     def stability(
@@ -297,21 +300,11 @@ class Solution(FieldQueries):
         Inspect equilibrium_residual before using the stability estimate.
         """
         if self.model.is_graph:
-            from tensyl.shells.analysis._spectrum import screen
-
             return screen(self, orders, accuracy)
         if not self.model.coupled:
-            from tensyl.shells.analysis.accuracy import limits
-            from tensyl.shells.analysis.stability import StabilityCheck
-            from tensyl.shells.system._fourier import FourierTangent, orders_tuple
-
             scan = orders_tuple(range(limits(accuracy).max_order + 1) if orders is None else orders)
             return StabilityCheck(scan, FourierTangent(self).unstable(scan))
-        from tensyl.shells.analysis._matrix_free import CoupledTangent
-
         if orders is None:
-            from tensyl.shells.analysis._refinement import mode_check
-
             return mode_check(
                 self,
                 accuracy,
@@ -412,8 +405,6 @@ class Solution(FieldQueries):
     def connection(self, name):
         if not self.model.is_graph:
             raise ValueError("Branch actions require explicit rings.")
-        from tensyl.shells.analysis.stage import Connection
-
         return Connection(self, name)
 
     def linear_buckling(
@@ -437,11 +428,7 @@ class Solution(FieldQueries):
             raise ValueError(
                 "Use model.capability(test, method='linear', preload=case, orders=...)."
             )
-        from tensyl.shells.analysis.prestress import predict
-
         if orders is None:
-            from tensyl.shells.analysis._refinement import mode_check
-
             return mode_check(
                 self,
                 accuracy,
@@ -468,11 +455,7 @@ class Solution(FieldQueries):
         Use on a regular branch. Check stability and scaling separately.
         """
         if self.model.is_graph:
-            from tensyl.shells.analysis._stage_gradient import linearize as graph_linearize
-
             return graph_linearize(self, probes, wrt, step, method)
-        from tensyl.shells.analysis.sensitivity import linearize
-
         return linearize(self, probes, wrt=wrt, method=method)
 
     def strength(
@@ -484,8 +467,6 @@ class Solution(FieldQueries):
         thresholds: ValidityThresholds = DEFAULT_THRESHOLDS,
     ) -> pl.DataFrame:
         """Sample member, skin and resultant extremes in one equilibrated case."""
-        from tensyl.shells.results.strength import strength
-
         return strength(
             self,
             samples_per_element=samples_per_element,

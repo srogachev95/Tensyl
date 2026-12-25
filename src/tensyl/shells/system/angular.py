@@ -16,7 +16,7 @@ import numpy as np
 from scipy.linalg import solve_triangular
 from scipy.special import roots_legendre
 
-from tensyl.shells.element import _harmonics
+from tensyl.shells.element import harmonics
 
 TAU = 2 * np.pi
 
@@ -212,7 +212,7 @@ class Angular:
                     mixing = np.kron(np.eye(3 if self.rounding else 2), np.column_stack(columns))
                     self.width = self.core + mixing.shape[1]
             self.mixing = mixing
-            x = _harmonics.basis(orders, self.theta)[:, 0]
+            x = harmonics.basis(orders, self.theta)[:, 0]
             a = jets(self.theta, self.knots, self.period, self.rounding)[:, 0] @ mixing
             # QR on the weighted values avoids forming normal equations for
             # closely spaced edges. The transform also applies to derivatives.
@@ -276,7 +276,7 @@ class Angular:
         return result
 
     def at(self, theta):
-        main = _harmonics.basis(self.orders, theta)
+        main = harmonics.basis(self.orders, theta)
         if not self.knots:
             return main
         add = (
@@ -319,7 +319,7 @@ class Angular:
 
     def transfer(self, old, q):
         """Project the same physical motion onto the refined basis."""
-        cols = _harmonics.columns(old.orders, self.orders)
+        cols = harmonics.columns(old.orders, self.orders)
         if old.knots:
             if not self.knots:
                 raise ValueError("Keep enrichment when transferring an enriched state.")

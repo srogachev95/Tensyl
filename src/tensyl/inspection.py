@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis._coupled_path import CoupledBuckling
+    from tensyl.shells.analysis.coupled_path import CoupledBuckling
     from tensyl.shells.analysis.cyclic import CyclicStability
     from tensyl.shells.analysis.path_stability import PathBuckling
     from tensyl.shells.analysis.prestress import LinearBuckling
@@ -154,7 +154,7 @@ def _zip_regions(copies, arrays):
 
 
 def _fields(view, s, missing):
-    from tensyl.shells.results.strength import _metrics
+    from tensyl.shells.results.strength import feature_metrics
 
     values = {}
     for k, key in enumerate(("axial", "radial", "circumferential")):
@@ -180,7 +180,7 @@ def _fields(view, s, missing):
             }.get((label, component), label + " " + component)
             _field(view, text, "Kinematics", key, unit)
             values[key] = field[..., k]
-    for (feature, index, label, fiber, _, _, key), field in _metrics(s, "wall", missing):
+    for (feature, index, label, fiber, _, _, key), field in feature_metrics(s, "wall", missing):
         if feature == "section":
             code = _field(view, key, "Section", key, "line" if key[0] == "N" else "moment")
         else:
@@ -292,7 +292,7 @@ def _mode_basis(view, space):
 
 
 def _views(name, result, samples=4, angles=None):
-    from tensyl.shells.analysis._coupled_path import CoupledBuckling
+    from tensyl.shells.analysis.coupled_path import CoupledBuckling
     from tensyl.shells.analysis.cyclic import CyclicStability
     from tensyl.shells.analysis.path_stability import PathBuckling
     from tensyl.shells.analysis.prestress import LinearBuckling
@@ -368,7 +368,7 @@ def _save(path, title, units, views, report):
 
 def _stage_mode(name, run, point, mode):
     """Expand the retained nodal displacement on each physical branch."""
-    from tensyl.shells.element._mesh import interpolate
+    from tensyl.shells.element.mesh import interpolate
 
     model = point.state.model
     mesh = model._mesh

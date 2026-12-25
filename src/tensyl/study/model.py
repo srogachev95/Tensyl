@@ -14,7 +14,7 @@ from tensyl.study import schema as spec
 def orders(selection):
     if selection is None:
         return None
-    from tensyl.shells.system._fourier import orders_tuple
+    from tensyl.shells.system.fourier import orders_tuple
 
     raw = range(selection.through + 1) if isinstance(selection, spec.Through) else selection
     return orders_tuple(raw)
@@ -179,7 +179,7 @@ def _assembly(study, sections):
 
 
 def _validate_target(base, probe, model):
-    from tensyl.shells.results.probe import _FACE
+    from tensyl.shells.results.probe import FACE
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
     section = shell.section
@@ -205,7 +205,7 @@ def _validate_target(base, probe, model):
         if model is not base and radius == 0.0:
             raise ValueError("Read coupled strains away from the pole.")
         targets = (probe,)
-    if probe.quantity in _FACE or probe.quantity == "axial_stress":
+    if probe.quantity in FACE or probe.quantity == "axial_stress":
         # A unit reading asks the actual section for the specified
         # feature and side. A supplied matrix may not carry a drawing.
         zero = section.evaluate(strain=np.zeros(3), curvature=np.zeros(3))

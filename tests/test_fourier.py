@@ -16,8 +16,8 @@ def sphere(n=48):
 
 
 def test_modal_polynomial_matches_physical_angular_quadrature():
-    from tensyl.shells.system._band import multiply
-    from tensyl.shells.system._fourier import FourierTangent
+    from tensyl.shells.system.band import multiply
+    from tensyl.shells.system.fourier import FourierTangent
 
     ply = ts.OrthotropicPlyMaterial(130.0e9, 9.0e9, 4.0e9, 0.25, 5.0e9, 4.0e9)
     law = ts.laminate_plate([ts.Ply(ply, 0.005, 0.39), ts.Ply(ply, 0.003, -0.7)])
@@ -79,7 +79,7 @@ def test_sphere_bracket_and_modes_have_opposite_work():
 
 
 def test_smooth_pole_regularization_and_order_zero_tangent():
-    from tensyl.shells.system._fourier import FourierTangent
+    from tensyl.shells.system.fourier import FourierTangent
 
     model = sphere()
     solution = model.solve(ts.Case(name="light pressure", pressure=1.0))
@@ -163,8 +163,8 @@ def test_axial_compression_with_and_without_a_held_pressure():
 
 
 def test_real_rephasing_preserves_full_complex_work_and_rejects_arbitrary_coupling():
-    from tensyl.shells.system._band import multiply
-    from tensyl.shells.system._fourier import FourierTangent, positive, real_band, real_coefficients
+    from tensyl.shells.system.band import multiply
+    from tensyl.shells.system.fourier import FourierTangent, positive, real_band, real_coefficients
 
     metal = ts.IsotropicMaterial(E=70e9, nu=0.33)
     wall = ts.Orthogrid(

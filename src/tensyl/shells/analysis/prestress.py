@@ -15,16 +15,16 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, lobpcg
 
 from tensyl.core._validation import positive_number
-from tensyl.shells.analysis._matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells.analysis.accuracy import Convergence
+from tensyl.shells.analysis.matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells.drawing.loads import Case
-from tensyl.shells.element import _harmonics
-from tensyl.shells.element._kernel import _density
-from tensyl.shells.element._mesh import Mesh
+from tensyl.shells.element import harmonics
+from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.element.kinematics import measures
+from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
-from tensyl.shells.system import _action
-from tensyl.shells.system._angular import Angular
+from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system.angular import Angular
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -79,7 +79,7 @@ def _resultants(q, shape, ref, abd, offset, phi):
     """S = ABD e'(0) q - S_thermal at the same physical quadrature points."""
     dofs = q.reshape(12, phi.shape[-1])
     value = jnp.einsum("qijv,vk->qijk", shape, dofs)
-    field = _harmonics.fields(value[:, None], phi, jnp)
+    field = harmonics.fields(value[:, None], phi, jnp)
     zero = jnp.zeros_like(field)
 
     def strains(y):
@@ -90,7 +90,7 @@ def _resultants(q, shape, ref, abd, offset, phi):
 
 
 _geometric = jax.vmap(
-    jax.vmap(jax.hessian(_density), in_axes=(0, None, None, 0, None)),
+    jax.vmap(jax.hessian(energy_density), in_axes=(0, None, None, 0, None)),
     in_axes=(0, 0, None, 0, None),
 )
 
@@ -100,15 +100,17 @@ def _initial(q, shape, ref, weights, abd, offset, p, phi):
     # with S held fixed, using the same curvature as the nonlinear model.
     zero, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
     H = _geometric(zero, ref, jnp.zeros_like(abd), -stress, p)
-    return _action._integrate(H.reshape(len(ref), phi.shape[-3], 18, 18), shape, weights, phi)
+    return tangent_action._integrate(
+        H.reshape(len(ref), phi.shape[-3], 18, 18), shape, weights, phi
+    )
 
 
-_initial_blocks = _action._kernels(_initial)
+_initial_blocks = tangent_action._kernels(_initial)
 
 
 def _direct(q, v, shape, ref, weights, abd, offset, p, phi):
     _, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
-    return _harmonics._product(
+    return harmonics._product(
         jnp.zeros_like(q), v, shape, ref, weights, jnp.zeros_like(abd), -stress, p, phi
     )
 
@@ -125,7 +127,7 @@ class _Pencil(TrialSpace, LinearOperator):
     def __init__(self, state, orders, angles):
         super().__init__(state, orders, angles)
         LinearOperator.__init__(self, np.dtype(float), (self.metric.size,) * 2)
-        self._action = _action.prepare(
+        self._action = tangent_action.prepare(
             self._projection,
             self.local,
             self.args,
@@ -133,7 +135,7 @@ class _Pencil(TrialSpace, LinearOperator):
             self._copies,
             _initial_blocks,
         )
-        self._corrections = _action.elastic_strips(
+        self._corrections = tangent_action.elastic_strips(
             self._projection,
             self.local,
             copies=self._copies,
@@ -145,7 +147,7 @@ class _Pencil(TrialSpace, LinearOperator):
         if not self._corrections:
             return v
         q = self.metric.expand(v)[self._indices].reshape(self.local.shape)
-        f = _action.elastic_action(self._corrections, q)
+        f = tangent_action.elastic_action(self._corrections, q)
         return v + self.metric.adjoint(self._scatter(f))
 
     def _matvec(self, x):

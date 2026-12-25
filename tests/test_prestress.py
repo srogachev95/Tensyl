@@ -10,10 +10,10 @@ import tensyl as ts
 pytest.importorskip("jax")
 
 from tensyl.shells.analysis.prestress import _Pencil
-from tensyl.shells.element import _harmonics
+from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
-from tensyl.shells.system import _action
-from tensyl.shells.system._band import multiply
+from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system.band import multiply
 
 AL = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
 SHEET = ts.prepare(ts.Skin(material=AL, thickness=0.01))
@@ -93,7 +93,7 @@ def test_initial_pressure_and_joint_stress_work_by_energy_difference():
 
     def field(local):
         values = np.einsum("eqijk,ekn->eqijn", m.shape, local)
-        return _harmonics.fields(values[:, :, None], _harmonics.basis((0, 1, 2), theta), np)
+        return harmonics.fields(values[:, :, None], harmonics.basis((0, 1, 2), theta), np)
 
     ref = m.reference[:, :, None]
     eta = measures(1.0e-24j * field(linear._local().reshape(q.shape)), ref)[0].imag / 1.0e-24
@@ -139,7 +139,7 @@ def test_two_thickness_pencil_and_withheld_factor(monkeypatch):
         unresolved.equilibrium_residual
     )
     assert unresolved.factor is None and unresolved.status == "unresolved_equilibrium"
-    monkeypatch.setattr(_action, "_MAX_BYTES", 0)
+    monkeypatch.setattr(tangent_action, "_MAX_BYTES", 0)
     direct = _Pencil(state, model.orders, None)
     assert direct._action is None
     np.testing.assert_allclose(direct @ v, pencil @ v, atol=1e-11)

@@ -13,7 +13,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tensyl.shells.element import _harmonics
+from tensyl.shells.element import harmonics
 
 # Cap the *retained blocks* per equilibrium, independent of DOF count.
 # The eigensolver, JAX workspaces and prepared mesh need additional memory.
@@ -22,7 +22,7 @@ _MAX_BYTES = 128 * 1024**2
 
 def _integrate(H, shape, weights, phi):
     blocks = {}
-    for i, j, v in _harmonics.blocks(H, shape, weights, phi):
+    for i, j, v in harmonics.blocks(H, shape, weights, phi):
         blocks[i, j] = v
         if i != j:
             blocks[j, i] = v.swapaxes(-1, -2)
@@ -31,7 +31,7 @@ def _integrate(H, shape, weights, phi):
 
 
 def _cache(q, shape, ref, weights, abd, offset, p, phi):
-    h = _harmonics.hessian(q, shape, ref, abd, offset, p, phi)
+    h = harmonics.hessian(q, shape, ref, abd, offset, p, phi)
     return _integrate(h, shape, weights, phi)
 
 
@@ -141,7 +141,7 @@ def elastic_action(terms, direction):
     force = np.zeros_like(direction)
     for span, args, cache in terms:
         v = direction[span]
-        force[span] += cache.product(v) if cache else _harmonics.product(np.zeros_like(v), v, *args)
+        force[span] += cache.product(v) if cache else harmonics.product(np.zeros_like(v), v, *args)
     return force
 
 

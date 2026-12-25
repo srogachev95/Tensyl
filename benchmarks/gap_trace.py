@@ -10,7 +10,7 @@ from math import pi
 
 import numpy as np
 
-from tensyl.shells.system._angular import Angular, jets
+from tensyl.shells.system.angular import Angular, jets
 from tensyl.study.drawing.basis import hoop
 
 

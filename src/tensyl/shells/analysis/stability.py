@@ -15,14 +15,17 @@ from scipy.sparse.linalg import ArpackNoConvergence, eigsh
 from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
 from tensyl.core.validity import ValidityThresholds
+from tensyl.shells.analysis._modal_gradient import element_work
 from tensyl.shells.analysis.accuracy import Convergence
-from tensyl.shells.analysis.loss import bisect
-from tensyl.shells.drawing.loads import Case, ConvergenceError
-from tensyl.shells.element._mesh import Mesh
+from tensyl.shells.analysis.capability import verdict
+from tensyl.shells.analysis.critical import critical
+from tensyl.shells.analysis.loss import bracket, combine
+from tensyl.shells.drawing.loads import Case
+from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
-from tensyl.shells.system._band import multiply
-from tensyl.shells.system._fourier import FourierTangent, orders_tuple
+from tensyl.shells.system.band import multiply
+from tensyl.shells.system.fourier import FourierTangent, orders_tuple
 from tensyl.walls.state import _real
 
 if TYPE_CHECKING:
@@ -125,8 +128,6 @@ class BucklingResult:
 
     @property
     def requirement(self):
-        from tensyl.shells.analysis.capability import verdict
-
         if self.required_factor is None:
             return None
         if not self.convergence:
@@ -207,8 +208,6 @@ class BucklingResult:
         with preload. or increment. to select its role on the path. Repeat
         the search on nearby designs to check order switches and resolution.
         """
-        from tensyl.shells.analysis.critical import critical
-
         return critical(self, wrt=wrt)
 
     @property
@@ -294,8 +293,6 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
     if not resolved and before > 0.0 > after:
         # Localize the work scale. On highly graded meshes the largest
         # stiffness can come from elements where this mode hardly moves.
-        from tensyl.shells.analysis._modal_gradient import element_work
-
         a, amag = element_work(lower.solution, n, amplitude)
         b, bmag = element_work(upper.solution, n, amplitude)
         threshold = 64 * np.finfo(float).eps
@@ -324,79 +321,6 @@ def _mode(lower: FourierTangent, upper: FourierTangent, n: int) -> Mode:
         joint = mesh.joints.axis(upper.solution._q[mesh.indices])
         local = joint.mode(shape[mesh.indices], n)[..., None]
     return Mode(n, float(eigenvalue), residual, before, after, check, shape, mesh, local)
-
-
-def _combine(preload: Case, increment: Case, factor: float) -> Case:
-    return Case(
-        name=f"{increment.name} @ {factor:.12g}",
-        pressure=preload.pressure + factor * increment.pressure,
-        pressure_gradient=preload.pressure_gradient + factor * increment.pressure_gradient,
-        axial_force=preload.axial_force + factor * increment.axial_force,
-        extension=preload.extension + factor * increment.extension,
-        delta_temperature=preload.delta_temperature + factor * increment.delta_temperature,
-        caps=preload.caps or increment.caps,
-    )
-
-
-def _bracket(test, max_factor, intervals, rtol, *, start=0.0):
-    """Advance monotonically until a signed loss, then bisect from the stable side."""
-    limit = positive_number(max_factor, name="max_factor")
-    tolerance = positive_number(rtol, name="rtol")
-    if tolerance >= 1.0 or tolerance < 1.0e-10:
-        raise ValueError("Choose 1e-10 <= rtol < 1 for a resolved factor bracket.")
-    if isinstance(intervals, bool) or not isinstance(intervals, int) or intervals < 1:
-        raise ValueError("intervals must be a positive integer.")
-    rejected = []
-    lo = start
-    positive, failed = test(lo, None)
-    if failed:
-        raise ValueError("Preload already has a nonpositive tangent.")
-
-    def advance(target):
-        # A large trial can jump past a bifurcation into a region where
-        # Newton stalls. Reduce that step without assigning it a sign.
-        trial = target
-        while True:
-            try:
-                tangent, bad = test(trial, positive.solution)
-                return trial, tangent, bad
-            except ConvergenceError as exc:
-                rejected.append((trial, str(exc)))
-                if trial - lo <= max(1.0e-12 * limit, tolerance * trial / 8):
-                    raise ConvergenceError(
-                        f"Cannot resolve equilibrium beyond factor {lo:g}. "
-                        f"No instability inferred from the rejected step at {trial:g}. {exc}"
-                    ) from exc
-                trial = lo + (trial - lo) / 2
-
-    for step in range(1, intervals + 1):
-        target = limit if step == intervals else start + (limit - start) * (step / intervals)
-        while lo < target:
-            hi, negative, failed = advance(target)
-            if failed:
-                break
-            lo, positive = hi, negative
-        if failed:
-            break
-    else:
-        return lo, None, positive, None, (), tuple(rejected)
-
-    def midpoint(a, b):
-        nonlocal positive, lo
-        lo, positive, _ = a
-        mid = lo + (b[0] - lo) / 2
-        if mid in (lo, b[0]):
-            raise ArithmeticError("Load bracket cannot be refined in double precision.")
-        point = advance(mid)
-        return point, point[2]
-
-    (lo, positive, _), (hi, negative, failed) = bisect(
-        (lo, positive, ()),
-        (hi, negative, failed),
-        midpoint,
-        lambda a, b: b[0] - a[0] <= tolerance * b[0],
-    )
-    return lo, hi, positive, negative, failed, tuple(rejected)
 
 
 def _recenter(test, lo, hi, positive, max_factor, rtol, *, start=0.0):
@@ -458,7 +382,7 @@ def search(
     residuals = []
 
     def test(factor, initial):
-        case = _combine(preload, increment, factor)
+        case = combine(preload, increment, factor)
         solution = (
             start[1]
             if start is not None and factor == origin
@@ -474,7 +398,7 @@ def search(
         samples.append((factor, failed))
         return tangent, failed
 
-    lo, hi, positive, negative, failed, rejected = _bracket(
+    lo, hi, positive, negative, failed, rejected = bracket(
         test, max_factor, intervals, rtol, start=origin
     )
     if hi is None:

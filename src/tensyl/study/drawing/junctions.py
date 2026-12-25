@@ -8,7 +8,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, identity
 
 from tensyl.shells.drawing.topology import Attachment
-from tensyl.shells.system._junction import _endpoint
+from tensyl.shells.system.junction import endpoint_motion
 
 from .basis import frame, hoop
 from .mesh import inside
@@ -28,7 +28,7 @@ def _node(z, info):
     dy = jnp.concatenate([da, z[10:11], z[19:23], z[13:15], dda])
 
     def branch(v):
-        x, e, u, b, h, w = _endpoint(v, info[:4])
+        x, e, u, b, h, w = endpoint_motion(v, info[:4])
         return jnp.array([[x, u, h], [tx * e - tr * b, tr * e + tx * b, w]])
 
     v, d = jax.jvp(branch, (y,), (dy,))

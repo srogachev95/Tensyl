@@ -9,18 +9,18 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from tensyl.core._validation import finite_number
-from tensyl.walls.state import SectionState, von_mises
+from tensyl.walls.state import MissingFeature, SectionState, von_mises
 
 if TYPE_CHECKING:
     from tensyl.shells.drawing.lands import Region
     from tensyl.shells.results.solution import ShellState
     from tensyl.shells.solution import Solution
 
-_DISPLACEMENT = ("axial", "radial", "circumferential")
-_STRAIN = ("strain11", "strain22", "shear12", "curvature11", "curvature22", "twist12")
-_RESULTANT = ("N11", "N22", "N12", "M11", "M22", "M12")
-_FACE = ("sigma11", "sigma22", "tau12", "von_mises")
-_QUANTITIES = (*_DISPLACEMENT, *_STRAIN, *_RESULTANT, *_FACE, "axial_stress")
+DISPLACEMENT = ("axial", "radial", "circumferential")
+STRAIN = ("strain11", "strain22", "shear12", "curvature11", "curvature22", "twist12")
+RESULTANT = ("N11", "N22", "N12", "M11", "M22", "M12")
+FACE = ("sigma11", "sigma22", "tau12", "von_mises")
+QUANTITIES = (*DISPLACEMENT, *STRAIN, *RESULTANT, *FACE, "axial_stress")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +55,8 @@ class Probe:
             not isinstance(self.region, str) or not self.region.strip()
         ):
             raise ValueError("Choose land or acreage.")
-        if self.quantity not in _QUANTITIES:
-            raise ValueError(f"Unknown quantity {self.quantity!r}. Choose from {_QUANTITIES}.")
+        if self.quantity not in QUANTITIES:
+            raise ValueError(f"Unknown quantity {self.quantity!r}. Choose from {QUANTITIES}.")
         if self.quantity == "axial_stress":
             if self.member is None or self.fiber not in ("inward", "outward", "centroid"):
                 raise ValueError("Supply member and fiber for axial_stress.")
@@ -71,7 +71,7 @@ class Probe:
         else:
             if self.member is not None:
                 raise ValueError("Only axial_stress takes a member.")
-            if self.quantity in _FACE:
+            if self.quantity in FACE:
                 if self.fiber not in ("inward", "outward"):
                     raise ValueError("Choose fiber='inward' or 'outward' for a skin stress.")
             elif self.fiber is not None:
@@ -86,13 +86,13 @@ class Probe:
 
     def _read(self, state: ShellState):
         name = self.quantity
-        if name in _DISPLACEMENT:
-            return state.displacement[..., _DISPLACEMENT.index(name)]
-        if name in _STRAIN:
-            j = _STRAIN.index(name)
+        if name in DISPLACEMENT:
+            return state.displacement[..., DISPLACEMENT.index(name)]
+        if name in STRAIN:
+            j = STRAIN.index(name)
             return (state.strain if j < 3 else state.curvature)[..., j % 3]
-        if name in _RESULTANT:
-            j = _RESULTANT.index(name)
+        if name in RESULTANT:
+            j = RESULTANT.index(name)
             return (state.membrane_force if j < 3 else state.moment)[..., j % 3]
         return self._feature(state)
 
@@ -102,7 +102,7 @@ class Probe:
         if name == "axial_stress":
             return state.recover().axial_stress(fiber=self.fiber, member=self.member)
         stress = state.skin_stress(face=self.fiber)
-        return von_mises(stress) if name == "von_mises" else stress[..., _FACE.index(name)]
+        return von_mises(stress) if name == "von_mises" else stress[..., FACE.index(name)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +150,7 @@ class Peak:
     def _targets(self):
         # For a search over all members these are the per-fiber templates.
         selector = 0 if self._all_members else self.member
-        faces = self.quantity in _FACE or self.quantity == "axial_stress"
+        faces = self.quantity in FACE or self.quantity == "axial_stress"
         fibers = ("inward", "outward") if faces and self.fiber is None else (self.fiber,)
         return tuple(
             Probe(self.part, self.quantity, u=0.0, member=selector, fiber=fiber, region=self.region)
@@ -200,8 +200,6 @@ class Peak:
 
 def readings(probes: Mapping[str, Probe | Peak], state: Solution):
     """Evaluate mixed fixed and peak requests. Keep replayable locations for each peak."""
-    from tensyl.walls.state import MissingFeature
-
     values = {}
     locations = {}
     for name, target in probes.items():

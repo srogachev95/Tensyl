@@ -10,8 +10,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from tensyl.shells.analysis._batch_probe import peak_columns, prepare_queries, readings
+from tensyl.shells.analysis._progressive import progressive
+from tensyl.shells.analysis._stage_sweep import chunks
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import Peak, Probe
+from tensyl.shells.solve.batch import StabilityScan, equilibrate, inputs
+from tensyl.shells.solve.newton import controls
 from tensyl.walls.population import (
     Population,
     Rows,
@@ -138,8 +143,6 @@ class DesignSweep:
 
     def chunks(self, cases=None, *, test=None, **options) -> Iterator[pl.DataFrame]:
         """Stream a single catalog in candidate order. Batch eligible order-zero cases."""
-        from tensyl.shells.analysis._stage_sweep import chunks
-
         if self.model.is_graph or test is not None:
             yield from chunks(self, cases, test=test, **options)
             return
@@ -185,10 +188,6 @@ class DesignSweep:
         ID and diagnostic. Use design(i) to replay a selected design.
         """
         import polars as pl
-
-        from tensyl.shells.analysis._batch_probe import peak_columns, prepare_queries, readings
-        from tensyl.shells.solve._batch import StabilityScan, equilibrate, inputs
-        from tensyl.shells.solve._newton import controls
 
         items = (cases,) if isinstance(cases, Case) else tuple(cases)
         if len({case.name for case in items}) != len(items):
@@ -333,8 +332,6 @@ class DesignSweep:
         Supply Accuracy levels, service probes with (lower, upper) constraints
         or a hardware test and its signed requirement. See design-sweeps.md.
         """
-        from tensyl.shells.analysis._progressive import progressive
-
         return progressive(self, cases, **options)
 
     def refinement(
@@ -379,8 +376,6 @@ class DesignSweep:
             "sign_changed",
             *(name + ".change" for name in probes),
         }
-        from tensyl.shells.analysis._batch_probe import peak_columns
-
         if (set(probes) | set(peak_columns(probes))) & reserved:
             raise ValueError("Reserved probe name in refinement study.")
         tables = []

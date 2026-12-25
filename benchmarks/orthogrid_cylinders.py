@@ -12,9 +12,9 @@ from scipy.optimize import bisect
 from scipy.special import roots_legendre
 
 import tensyl as ts
-from tensyl.shells.element import _kernel
-from tensyl.shells.system import _fourier
-from tensyl.shells.system._band import Band
+from tensyl.shells.element import kernel
+from tensyl.shells.system import fourier as fourier_ops
+from tensyl.shells.system.band import Band
 
 # Thornburgh and Hilburger (2010), Table 2.1. All three have web widths
 # equal to the skin gauge. Columns are t, H, ring pitch and stringer pitch.
@@ -84,7 +84,7 @@ def _reference_pencil(cylinder):
     u = (np.arange(e)[:, None] + local[None, :]) / e
     prebuckling = cylinder.solve(INCREMENT, geometry="linear").at("wall", u=u)
     stress = np.concatenate((prebuckling.membrane_force, prebuckling.moment), axis=-1)
-    blocks = _kernel.modal_coefficients(
+    blocks = kernel.modal_coefficients(
         np.zeros((e * q, 12)),
         m.shape.reshape(e * q, 1, 3, 3, 12),
         m.reference.reshape(e * q, 1, 4),
@@ -96,7 +96,7 @@ def _reference_pencil(cylinder):
     blocks = blocks.reshape(e, q, 5, 12, 12).sum(axis=1)
     raw = Band(m.indices, m.size, np.empty(0, int))
     kg = np.stack([raw.assemble(blocks[:, i]) for i in range(5)])
-    ke = _fourier.polynomial(cylinder, np.zeros(m.size), INCREMENT, 0.0)
+    ke = fourier_ops.polynomial(cylinder, np.zeros(m.size), INCREMENT, 0.0)
     return ke, kg
 
 
@@ -104,15 +104,15 @@ def _pair(band, force, conditions):
     """Dense, independent generalized eigenpair check at one order only."""
 
     def square(matrix):
-        a = _fourier.real_band(matrix, 10, conditions)
+        a = fourier_ops.real_band(matrix, 10, conditions)
         k = np.diag(a[0])
         for j in range(1, len(a)):
             v = np.diag(a[j, :-j], j)
             k += v + v.T
         return k
 
-    A = square(_fourier.real_coefficients(band))
-    B = square(_fourier.real_coefficients(-force))
+    A = square(fourier_ops.real_coefficients(band))
+    B = square(fourier_ops.real_coefficients(-force))
     B[conditions.fixed, conditions.fixed] = 0.0
     roots, vectors = eigh(B, A, subset_by_index=[len(B) - 2, len(B) - 1])
     return [
@@ -135,7 +135,7 @@ def linear_reference(cylinder, *, pair=False):
     set of positive-definite factors from zero is an interval.
     """
     ke, kg = _reference_pencil(cylinder)
-    trial = _fourier.FourierTangent(cylinder.solve(ts.Case(name="reference", caps=True)))
+    trial = fourier_ops.FourierTangent(cylinder.solve(ts.Case(name="reference", caps=True)))
 
     def signed(factor):
         trial.coefficients = ke + factor * kg

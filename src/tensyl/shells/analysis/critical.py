@@ -12,11 +12,11 @@ from scipy.linalg import eig_banded
 
 from tensyl.shells.analysis._modal_gradient import element_work, work_gradient
 from tensyl.shells.analysis._sensitivity import System
+from tensyl.shells.analysis.loss import combine
 from tensyl.shells.analysis.sensitivity import _solve
-from tensyl.shells.analysis.stability import _combine
 from tensyl.shells.analysis.variable import bind
-from tensyl.shells.system._band import multiply
-from tensyl.shells.system._fourier import FourierTangent
+from tensyl.shells.system.band import multiply
+from tensyl.shells.system.fourier import FourierTangent
 
 if TYPE_CHECKING:
     import polars as pl
@@ -110,7 +110,7 @@ def critical(scan, *, wrt):
     factor, gap, secant = _isolate(scan)
     mode = scan.modes[0]
     base = scan.lower_state.model
-    case = _combine(scan.preload, scan.increment, factor)
+    case = combine(scan.preload, scan.increment, factor)
     s = base.solve(case, initial=scan.lower_state, tolerance=scan.tolerance)
     if not s.positive_definite:
         raise ArithmeticError("The axisymmetric equilibrium lost regularity inside the bracket.")

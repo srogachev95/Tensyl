@@ -7,23 +7,27 @@ Use a displacement-weighted hyperplane and the full consistent tangent.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import brentq
 
 from tensyl.core._validation import positive_number
-from tensyl.shells.analysis._coupled_path import _scale
-from tensyl.shells.analysis.accuracy import Convergence
-from tensyl.shells.analysis.stability import _combine
+from tensyl.shells.analysis.accuracy import Convergence, limits, symmetry
+from tensyl.shells.analysis.coupled_path import _scale
+from tensyl.shells.analysis.loss import combine
+from tensyl.shells.analysis.path_stability import first_loss
+from tensyl.shells.analysis.refine import refine
+from tensyl.shells.analysis.refinement import _basis, _report, _row, _state_check, traced_loss
 from tensyl.shells.drawing.loads import Case, ConvergenceError, RingAction
-from tensyl.shells.element import _kernel
+from tensyl.shells.element import kernel
 from tensyl.shells.results.evidence import Status
-from tensyl.shells.solve._newton import Equilibrium, controls
+from tensyl.shells.results.probe import Peak, Probe, readings
 from tensyl.shells.solve.continuation import border as _border
 from tensyl.shells.solve.continuation import correct
-from tensyl.shells.system._band import solve
+from tensyl.shells.solve.newton import Equilibrium, controls
+from tensyl.shells.system.band import solve
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
@@ -94,21 +98,14 @@ class EquilibriumPath[S: Solution]:
         Use cyclic=True for a repeated Fourier equilibrium to test each
         phase family. Then angles counts points per equilibrium sector.
         """
-        from tensyl.shells.analysis.accuracy import limits
-        from tensyl.shells.analysis.path_stability import first_loss
-
         if orders is None:
             control = limits(accuracy or (self.convergence.limits if self.convergence else None))
-            from tensyl.shells.analysis._refinement import traced_loss
-
             return traced_loss(self, control, angles, rtol, equilibrium_tolerance, cyclic)
         return first_loss(self, orders, angles, rtol, equilibrium_tolerance, cyclic)
 
     def table(self, probes: Mapping[str, Probe | Peak] | None = None) -> pl.DataFrame:
         """Accepted steps in path order, plus named responses. Point zero is preload."""
         import polars as pl
-
-        from tensyl.shells.results.probe import Peak, Probe, readings
 
         names = (
             "factor",
@@ -158,11 +155,11 @@ class _Branch:
         self.coupled = model.coupled
         self.base = model.base if self.coupled else model
         self.width = model.width if self.coupled else 1
-        start = _combine(preload, increment, 0.0)
-        end = _combine(preload, increment, 1.0)
+        start = combine(preload, increment, 0.0)
+        end = combine(preload, increment, 1.0)
         self.base._check_case(start)
         self.base._check_case(end)
-        self.base._check_case(_combine(Case(name="zero", caps=start.caps), increment, 1.0))
+        self.base._check_case(combine(Case(name="zero", caps=start.caps), increment, 1.0))
         self.preload_loads = preload_loads
         if self.coupled:
             self.loads = tuple(model._ring(load)[2] for load in loads)
@@ -219,7 +216,7 @@ class _Branch:
 
     def _system(self, x):
         factor = x[-1]
-        case = _combine(self.preload, self.increment, float(factor))
+        case = combine(self.preload, self.increment, float(factor))
         q = x[:-1].copy()
         if case.extension:
             q[-6 * self.width] = case.extension
@@ -256,7 +253,7 @@ class _Branch:
                 )
             else:
                 joint = joints.axis(coords) if joints else None
-                f = _kernel.residual(coords if joint is None else joint.local, *self.extra_args)
+                f = kernel.residual(coords if joint is None else joint.local, *self.extra_args)
             if joint:
                 f = joint.adjoint(f)
             extra = self.band.scatter(f)
@@ -290,7 +287,7 @@ class _Branch:
         return float(np.sqrt(self.weights @ x**2))
 
     def start(self, displacement_scale, tolerance, max_iterations):
-        case = _combine(self.preload, self.increment, 0.0)
+        case = combine(self.preload, self.increment, 0.0)
         kwargs = dict(tolerance=tolerance, max_iterations=max_iterations)
         if self.coupled:
             kwargs["loads"] = self.preload_loads
@@ -443,3 +440,40 @@ def trace(
         tolerance,
         max_iterations,
     )
+
+
+def trace_check(base, increment, control, options):
+    control = limits(control)
+    loads = (*options["loads"], *options["preload_loads"])
+    stride, _, required = symmetry(base, loads)
+    if not stride and not loads:
+        return trace(base, increment, **options)
+    stride = stride or 1
+    cap = min(control.max_order // stride, control.max_pairs)
+    windows = sorted({max(1, cap // 2, max(required, default=0) // stride), cap})
+
+    def evaluate(count, previous, index):
+        model = _basis(base, loads, control, count * stride)
+        return model, replace(
+            model.trace(increment, **options), _prior=previous[1] if previous else None
+        )
+
+    def compare(count, current, prior):
+        model, path = current
+        row = _row(
+            model.orders,
+            path.turns[0].factor if path.turns else path.points[-1].factor,
+            prior,
+            path.status,
+            path.status == "step_too_small",
+        )
+        row["equilibrium_orders"] = list(model.orders)
+        row["equilibria"] = [
+            dict(factor=p.factor, **check)
+            for p in (*path.points, *path.turns)
+            for check in _state_check(p.solution(), control)
+        ]
+        return row
+
+    (_, path), history = refine(windows, evaluate, compare)
+    return replace(path, convergence=_report(history, control))

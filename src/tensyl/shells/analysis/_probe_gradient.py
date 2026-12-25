@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import numpy as np
 
-from tensyl.shells.element import _harmonics
+from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
-from tensyl.shells.results.probe import _DISPLACEMENT, _FACE, _RESULTANT, _STRAIN
+from tensyl.shells.results.probe import DISPLACEMENT, FACE, RESULTANT, STRAIN
 from tensyl.walls.drawing import Orthogrid
 
 
 def _stress_weight(probe, state, value):
     if probe.quantity != "von_mises":
-        return np.eye(3)[_FACE.index(probe.quantity)]
+        return np.eye(3)[FACE.index(probe.quantity)]
     if value == 0:
         raise ValueError(
             "Von Mises stress at zero has no unique gradient. Choose a signed component."
@@ -25,11 +25,11 @@ def _section(probe, state, value):
     """Derivative against (strain, curvature, temperature) and a moving fiber."""
     section = state.section
     name = probe.quantity
-    if name in _DISPLACEMENT:
+    if name in DISPLACEMENT:
         return np.zeros(7), 0.0
-    if name in _STRAIN:
-        return np.eye(7)[_STRAIN.index(name)], 0.0
-    if name in _FACE:
+    if name in STRAIN:
+        return np.eye(7)[STRAIN.index(name)], 0.0
+    if name in FACE:
         i = 0 if probe.fiber == "inward" else -1
         weight = _stress_weight(probe, state, value)
         mapping = weight @ state._stress_map("wall")[i, i]
@@ -37,8 +37,8 @@ def _section(probe, state, value):
         if section.dimensions:
             dz = weight @ section.wall.material.plane_stress_stiffness() @ state.curvature
         return mapping, dz
-    if name in _RESULTANT:
-        i = _RESULTANT.index(name)
+    if name in RESULTANT:
+        i = RESULTANT.index(name)
         thermal = 0.0 if section.thermal is None else -section.thermal.equivalent_load(1.0)[i]
         return np.r_[section.abd[i], thermal], 0.0
 
@@ -82,8 +82,8 @@ def _direct(probe, state, keys, derivatives, temperature, dz):
         d = derivatives.get(key)
         if part != source or d is None:
             continue
-        if probe.quantity in _RESULTANT:
-            j = _RESULTANT.index(probe.quantity)
+        if probe.quantity in RESULTANT:
+            j = RESULTANT.index(probe.quantity)
             result[i] = d.abd[j] @ np.r_[state.strain, state.curvature]
             if d.thermal is not None:
                 result[i] -= state.delta_temperature * d.thermal[j]
@@ -97,7 +97,7 @@ def _nodal(location, q, phi, linear, gradient):
     p = location.probe
     shape = location.shape
     ref = location.reference
-    local = _harmonics.fields(np.einsum("ijk,kw->ijw", shape, q), phi, np)
+    local = harmonics.fields(np.einsum("ijk,kw->ijw", shape, q), phi, np)
     if ref[0] == 0.0:
         # Smooth axisymmetric limit used by solution._strain. General
         # Fourier values at the axis have already been rejected by at().
@@ -113,8 +113,8 @@ def _nodal(location, q, phi, linear, gradient):
         field = point + 1j * step * np.eye(18).reshape(18, 6, 3)
         eta, _ = measures(field, ref)
         g = (eta.imag @ gradient / step).reshape(6, 3)
-    if p.quantity in _DISPLACEMENT:
-        g[0, _DISPLACEMENT.index(p.quantity)] += 1.0
+    if p.quantity in DISPLACEMENT:
+        g[0, DISPLACEMENT.index(p.quantity)] += 1.0
     nodal = np.einsum("ijk,ij,w->kw", shape, g[:3], phi[0])
     nodal += np.einsum("ijk,ij,w->kw", shape[:2], g[3:5], phi[1])
     nodal += np.einsum("ijk,ij,w->kw", shape[:1], g[5:], phi[2])
@@ -130,7 +130,7 @@ def _pullback(location, system, gradient, state):
         )
         phi = model.space.at(t)
     else:
-        phi = _harmonics.basis((0,), p.theta)
+        phi = harmonics.basis((0,), p.theta)
     q = system.physical[location.element].reshape(12, -1)
     force = np.zeros_like(system.physical)
     force[location.element] = _nodal(location, q, phi, system.linear, gradient).ravel()
@@ -144,7 +144,7 @@ def reading(location, system, keys, derivatives):
         if (
             part != p.part
             or not land.start <= p.u <= land.end
-            or p.quantity in (*_DISPLACEMENT, *_STRAIN)
+            or p.quantity in (*DISPLACEMENT, *STRAIN)
         ):
             continue
         moving = any(f"{p.part}.{label}.{x}" in keys for x in ("width", "span", "angle"))

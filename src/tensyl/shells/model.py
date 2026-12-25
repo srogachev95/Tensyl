@@ -13,13 +13,20 @@ import numpy as np
 from tensyl.shells.analysis import coupled as harmonics
 from tensyl.shells.analysis import stage
 from tensyl.shells.analysis.accuracy import Accuracy, automatic
+from tensyl.shells.analysis.capability import Path
+from tensyl.shells.analysis.continuation import trace_check
+from tensyl.shells.analysis.designs import DesignSweep
+from tensyl.shells.analysis.refinement import capability, path_check
+from tensyl.shells.analysis.restraint import extract
+from tensyl.shells.analysis.stage_path import search
 from tensyl.shells.drawing import inputs
-from tensyl.shells.drawing.loads import Case, Edge, Joint
-from tensyl.shells.element import _kernel
-from tensyl.shells.element._mesh import discretize, section_data
+from tensyl.shells.drawing.dimensions import dimensions, mass_gradient, resize
+from tensyl.shells.drawing.loads import Case, Edge, Joint, RingReaction
+from tensyl.shells.element import kernel
+from tensyl.shells.element.mesh import discretize, section_data
 from tensyl.shells.solution import Solution
-from tensyl.shells.solve._newton import iterate
-from tensyl.shells.system._band import Band
+from tensyl.shells.solve.newton import iterate
+from tensyl.shells.system.band import Band
 from tensyl.walls.section import PreparedSection
 from tensyl.walls.state import _readonly
 
@@ -267,22 +274,16 @@ class Model:
     @property
     def dimensions(self) -> dict[str, float]:
         """Continuous section and region dimensions, with finite pad parameters on stages."""
-        from tensyl.shells.drawing._drawing import dimensions
-
         return dimensions(self)
 
     def mass_gradient(self) -> dict[str, float]:
         """Reference mass derivative accounting for displaced acreage."""
-        from tensyl.shells.drawing._drawing import mass_gradient
-
         return mass_gradient(self)
 
     def resize(self, dimensions: Mapping[str, float]) -> Model:
         """Resize physical stock or pad dimensions at fixed mesh and orders."""
         if self.coupled:
             return self._on_base(self.base.resize(dimensions))
-        from tensyl.shells.drawing._drawing import resize
-
         return resize(self, dimensions)
 
     def with_sections(self, sections: Mapping[str, PreparedSection]) -> Model:
@@ -339,16 +340,12 @@ class Model:
         """Broadcast design axes across named parts while retaining this meridian."""
         if self.coupled:
             raise ValueError("Prepare design populations before selecting Fourier orders.")
-        from tensyl.shells.analysis.designs import DesignSweep
-
         return DesignSweep(self, parts)
 
     def extract(self, *parts, state=None, orders=()):
         """Keep an affine support at every cut, frozen at the specified equilibrium."""
         if not self.is_graph:
             raise ValueError("This operation requires explicit rings.")
-        from tensyl.shells.analysis._restraint import extract
-
         return extract(self, *parts, state=state, orders=orders)
 
     def fixture(self, test, *, preload=None, preload_loads=()):
@@ -356,8 +353,6 @@ class Model:
         if not self.is_graph:
             raise ValueError("This operation requires explicit rings.")
         preload, preload_loads = self.resolve(preload, preload_loads)
-        from tensyl.shells.analysis.capability import Path
-
         orders = set(self.orders) | {getattr(test, "order", 0)}
         model = self if len(orders) == len(self.orders) else self.fourier(sorted(orders))
         return Path(model, test, preload, preload_loads).fixture
@@ -380,11 +375,7 @@ class Model:
         if not self.is_graph:
             raise ValueError("This operation requires explicit rings.")
         preload, preload_loads = self.resolve(preload, preload_loads)
-        from tensyl.shells.analysis._stage_path import search
-
         if orders is None:
-            from tensyl.shells.analysis._refinement import capability
-
             return capability(
                 self,
                 test,
@@ -415,8 +406,6 @@ class Model:
         )
 
     def _joint_reactions(self, constrained):
-        from tensyl.shells.drawing.loads import RingReaction
-
         out = {}
         for at in self.supports:
             x, r, h = self._mesh.translations[at._node(self._mesh)]
@@ -492,7 +481,7 @@ class Model:
     def _initial_stiffness(self):
         if self._linear is None:
             m = self._mesh
-            _, k = _kernel.derivatives(
+            _, k = kernel.derivatives(
                 np.zeros_like(m.indices, dtype=float), *self._args(Case(name="reference"), 0.0)
             )
             self._linear = k
@@ -532,12 +521,12 @@ class Model:
         args = self._args(case, fraction)
         if geometry == "linear":
             k = self._initial_stiffness()
-            load = _kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
+            load = kernel.residual(np.zeros_like(m.indices, dtype=float), *args)
             local = load + np.einsum("eij,ej->ei", k, q[m.indices])
         else:
             coords = q[m.indices]
             joint = m.joints.axis(coords) if m.joints else None
-            local, k = _kernel.derivatives(coords if joint is None else joint.local, *args)
+            local, k = kernel.derivatives(coords if joint is None else joint.local, *args)
             if joint is not None:
                 local, k = joint.pull(local, k)
         return self._balance(local, case, fraction), k
@@ -763,8 +752,6 @@ class Model:
                 max_iterations=max_iterations,
                 stop_after_turns=stop_after_turns,
             )
-        from tensyl.shells.analysis._refinement import trace_check
-
         return trace_check(
             self,
             increment,
@@ -853,8 +840,6 @@ class Model:
             )
         if cyclic or angles is not None or solver != "direct" or equilibrium_tolerance != 1e-5:
             raise ValueError("Select coupled Fourier orders to set coupled solver options.")
-        from tensyl.shells.analysis._refinement import path_check
-
         return path_check(
             self,
             increment,

@@ -14,7 +14,7 @@ from scipy.optimize import brentq
 from scipy.special import roots_legendre
 
 from tensyl.shells.drawing.fluids import InventoryError
-from tensyl.shells.element._mesh import interpolate
+from tensyl.shells.element.mesh import interpolate
 
 
 def spin(x):

@@ -6,8 +6,9 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from tensyl.shells.results.probe import _DISPLACEMENT, _FACE, _RESULTANT, _STRAIN, Peak, Probe
-from tensyl.shells.results.solution import _strain, station
+from tensyl.shells.element.mesh import interpolate
+from tensyl.shells.results.probe import DISPLACEMENT, FACE, RESULTANT, STRAIN, Peak, Probe
+from tensyl.shells.results.solution import axis_strain, station
 from tensyl.walls.drawing import Orthogrid
 from tensyl.walls.state import von_mises
 
@@ -64,7 +65,7 @@ def _drawing(data, ids, probe, eta, dt):
     return (
         von_mises(stress)
         if probe.quantity == "von_mises"
-        else stress[..., _FACE.index(probe.quantity)]
+        else stress[..., FACE.index(probe.quantity)]
     )
 
 
@@ -78,8 +79,6 @@ class Grid:
 
 def prepare_queries(model, probes):
     """Build each requested grid once, independently of candidate and load."""
-    from tensyl.shells.element._mesh import interpolate
-
     fixed = {}
     grids = {}
     peaks = {}
@@ -127,7 +126,7 @@ def _field(grid, local):
     """One strain evaluation per part and sampling rule, over the whole batch."""
     value = np.einsum("eqijk,bek->beqij", grid.shape, local[:, grid.elements])
     ref = np.broadcast_to(grid.reference, (*value.shape[:-2], 4))
-    strain = _strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), False)
+    strain = axis_strain(value.reshape(-1, 3, 3), ref.reshape(-1, 4), False)
     return value[..., 0, :].reshape(len(local), -1, 3), strain.reshape(len(local), -1, 6)
 
 
@@ -135,12 +134,12 @@ def _values(probe, ids, element, field, dt, model, batch, coefficients, absent):
     """Read one feature over one or many stations of a uniform section."""
     displacement, eta = field
     quantity = probe.quantity
-    if quantity in _DISPLACEMENT:
-        return displacement[..., _DISPLACEMENT.index(quantity)]
-    if quantity in _STRAIN:
-        return eta[..., _STRAIN.index(quantity)]
-    if quantity in _RESULTANT:
-        j = _RESULTANT.index(quantity)
+    if quantity in DISPLACEMENT:
+        return displacement[..., DISPLACEMENT.index(quantity)]
+    if quantity in STRAIN:
+        return eta[..., STRAIN.index(quantity)]
+    if quantity in RESULTANT:
+        j = RESULTANT.index(quantity)
         abd, thermal, _ = coefficients
         return np.einsum("bi,bqi->bq", abd[ids, element, j], eta) - thermal[ids, element, j, None]
     data = batch.parts.get(probe.part)
@@ -273,7 +272,7 @@ def readings(model, queries, batch, cases, coefficients, results):
         if key not in cache:
             value = np.einsum("ijk,nk->nij", location.shape, local[:, location.element])
             ref = np.broadcast_to(location.reference, (len(ids), 4))
-            cache[key] = value[:, 0, None, :], _strain(value, ref, False)[:, None, :]
+            cache[key] = value[:, 0, None, :], axis_strain(value, ref, False)[:, None, :]
         observed = evaluate(name, (p,), location.element, cache[key])
         if observed is not None:
             valid, readings = observed

@@ -36,7 +36,7 @@ def test_center_limit_load_split_and_resolution(tank):
 
 def test_small_mode_work_on_graded_mesh_has_an_element_witness(tank):
     from tensyl.shells.analysis.stability import _mode
-    from tensyl.shells.system._fourier import FourierTangent
+    from tensyl.shells.system.fourier import FourierTangent
 
     model = tank["tank"].refine(4)
     scan = tank["limit"]

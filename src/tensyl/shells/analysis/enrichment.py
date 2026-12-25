@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from tensyl.core._validation import nonnegative_number, positive_number
-from tensyl.shells.analysis._matrix_free import TrialSpace
+from tensyl.shells.analysis.matrix_free import TrialSpace
 from tensyl.shells.analysis.refine import refine
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.results.evidence import Evidence, Status

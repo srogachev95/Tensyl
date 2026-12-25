@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from tensyl.core.typing import FloatArray
-from tensyl.shells.element._mesh import interpolate
 from tensyl.shells.element.kinematics import measures
+from tensyl.shells.element.mesh import interpolate
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ class ShellState(SectionState):
         return self.displacement[..., 2]
 
 
-def _strain(value: np.ndarray, ref: np.ndarray, linear: bool) -> np.ndarray:
+def axis_strain(value: np.ndarray, ref: np.ndarray, linear: bool) -> np.ndarray:
     result = np.empty((len(ref), 6))
     pole = ref[:, 0] == 0
     regular = value[~pole]
