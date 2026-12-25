@@ -105,9 +105,7 @@ class _Trial:
     check: CoupledStability | None
 
 
-def first_loss(
-    path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance, cyclic, *, audit=None
-):
+def _controls(orders, cyclic, rtol, equilibrium_tolerance):
     if type(cyclic) is not bool:
         raise TypeError("Use True or False for cyclic.")
     operator = CyclicTangent if cyclic else CoupledTangent
@@ -118,6 +116,13 @@ def first_loss(
     if not 1.0e-10 <= tol < 1.0:
         raise ValueError("Choose 1e-10 <= rtol < 1.")
     limit = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
+    return operator, selected, tol, limit
+
+
+def first_loss(
+    path: EquilibriumPath, orders, angles, rtol, equilibrium_tolerance, cyclic, *, audit=None
+):
+    operator, selected, tol, limit = _controls(orders, cyclic, rtol, equilibrium_tolerance)
     samples = []
     metric = None
 

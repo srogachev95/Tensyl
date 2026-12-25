@@ -65,12 +65,14 @@ class Assembly(Drawing):
             aliases = inputs.shared_rings(self)
             if start is not None or end is not None:
                 raise ValueError("Use supports keyed by ring or cut name.")
-            if not set(supports or {}) <= aliases.keys():
-                raise ValueError("Choose supports at the named rings.")
             if any(not isinstance(v, Edge) for v in (supports or {}).values()):
                 raise ValueError("Shared nodes require Edge supports.")
             chain = Assembly(self.parts)
-            joints = {aliases[k]: v for k, v in (supports or {}).items()}
+            joints = {}
+            for key, edge in (supports or {}).items():
+                if not isinstance(key, str) or key not in aliases:
+                    raise ValueError("Choose supports at the named rings.")
+                joints[aliases[key]] = edge
             model = Model(chain, supports=joints, quadrature=quadrature)
             if any(k in model.ring_names and model.ring_names[k] != v for k, v in aliases.items()):
                 raise ValueError("A ring name conflicts with an ordered chain location.")

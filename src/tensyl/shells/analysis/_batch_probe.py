@@ -180,6 +180,56 @@ def _member_peaks(peak, data, base, ids, eta, dt, missing, name):
     return np.asarray(valid, dtype=int), np.asarray(extremes), np.asarray(columns, dtype=int)
 
 
+def _peak_columns(model, grids, peaks, ids, local, batch, dt, count, evaluate, output, missing):
+    """Record each signed extremum with its physical station, face and member."""
+    for key, group in peaks.items():
+        grid = grids[key]
+        if len(ids):
+            field = _field(grid, local)
+        for name, peak, targets in group:
+            y = output[name] = np.full(count, np.nan)
+            u = output[name + ".u"] = np.full(count, np.nan)
+            side = output[name + ".side"] = np.full(count, None, dtype=object)
+            fiber = None
+            if targets[0].fiber is not None:
+                fiber = output[name + ".fiber"] = np.full(count, None, dtype=object)
+            member = None
+            if peak._all_members:
+                member = output[name + ".member"] = np.full(count, None, dtype=object)
+            if not len(ids):
+                continue
+            data = batch.parts.get(peak.part)
+            if member is not None and (data is None or data.sections is not None):
+                base = model.assembly.parts[peak.part].section
+                valid, extremes, j = _member_peaks(
+                    peak, data, base, ids, field[1], dt, missing, name
+                )
+                y[valid] = extremes
+            else:
+                # The physical orthogrid has exactly two named families.
+                probes = (
+                    targets
+                    if member is None
+                    else targets + tuple(replace(t, member=1) for t in targets)
+                )
+                observed = evaluate(name, probes, grid.elements.start, field)
+                if observed is None:
+                    continue
+                valid, values = observed
+                j = peak._indices(values)
+                y[valid] = values[np.arange(len(valid)), j]
+            face, station_index = np.divmod(j, len(grid.u))
+            if member is not None:
+                members, face = np.divmod(face, len(targets))
+                member[valid] = members
+            u[valid] = grid.u[station_index]
+            side[valid] = np.where(
+                (station_index + 1) % peak.samples_per_element == 0, "left", "right"
+            )
+            if fiber is not None:
+                fiber[valid] = np.asarray([p.fiber for p in targets])[face]
+
+
 def readings(model, queries, batch, cases, coefficients, results):
     """Failed solves and unsupported features receive a null, never a false zero."""
     fixed, grids, peaks = queries
@@ -228,52 +278,7 @@ def readings(model, queries, batch, cases, coefficients, results):
         if observed is not None:
             valid, readings = observed
             y[valid] = readings[:, 0]
-    for key, group in peaks.items():
-        grid = grids[key]
-        if len(ids):
-            field = _field(grid, local)
-        for name, peak, targets in group:
-            y = output[name] = np.full(len(cases), np.nan)
-            u = output[name + ".u"] = np.full(len(cases), np.nan)
-            side = output[name + ".side"] = np.full(len(cases), None, dtype=object)
-            fiber = None
-            if targets[0].fiber is not None:
-                fiber = output[name + ".fiber"] = np.full(len(cases), None, dtype=object)
-            member = None
-            if peak._all_members:
-                member = output[name + ".member"] = np.full(len(cases), None, dtype=object)
-            if not len(ids):
-                continue
-            data = batch.parts.get(peak.part)
-            if member is not None and (data is None or data.sections is not None):
-                base = model.assembly.parts[peak.part].section
-                valid, extremes, j = _member_peaks(
-                    peak, data, base, ids, field[1], dt, missing, name
-                )
-                y[valid] = extremes
-            else:
-                # The physical orthogrid has exactly two named families.
-                probes = (
-                    targets
-                    if member is None
-                    else targets + tuple(replace(t, member=1) for t in targets)
-                )
-                observed = evaluate(name, probes, grid.elements.start, field)
-                if observed is None:
-                    continue
-                valid, values = observed
-                j = peak._indices(values)
-                y[valid] = values[np.arange(len(valid)), j]
-            face, station_index = np.divmod(j, len(grid.u))
-            if member is not None:
-                members, face = np.divmod(face, len(targets))
-                member[valid] = members
-            u[valid] = grid.u[station_index]
-            side[valid] = np.where(
-                (station_index + 1) % peak.samples_per_element == 0, "left", "right"
-            )
-            if fiber is not None:
-                fiber[valid] = np.asarray([p.fiber for p in targets])[face]
+    _peak_columns(model, grids, peaks, ids, local, batch, dt, len(cases), evaluate, output, missing)
     # A nullable NumPy object array starting with a failed row can be
     # inferred as a Polars Object even with a String schema override.
     # Convert the label columns only. Keep numeric arrays contiguous.

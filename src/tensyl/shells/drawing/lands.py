@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from math import lcm
 from typing import TYPE_CHECKING
@@ -36,7 +37,7 @@ class Pattern:
     count: int = 1
     angle: float = 0.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if type(self.count) is not int or self.count < 1:
             raise ValueError("Choose a positive integer land count.")
         if (self.width is None) == (self.span is None):
@@ -66,7 +67,7 @@ class Pattern:
             raise ValueError("Lands overlap or reach a pole. End the part before they meet.")
         return self.width / r
 
-    def _distance(self, radius, theta):
+    def _distance(self, radius: ArrayLike, theta: ArrayLike):
         half = self.period / 2
         local = (_real(theta, "theta") - self.angle + half) % self.period - half
         return np.abs(local) - self.aperture(radius) * 0.5
@@ -76,11 +77,17 @@ class Pattern:
         return self._distance(radius, theta) <= self._edge_tol(theta)
 
     @staticmethod
-    def _edge_tol(theta):
+    def _edge_tol(theta: ArrayLike):
         return np.finfo(float).eps * 16 * np.maximum(1.0, np.abs(theta))
 
     def region(
-        self, name: str, section: PreparedSection, *, start=0.0, end=1.0, quadrature=0
+        self,
+        name: str,
+        section: PreparedSection,
+        *,
+        start: float = 0.0,
+        end: float = 1.0,
+        quadrature: int = 0,
     ) -> Land:
         """Replace the complete wall on these arcs between two part coordinates."""
         return Land(
@@ -95,7 +102,7 @@ class Pattern:
             quadrature=quadrature,
         )
 
-    def gram(self, radius, orders):
+    def gram(self, radius: np.ndarray | float, orders: tuple[int, ...]):
         """Full-circle mean of indicator × basis × basis transpose.
 
         Integrate complex exponentials on the active arcs. Product-to-sum
@@ -123,7 +130,7 @@ class Pattern:
             np.where(sine, (total - diff).imag, (diff + total).real),
         )
 
-    def projection(self, radius, orders, measure):
+    def projection(self, radius: np.ndarray | float, orders: tuple[int, ...], measure: str):
         """Mean load coefficients per radian for a total or line intensity."""
         scale = (
             1 / (2 * np.pi)
@@ -132,7 +139,7 @@ class Pattern:
         )
         return scale * self.moments(radius, orders)
 
-    def moments(self, radius, orders):
+    def moments(self, radius: np.ndarray | float, orders: tuple[int, ...]):
         """Mean Fourier test functions over all active arcs, including both phases."""
         n = np.asarray(orders[1:], dtype=int)
         span = float(self.aperture(radius))
@@ -155,7 +162,7 @@ class Land(Pattern):
     end: float = 1.0
     quadrature: int = 0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         Pattern.__post_init__(self)
         if not isinstance(self.section, PreparedSection):
             raise TypeError("Use a prepared section on the shell datum.")
@@ -193,7 +200,7 @@ class Land(Pattern):
         section = self.section.resize(**drawing) if drawing else self.section
         return replace(self, section=section, **dimensions)
 
-    def clipped(self, a, b):
+    def clipped(self, a: float, b: float) -> Land | None:
         if self.start >= b or self.end <= a:
             return None
         return replace(
@@ -218,7 +225,7 @@ class Land(Pattern):
             return None
         return left * (shell.area - area) + right * area
 
-    def _intervals(self, radius, repeat, region):
+    def _intervals(self, radius: np.ndarray | float, repeat: int, region: Region | None):
         """Centers and included angle on one retained sector, for quadrature and sampling."""
         if self.count % repeat:
             raise ValueError("The equilibrium sector must contain an integer number of lands.")
@@ -230,7 +237,7 @@ class Land(Pattern):
             raise ValueError("Choose land or acreage.")
         return centers, width
 
-    def _grid(self, radius, repeat, region, angles):
+    def _grid(self, radius: np.ndarray | float, repeat: int, region: Region | None, angles: int):
         """At least four divisions in each strip, including both edges."""
         centers, width = self._intervals(radius, repeat, region)
         n = max(4, int(np.ceil(angles * np.max(width) / (self.period * len(centers)))))
@@ -240,13 +247,15 @@ class Land(Pattern):
             radius = np.ravel(radius)[0]
         return self._points(radius, repeat, region, np.linspace(-1.0, 1.0, n + 1))
 
-    def _points(self, radius, repeat, region, abscissa):
+    def _points(
+        self, radius: np.ndarray | float, repeat: int, region: Region | None, abscissa: np.ndarray
+    ):
         centers, width = self._intervals(radius, repeat, region)
         theta = centers[:, None] + (0.5 * width[..., None, None]) * abscissa
         return theta.reshape((*np.shape(width), -1))
 
 
-def min_radius(shell, a, b):
+def min_radius(shell: Shell, a: float, b: float) -> float:
     # Only a concave arc can have an interior radial minimum.
     surface = shell.surface
     while isinstance(surface, ProfileSlice):
@@ -261,7 +270,7 @@ def min_radius(shell, a, b):
     return float(min(meridian(surface, points).radius))
 
 
-def validate_regions(shell):
+def validate_regions(shell: Shell) -> None:
     seen = {}
     for band in shell.regions:
         if not isinstance(band, Land):
@@ -284,7 +293,14 @@ def validate_regions(shell):
         seen[band.name] = band
 
 
-def section_at(shell, bands, u, radius, theta, region):
+def section_at(
+    shell: Shell,
+    bands: tuple[Land, ...],
+    u: np.ndarray,
+    radius: np.ndarray | float,
+    theta: np.ndarray | float,
+    region: Region | None,
+) -> tuple[PreparedSection, Region | None]:
     if not bands:
         if region is not None:
             raise ValueError("Choose a region only on a part with longitudinal lands.")
@@ -318,7 +334,7 @@ def section_at(shell, bands, u, radius, theta, region):
     return shell.section, "acreage"
 
 
-def arcs(bands, repeat, radius):
+def arcs(bands: Sequence[Land], repeat: int, radius: np.ndarray | float):
     """Ordered, unwrapped centers, edges and the physical region on one sector."""
     period = 2 * np.pi / repeat
     centers = sorted(
@@ -332,7 +348,7 @@ def arcs(bands, repeat, radius):
         yield center, center - half, center + half, band
 
 
-def tiles(shell, repeat, region, local, count):
+def tiles(shell: Shell, repeat: int, region: Region | None, local: np.ndarray, count: int):
     """One sample row per meridional subinterval and contiguous arc.
 
     Adjacent stock edges are independent traces. Keep the original element
@@ -374,5 +390,5 @@ def tiles(shell, repeat, region, local, count):
     return e, xi, theta
 
 
-def tiled(shell):
+def tiled(shell: Shell) -> bool:
     return len(shell.regions) > 1 or any(b.start or b.end != 1 for b in shell.regions)

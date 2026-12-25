@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, MutableMapping
+from collections.abc import Iterable, Iterator, MutableMapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -68,7 +68,7 @@ class Evidence(MutableMapping[str, Any]):
     orders: list[int]
     _metrics: dict[str, Any] = field(repr=False)
 
-    def __init__(self, *, orders, **metrics):
+    def __init__(self, *, orders: Iterable[int], **metrics):
         self.orders = list(orders)
         self._metrics = {}
         self.update(metrics)

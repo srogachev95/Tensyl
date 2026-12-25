@@ -105,7 +105,7 @@ def complexities():
 def test_shell_boundaries():
     debt = set(violations())
     assert not {v for v in debt if v.startswith(("cycle ", "up ")) and layer(v.split()[1]) < 3}
-    debt.update(complexities())
+    assert not (over_limit := list(complexities())), over_limit
     expected = {
         line for line in LEDGER.read_text().splitlines() if line and not line.startswith("#")
     }

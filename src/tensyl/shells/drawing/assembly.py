@@ -79,7 +79,7 @@ class Shell:
         object.__setattr__(self, "area", float(np.pi * (WEIGHTS @ (r * speed))))
         object.__setattr__(self, "volume", float(0.5 * np.pi * (WEIGHTS @ (r * r * profile.x_u))))
 
-    def _parameter(self, element, local):
+    def _parameter(self, element: np.ndarray, local: np.ndarray) -> np.ndarray:
         if self.cluster is None:
             return (element[..., None] + local) / self.elements
         a = self.stations[element, None]

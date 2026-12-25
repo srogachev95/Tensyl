@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import cos, pi, sin
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -16,6 +16,9 @@ from tensyl.shells.drawing.fluids import Fill, Pressure, Profile
 from tensyl.shells.drawing.lands import Pattern
 from tensyl.shells.drawing.topology import Action
 
+if TYPE_CHECKING:
+    from tensyl.shells.element._mesh import Mesh
+
 
 @dataclass(frozen=True, slots=True)
 class Joint:
@@ -24,20 +27,20 @@ class Joint:
     left: str
     right: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if (
             any(not isinstance(n, str) or not n.strip() for n in (self.left, self.right))
             or self.left == self.right
         ):
             raise ValueError("A joint needs two distinct part names in assembly order.")
 
-    def _node(self, mesh):
+    def _node(self, mesh: Mesh) -> int:
         a, b = mesh.spans.get(self.left), mesh.spans.get(self.right)
         if a is None or b is None or a.stop != b.start:
             raise ValueError(f"{self!r} needs two neighboring parts in assembly order.")
         return b.start
 
-    def _held(self, mesh, edge):
+    def _held(self, mesh: Mesh, edge: Edge):
         x, r, h = mesh.translations[self._node(mesh)]
         for j, active in (
             (x, edge.axial),
@@ -135,6 +138,16 @@ class Case:
             or self._balance
         )
 
+    def _validate_pressures(self) -> None:
+        for key in ("cavities", "walls"):
+            for label, v in getattr(self, key).items():
+                if isinstance(v, Fill) and key == "cavities":
+                    continue
+                if isinstance(v, Profile) and key == "walls":
+                    continue
+                if not isinstance(v, Pressure):
+                    finite_number(v, name=label)
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "loads", tuple(self.loads))
         if self.fill_control not in ("fixed_mass", "fixed_level"):
@@ -150,14 +163,7 @@ class Case:
                 raise ValueError("Mass cannot be negative.")
         for v in self.increments.values():
             finite_number(v, name="pressure increment")
-        for key in ("cavities", "walls"):
-            for label, v in getattr(self, key).items():
-                if isinstance(v, Fill) and key == "cavities":
-                    continue
-                if isinstance(v, Profile) and key == "walls":
-                    continue
-                if not isinstance(v, Pressure):
-                    finite_number(v, name=label)
+        self._validate_pressures()
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("A case needs a nonempty name.")
         if not isinstance(self.caps, bool):
@@ -189,7 +195,7 @@ type Location = str | Joint
 type Triple = tuple[float, float, float]
 
 
-def _location(value):
+def _location(value: Location) -> None:
     if not isinstance(value, Joint) and (not isinstance(value, str) or not value.strip()):
         raise ValueError("Choose an open cut at 'start' or 'end', or a Joint.")
 
@@ -209,7 +215,7 @@ class RingLoad:
     sine: Triple = (0.0, 0.0, 0.0)
     at: Location = "end"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         _location(self.at)
         if type(self.order) is not int or self.order < 0:
             raise ValueError("RingLoad order must be a nonnegative integer.")
@@ -239,7 +245,7 @@ class BendingMoment:
     angle: float = 0.0
     at: Location = "end"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         _location(self.at)
         for name in ("moment", "angle"):
             object.__setattr__(self, name, finite_number(getattr(self, name), name=name))
@@ -263,7 +269,7 @@ class LateralForce:
     angle: float = 0.0
     at: Location = "end"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         _location(self.at)
         for name in ("force", "angle"):
             object.__setattr__(self, name, finite_number(getattr(self, name), name=name))
@@ -281,7 +287,7 @@ class Torque:
     torque: float
     at: Location = "end"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         _location(self.at)
         object.__setattr__(self, "torque", finite_number(self.torque, name="torque"))
 

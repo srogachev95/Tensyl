@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from math import ceil
+from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
@@ -12,8 +13,22 @@ from tensyl.shells.element import _harmonics
 from tensyl.shells.results.solution import station
 from tensyl.walls.state import _real
 
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
-def _mean(state, section, value, ref, center, width, quadrature):
+    from tensyl.shells.solution import Solution
+    from tensyl.walls.section import PreparedSection
+
+
+def _mean(
+    state: Solution,
+    section: PreparedSection,
+    value: np.ndarray,
+    ref: np.ndarray,
+    center: np.ndarray,
+    width: np.ndarray,
+    quadrature: int,
+):
     """Integrate N11 on one interval per station and land in a repeated sector."""
     orders = state.model.orders
     count = max(quadrature, 8 + ceil(orders[-1] * float(np.max(width))))
@@ -22,11 +37,15 @@ def _mean(state, section, value, ref, center, width, quadrature):
     eta, _ = _harmonics.response(value, ref, state.model.space, theta, state.geometry)
     load = eta @ section.abd[0]
     if state.case.delta_temperature:
+        if section.thermal is None:
+            raise ValueError("Supply expansion for each section in a thermal case.")
         load -= section.thermal.equivalent_load(state.case.delta_temperature)[0]
     return load @ (0.5 * w), np.max(abs(load), axis=-1)
 
 
-def pickup(state, part, u, side, by_land, quadrature):
+def pickup(
+    state: Solution, part: str, u: ArrayLike, side: str, by_land: bool, quadrature: int
+) -> pl.DataFrame:
     model = state.model
     if not any(p == part for p, _ in model.regions):
         raise ValueError(f"Part {part!r} has no longitudinal lands.")

@@ -6,7 +6,16 @@ bound error shared by both bases or qualify a particular wall model.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
+    from tensyl.shells.analysis.accuracy import Accuracy
+    from tensyl.shells.system._angular import Angular
 
 # Engineering screening hypothesis from the sizing pilot. Require numerical
 # movement below one fifth of the gap on either side of a sizing decision.
@@ -31,26 +40,26 @@ _ACTIONS = {
 }
 
 
-def label(value, reason):
+def label(value: float | None, reason: str):
     """Keep the value, decision eligibility and limitation separate."""
     usable = value is not None and np.isfinite(value)
     quality = ("settled" if reason == "settled" else "estimate") if usable else "unavailable"
     return dict(quality=quality, reason=reason, action=_ACTIONS[reason])
 
 
-def in_transition(space, theta):
+def in_transition(space: Angular, theta: float) -> bool:
     if not space.knots:
         return False
     distance = (theta - np.asarray(space.knots) + space.period / 2) % space.period
     return bool(np.min(abs(distance - space.period / 2)) <= space.rounding + 1e-12)
 
 
-def balanced(row, limits):
+def balanced(row: Mapping[str, Any], limits: Accuracy) -> bool:
     """Keep the full residual test for ordinary Fourier and the work test for both."""
     return row.get("balance", row["force"]) <= limits.force and row["work"] <= limits.work
 
 
-def pair_reason(row, prior, limits):
+def pair_reason(row: Mapping[str, Any], prior: Mapping[str, Any] | None, limits: Accuracy) -> str:
     """Assess actual equilibrium growth, independent of a requested reading."""
     if not balanced(row, limits):
         return "equilibrium"
@@ -73,16 +82,16 @@ def pair_reason(row, prior, limits):
 
 
 def compare(
-    value,
-    old,
-    relative,
-    absolute,
-    common,
+    value: float,
+    old: float | None,
+    relative: float,
+    absolute: float,
+    common: str,
     *,
-    edge=False,
-    sampling=0.0,
-    switched=False,
-    cross_change=0.0,
+    edge: bool = False,
+    sampling: float = 0.0,
+    switched: bool = False,
+    cross_change: float = 0.0,
 ):
     """Compare two signed readings at matching physical stations.
 
@@ -124,7 +133,9 @@ def compare(
     )
 
 
-def service_decision(row, name, sign, target, relative):
+def service_decision(
+    row: Mapping[str, Any], name: str, sign: float, target: float, relative: float
+):
     """Test the limit independently of the requested precision of the value."""
     value = row.get(name)
     if value is None or not np.isfinite(value):
@@ -152,7 +163,9 @@ def service_decision(row, name, sign, target, relative):
     return "pass" if gap > 0 else "fail"
 
 
-def separation(current, previous, absolute, relative):
+def separation(
+    current: tuple[float, float], previous: tuple[float, float], absolute: float, relative: float
+):
     """Use matched objective changes so common shifts cannot cancel."""
     x, y = current
     a, b = previous

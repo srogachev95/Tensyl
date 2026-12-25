@@ -16,12 +16,13 @@ if TYPE_CHECKING:
     import polars as pl
 
     from tensyl.shells.results.sampling import FieldQueries
+    from tensyl.shells.results.solution import ShellState
     from tensyl.walls.state import SectionState
 
 _DEFAULT = ValidityThresholds()
 
 
-def _metrics(state: SectionState, axes, missing):
+def _metrics(state: SectionState, axes: Literal["wall", "material"], missing: list[str]):
     """Yield component fields one feature at a time so samples can be released."""
     section = state.section
     for k, name in enumerate(("11", "22", "12")):
@@ -67,7 +68,14 @@ def _metrics(state: SectionState, axes, missing):
             )
 
 
-def _rows(state, axes, nodes, solution, samples, angles):
+def _rows(
+    state: ShellState,
+    axes: Literal["wall", "material"],
+    nodes: np.ndarray,
+    solution: FieldQueries,
+    samples: int,
+    angles: int | None,
+):
     """Compare matching member fields on the same grid without retaining full extrema maps."""
     from tensyl.shells.results.sampling import _sampling
 
@@ -151,6 +159,35 @@ def _rows(state, axes, nodes, solution, samples, angles):
     return rows, missing
 
 
+def _cases(
+    solutions: FieldQueries | Iterable[FieldQueries] | Mapping[str, FieldQueries],
+) -> list[FieldQueries]:
+    from tensyl.shells.results.sampling import FieldQueries, base_model
+
+    if isinstance(solutions, FieldQueries):
+        source = (solutions,)
+    elif isinstance(solutions, Mapping):
+        source = solutions.values()
+    else:
+        source = solutions
+    items: list[FieldQueries] = []
+    for item in source:
+        if not isinstance(item, FieldQueries):
+            raise ValueError("Supply solved shell cases.")
+        items.append(item)
+    if not items:
+        raise ValueError("Supply one or more solved shell cases.")
+    if len({s.case.name for s in items}) != len(items):
+        raise ValueError("Use unique case names for a strength envelope.")
+    if any(
+        base_model(s).assembly.region_map != base_model(items[0]).assembly.region_map for s in items
+    ):
+        raise ValueError("Use the same longitudinal lands in one strength envelope.")
+    if any(base_model(s).assembly is not base_model(items[0]).assembly for s in items):
+        raise ValueError("Use solutions for the same assembly in one strength envelope.")
+    return items
+
+
 def strength(
     solutions: FieldQueries | Iterable[FieldQueries] | Mapping[str, FieldQueries],
     *,
@@ -177,36 +214,16 @@ def strength(
     import polars as pl
 
     from tensyl.shells.results.resolution import _transition, strain_resolution
-    from tensyl.shells.results.sampling import FieldQueries, base_model
+    from tensyl.shells.results.sampling import base_model
 
     if axes not in ("wall", "material"):
         raise ValueError("Use axes='wall' or 'material' for layer stresses.")
-    if isinstance(solutions, FieldQueries):
-        source = (solutions,)
-    elif isinstance(solutions, Mapping):
-        source = solutions.values()
-    else:
-        source = solutions
-    items: list[FieldQueries] = []
-    for item in source:
-        if not isinstance(item, FieldQueries):
-            raise ValueError("Supply solved shell cases.")
-        items.append(item)
-    if not items:
-        raise ValueError("Supply one or more solved shell cases.")
-    if len({s.case.name for s in items}) != len(items):
-        raise ValueError("Use unique case names for a strength envelope.")
-    if any(
-        base_model(s).assembly.region_map != base_model(items[0]).assembly.region_map for s in items
-    ):
-        raise ValueError("Use the same longitudinal lands in one strength envelope.")
-    if any(base_model(s).assembly is not base_model(items[0]).assembly for s in items):
-        raise ValueError("Use solutions for the same assembly in one strength envelope.")
+    items = _cases(solutions)
     output = []
     for solution in items:
         by_part = {}
 
-        def collect(state, destination=by_part, source=solution):
+        def collect(state: ShellState, destination=by_part, source=solution):
             destination[state.part, state.region] = _rows(
                 state,
                 axes,

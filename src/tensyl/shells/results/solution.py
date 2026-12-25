@@ -13,7 +13,10 @@ from tensyl.shells.element.kinematics import measures
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
     from tensyl.shells.drawing.lands import Region
+    from tensyl.shells.model import Model
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -60,7 +63,7 @@ class ShellState(SectionState):
         return self.displacement[..., 2]
 
 
-def _strain(value, ref, linear):
+def _strain(value: np.ndarray, ref: np.ndarray, linear: bool) -> np.ndarray:
     result = np.empty((len(ref), 6))
     pole = ref[:, 0] == 0
     regular = value[~pole]
@@ -84,7 +87,7 @@ def _strain(value, ref, linear):
     return result
 
 
-def station(model, part, *, u, side):
+def station(model: Model, part: str, *, u: ArrayLike, side: str):
     """Locate samples on the chosen side of an element or assembly joint."""
     if side not in ("left", "right"):
         raise ValueError("Select the 'left' or 'right' element at a mesh node.")

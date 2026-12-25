@@ -20,7 +20,7 @@ class Profile:
     stations: tuple[float, ...]
     values: tuple[float, ...]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         x = np.asarray(self.stations, float)
         y = np.asarray(self.values, float)
         if (
@@ -36,7 +36,7 @@ class Profile:
         object.__setattr__(self, "stations", tuple(x))
         object.__setattr__(self, "values", tuple(y))
 
-    def __call__(self, x):
+    def __call__(self, x: np.ndarray | float):
         t = np.asarray(x, float)
         if np.any((t < self.stations[0]) | (t > self.stations[-1])):
             raise ValueError("Pressure profile does not cover the reference stations.")
@@ -60,7 +60,7 @@ class Pressure:
     head: float | Profile | None = None
     profile: Profile | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         for k in ("pressure", "gradient", "reference"):
             finite_number(getattr(self, k), name=k)
         if self.head is not None and self.gradient:
@@ -70,7 +70,7 @@ class Pressure:
         if self.head is not None and not isinstance(self.head, Profile):
             nonnegative_number(self.head, name="head")
 
-    def at(self, x, x0):
+    def at(self, x: np.ndarray | float, x0: np.ndarray | float):
         if self.profile is not None:
             return self.profile(x0)
         head = self.head(x0) if isinstance(self.head, Profile) else (self.head or 0.0)
@@ -91,7 +91,7 @@ class Fill:
     volume: float | None = None
     fraction: float | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         positive_number(self.density, name="density")
         finite_number(self.ullage_pressure, name="ullage_pressure")
         entries = [v for v in (self.mass, self.volume, self.fraction) if v is not None]
@@ -101,7 +101,7 @@ class Fill:
         if self.fraction is not None and self.fraction >= 1:
             raise ValueError("For a full tank prescribe Pressure instead of Fill.")
 
-    def inventory(self, capacity):
+    def inventory(self, capacity: float):
         if self.fraction is not None:
             return self.fraction * capacity
         if self.mass is not None:

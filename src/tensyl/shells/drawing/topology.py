@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from tensyl.core._validation import positive_number
 from tensyl.geometry.meridian import meridian
 from tensyl.shells.drawing.lands import Pattern
+
+if TYPE_CHECKING:
+    from typing import Protocol
+
+    from tensyl.shells.drawing.assembly import Shell
+
+    class _Volume(Protocol):
+        @property
+        def volume(self) -> float: ...
+
 
 type Restraint = float | Literal["rigid", "free"]
 DIRECTIONS = ("axial", "radial", "circumferential", "rotation")
@@ -37,7 +47,7 @@ class Attachment:
     pattern: Pattern | None = None
     arcs: tuple[tuple[str, Attachment], ...] = ()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         values = [getattr(self, k) for k in DIRECTIONS]
         if self.arcs:
             if values != ["rigid"] * 4 or self.pattern is not None or self.matrix is not None:
@@ -82,10 +92,10 @@ class Attachment:
             raise ValueError("Supply a Pattern and finite stiffness for discrete attachments.")
 
     @property
-    def rigid(self):
+    def rigid(self) -> np.ndarray:
         return np.array([self.matrix is None and getattr(self, k) == "rigid" for k in DIRECTIONS])
 
-    def intervals(self, radius):
+    def intervals(self, radius: float):
         """Validate arc lengths at the actual ring radius, including across the seam."""
         if not self.arcs:
             return (("", self),) if self.pattern else ()
@@ -102,7 +112,7 @@ class Attachment:
         return self.arcs
 
     @property
-    def stiffness(self):
+    def stiffness(self) -> np.ndarray:
         if self.matrix is not None:
             return np.asarray(self.matrix, float)
         return np.diag(
@@ -113,7 +123,7 @@ class Attachment:
         )
 
 
-def _names(names, kind):
+def _names(names: Collection[str], kind: str):
     if not names or any(not isinstance(n, str) or not n.strip() for n in names):
         raise ValueError(f"Supply named {kind}.")
     if len(set(names)) != len(names):
@@ -157,7 +167,7 @@ class Cavity:
     parts: tuple[str, ...]
     seals: tuple[str, ...]
 
-    def __init__(self, *parts: str, seals=()):
+    def __init__(self, *parts: str, seals: Iterable[str] = ()):
         _names(parts, "cavity faces")
         object.__setattr__(self, "parts", parts)
         object.__setattr__(self, "seals", tuple(seals))
@@ -174,7 +184,13 @@ class Layout:
     points: Mapping[str, tuple[float, float]] = field(repr=False)
 
 
-def _orient(name, cavity, parts, ends, points):
+def _orient(
+    name: str,
+    cavity: Cavity,
+    parts: Mapping[str, _Volume],
+    ends: Mapping[str, str],
+    points: Mapping[str, tuple[float, float]],
+):
     """Follow one unbranched boundary. Complete the path along the axis."""
     at = defaultdict(list)
     for part in cavity.parts:
@@ -215,7 +231,53 @@ def _orient(name, cavity, parts, ends, points):
     return MappingProxyType(signs), abs(volume)
 
 
-def compile_layout(parts, rings, cavities):
+def _origins(
+    parts: Mapping[str, Shell], links: Mapping[str, list[tuple[str, float]]]
+) -> dict[str, float]:
+    """Place connected meridians and check every route to a shared ring."""
+    first = min(parts)
+    pos = {first: 0.0}
+    todo = [first]
+    while todo:
+        p = todo.pop()
+        for q, d in links[p]:
+            x = pos[p] + d
+            if q not in pos:
+                pos[q] = x
+                todo.append(q)
+            elif not np.isclose(pos[q], x, atol=1e-10, rtol=1e-11):
+                raise ValueError(f"Incompatible axial placement for {q}.")
+    if len(pos) != len(parts):
+        raise ValueError(f"Disconnected parts: {sorted(parts.keys() - pos.keys())}.")
+    xmin = min(pos.values())
+    origins = {p: x - xmin for p, x in pos.items()}
+    return origins
+
+
+def _faces(
+    cavities: Mapping[str, Cavity],
+    parts: Mapping[str, Shell],
+    ends: Mapping[str, str],
+    points: Mapping[str, tuple[float, float]],
+):
+    faces = {}
+    volumes = {}
+    occupied = set()
+    for name, cavity in cavities.items():
+        if not isinstance(cavity, Cavity) or not name:
+            raise ValueError("Supply named Cavity objects.")
+        f, vol = _orient(name, cavity, parts, ends, points)
+        if occupied.intersection(f.items()):
+            raise ValueError(f"{name}: pressure face already belongs to another cavity.")
+        occupied.update(f.items())
+        faces[name] = f
+        volumes[name] = vol
+    return faces, volumes
+
+
+def compile_layout(
+    parts: Mapping[str, Shell], rings: Mapping[str, Ring], cavities: Mapping[str, Cavity]
+) -> Layout:
     _names(parts, "parts")
     if any("." in p for p in parts):
         raise ValueError("Reserve '.' for end names.")
@@ -247,35 +309,9 @@ def compile_layout(parts, rings, cavities):
         if r and e not in ends:
             resolved[e] = Ring(e, radius=r)
             ends[e] = e
-    first = min(parts)
-    pos = {first: 0.0}
-    todo = [first]
-    while todo:
-        p = todo.pop()
-        for q, d in links[p]:
-            x = pos[p] + d
-            if q not in pos:
-                pos[q] = x
-                todo.append(q)
-            elif not np.isclose(pos[q], x, atol=1e-10, rtol=1e-11):
-                raise ValueError(f"Incompatible axial placement for {q}.")
-    if len(pos) != len(parts):
-        raise ValueError(f"Disconnected parts: {sorted(parts.keys() - pos.keys())}.")
-    xmin = min(pos.values())
-    origins = {p: x - xmin for p, x in pos.items()}
+    origins = _origins(parts, links)
     placed = {end: (x + origins[end.split(".")[0]], r) for end, (x, r) in points.items()}
-    faces = {}
-    volumes = {}
-    occupied = set()
-    for name, cavity in cavities.items():
-        if not isinstance(cavity, Cavity) or not name:
-            raise ValueError("Supply named Cavity objects.")
-        f, vol = _orient(name, cavity, parts, ends, points)
-        if occupied.intersection(f.items()):
-            raise ValueError(f"{name}: pressure face already belongs to another cavity.")
-        occupied.update(f.items())
-        faces[name] = f
-        volumes[name] = vol
+    faces, volumes = _faces(cavities, parts, ends, points)
     return Layout(
         MappingProxyType(origins),
         MappingProxyType(ends),
@@ -307,7 +343,7 @@ class Action:
     pattern: Pattern | None = None
     measure: Literal["total", "per_length"] = "total"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.at or type(self.order) is not int or self.order < 0:
             raise ValueError("Use a named ring and a nonnegative integer order.")
         if self.measure not in ("total", "per_length"):

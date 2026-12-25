@@ -16,14 +16,15 @@ if TYPE_CHECKING:
     from tensyl.shells.drawing.lands import Region
     from tensyl.shells.drawing.loads import Case
     from tensyl.shells.results.solution import ShellState
+    from tensyl.shells.system._angular import Angular
 
 
-def base_model(solution):
+def base_model(solution: FieldQueries):
     model = solution.model
     return model.base
 
 
-def _sampling(solution, part, samples_per_element, angles):
+def _sampling(solution: FieldQueries, part: str, samples_per_element: int, angles: int | None):
     base = base_model(solution)
     model = solution.model
     harmonic = model is not base or getattr(model, "width", 1) > 1
@@ -50,7 +51,7 @@ def _sampling(solution, part, samples_per_element, angles):
     return shell, local, theta
 
 
-def _pressure(solution, x, ref, field):
+def _pressure(solution: FieldQueries, x: np.ndarray, ref: np.ndarray, field: np.ndarray):
     """Evaluate the same controlled pressure on the loaded face as in the potential."""
     offset = base_model(solution).assembly.pressure_offset
     case = solution.case
@@ -109,7 +110,7 @@ class FieldQueries:
         """
         return self._integral(moment=True)
 
-    def _integral(self, *, moment):
+    def _integral(self, *, moment: bool) -> float:
         from tensyl.shells.element import _harmonics
         from tensyl.shells.element.kinematics import volume_moments
 
@@ -227,7 +228,15 @@ class FieldQueries:
         assert isinstance(result, ShellState)
         return result
 
-    def _sample(self, part, samples_per_element, angles, region, *, replay=None):
+    def _sample(
+        self,
+        part: str,
+        samples_per_element: int,
+        angles: int | None,
+        region: Region | None,
+        *,
+        replay: tuple[Angular, np.ndarray] | None = None,
+    ) -> ShellState:
         """Recover either field on the current physical grid, including one-sided cuts."""
         from tensyl.shells.results.solution import ShellState, _strain
         from tensyl.walls.state import _readonly
@@ -267,7 +276,7 @@ class FieldQueries:
                 theta = shell.regions[0]._grid(profile.radius, model.repeats, tag, len(theta))
         dims = (*u.shape, theta.shape[-1])
 
-        def grid(array):
+        def grid(array: np.ndarray):
             return _readonly(np.broadcast_to(array[..., None], dims))
 
         if base is model and getattr(model, "width", 1) == 1:

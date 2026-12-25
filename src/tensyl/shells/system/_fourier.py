@@ -64,6 +64,20 @@ class Restriction:
         return out
 
 
+def _rigid_motion(case, mesh, pin_translation, tilt_held, fixed):
+    # Remove only rigid motions left by the support choice. A freely
+    # tilting dead-loaded column needs a physical lateral support.
+    if case.axial_force and not tilt_held and len(pin_translation) < 2:
+        raise ValueError(
+            "Order 1 under axial force needs a tilt restraint or two lateral supports."
+        )
+    if not pin_translation:
+        fixed.append(2)
+        pin_translation.append(0)
+    if not tilt_held and len(pin_translation) == 1:
+        fixed.append(mesh.size - 4 if pin_translation[0] == 0 else 2)
+
+
 def restriction(model: Model, case: Case, n: int) -> Restriction:
     """Regularity in cylindrical components of Re(q exp(i n theta)).
 
@@ -108,17 +122,7 @@ def restriction(model: Model, case: Case, n: int) -> Restriction:
         if edge.radial or edge.circumferential:
             pin_translation.append(mesh.translations[at._node(mesh), 0])
     if n == 1:
-        # Remove only rigid motions left by the support choice. A freely
-        # tilting dead-loaded column needs a physical lateral support.
-        if case.axial_force and not tilt_held and len(pin_translation) < 2:
-            raise ValueError(
-                "Order 1 under axial force needs a tilt restraint or two lateral supports."
-            )
-        if not pin_translation:
-            fixed.append(2)
-            pin_translation.append(0)
-        if not tilt_held and len(pin_translation) == 1:
-            fixed.append(mesh.size - 4 if pin_translation[0] == 0 else 2)
+        _rigid_motion(case, mesh, pin_translation, tilt_held, fixed)
     indices = np.array(sorted(set(fixed)), dtype=int)
     band = Band(mesh.indices, mesh.size, indices)
     return Restriction(indices, tuple(ties), band.mask)

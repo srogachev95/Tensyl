@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from tensyl.shells.drawing.topology import DIRECTIONS, Attachment, Ring
 
+if TYPE_CHECKING:
+    from tensyl.shells.drawing.lands import Land
+    from tensyl.shells.model import Model
+    from tensyl.walls.section import PreparedSection
 
-def _laws(model):
-    if model.assembly.layout is not None:
+
+def _laws(model: Model):
+    if model.assembly.rings is not None:
         for ring, joint in model.assembly.rings.items():
             for end, law in joint.attachments.items():
                 yield f"attachments.{ring}.{end}", law
@@ -18,8 +24,10 @@ def _laws(model):
                 yield f"supports.{name}", edge
 
 
-def dimensions(model):
-    header = {name: p.section for name, p in model.assembly.parts.items()}
+def dimensions(model: Model) -> dict[str, float]:
+    header: dict[str, PreparedSection | Land] = {
+        name: p.section for name, p in model.assembly.parts.items()
+    }
     for (name, label), band in model.assembly.region_map.items():
         key = f"{name}.{label}"
         if key in header:
@@ -41,7 +49,7 @@ def dimensions(model):
     return result
 
 
-def resize(model, changes):
+def resize(model: Model, changes: Mapping[str, float]) -> Model:
     if not isinstance(changes, Mapping) or not changes:
         raise ValueError("Supply a nonempty mapping from dimension names to scalar values.")
     known = dimensions(model)
@@ -81,6 +89,7 @@ def resize(model, changes):
         k: replace(p, section=sections.get(k, p.section), regions=regions.get(k, p.regions))
         for k, p in model.assembly.parts.items()
     }
+    assert model.assembly.rings is not None
     rings = {
         name: Ring(
             *r.ends,
@@ -103,7 +112,7 @@ def resize(model, changes):
     )
 
 
-def mass_gradient(model):
+def mass_gradient(model: Model) -> dict[str, float]:
     """Differentiate only physical reference areas and densities at fixed radii."""
     if model.assembly.mass is None:
         raise ValueError("Assembly mass requires density on every section and land.")
@@ -115,12 +124,15 @@ def mass_gradient(model):
             remaining -= area
             prefix = f"{name}.{band.name}"
             key = "width" if band.width is not None else "span"
+            assert band.section.areal_mass is not None and shell.section.areal_mass is not None
             contrast = band.section.areal_mass - shell.section.areal_mass
             result[f"{prefix}.{key}"] = area * contrast / band.dimensions[key]
             if band.section.dimensions:
                 for k, d in band.section.derivatives().items():
+                    assert d.areal_mass is not None
                     result[f"{prefix}.{k}"] = area * d.areal_mass
         if shell.section.dimensions:
             for k, d in shell.section.derivatives().items():
+                assert d.areal_mass is not None
                 result[f"{name}.{k}"] = remaining * d.areal_mass
     return result

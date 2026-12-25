@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 from math import cos, sin, tau
+from typing import TYPE_CHECKING
 
 from tensyl.shells.drawing.fluids import Pressure
 from tensyl.shells.drawing.loads import Case, Joint, RingAction, RingLoad
 from tensyl.shells.drawing.topology import Action
 
+if TYPE_CHECKING:
+    from tensyl.shells.drawing.assembly import Drawing
+    from tensyl.shells.drawing.loads import Edge
+    from tensyl.shells.drawing.topology import Layout
+    from tensyl.shells.element._mesh import Mesh
 
-def locations(drawing):
+
+def locations(drawing: Drawing) -> dict[str, str | Joint]:
     """Map each unambiguous name to the physical cut or shared circle."""
     if drawing.layout:
         return {name: name for name in drawing.layout.rings}
-    names = {"start": "start", "end": "end"}
+    names: dict[str, str | Joint] = {"start": "start", "end": "end"}
     for joint in drawing.joints:
         key = f"{joint.left}/{joint.right}"
         if key in names:
@@ -23,7 +31,12 @@ def locations(drawing):
     return names
 
 
-def restraints(supports, names, start, end):
+def restraints(
+    supports: Mapping[str | Joint, Edge],
+    names: Mapping[str, str | Joint],
+    start: Edge | None,
+    end: Edge | None,
+):
     cuts = {"start": start, "end": end}
     joints = {}
     for name, edge in supports.items():
@@ -41,7 +54,7 @@ def restraints(supports, names, start, end):
     return cuts["start"], cuts["end"], joints
 
 
-def single_cavity(drawing):
+def single_cavity(drawing: Drawing) -> str:
     if len(drawing.cavities) != 1:
         raise ValueError(
             "Pressure shorthand requires one cavity. Use named faces and Action loads on a stage."
@@ -49,7 +62,7 @@ def single_cavity(drawing):
     return next(iter(drawing.cavities))
 
 
-def pressure_case(drawing, case: Case) -> Case:
+def pressure_case(drawing: Drawing, case: Case) -> Case:
     if not (case.pressure or case.pressure_gradient):
         return case
     if case.cavities:
@@ -61,15 +74,21 @@ def pressure_case(drawing, case: Case) -> Case:
     return replace(case, pressure=0.0, pressure_gradient=0.0, cavities={name: fluid})
 
 
-def ring_actions(layout, loads):
+def ring_actions(layout: Layout, loads: Iterable[RingAction | Action]) -> Iterator[Action]:
     """Convert a sine and cosine pair to signed total amplitudes at two phases."""
     for load in loads:
         if isinstance(load, Action):
             yield load
             continue
-        if not isinstance(load, RingAction) or load.at not in layout.rings:
+        if (
+            not isinstance(load, RingAction)
+            or not isinstance(load.at, str)
+            or load.at not in layout.rings
+        ):
             raise ValueError("Apply an Action at a named ring or cut.")
-        ring = load._ring(layout.rings[load.at].radius)
+        radius = layout.rings[load.at].radius
+        assert radius is not None
+        ring = load._ring(radius)
         scale = tau if ring.pattern is None else 1.0
         for phase, values in ((0.0, ring.cosine), (tau / 4, ring.sine)):
             if phase and not any(values):
@@ -84,7 +103,9 @@ def ring_actions(layout, loads):
             )
 
 
-def shared_actions(names, mesh, loads):
+def shared_actions(
+    names: Mapping[str, str | Joint], mesh: Mesh, loads: Iterable[RingAction | Action]
+) -> Iterator[RingAction]:
     for load in loads:
         if not isinstance(load, (Action, RingAction)):
             raise TypeError("Use Action, BendingMoment, LateralForce, Torque or RingLoad.")
@@ -101,7 +122,7 @@ def shared_actions(names, mesh, loads):
             index = at._node(mesh) if isinstance(at, Joint) else 0 if at == "start" else -1
             scale = mesh.nodes[index, 1] if load.measure == "per_length" else 1 / tau
 
-        def amplitude(factor, load=load):
+        def amplitude(factor: float, load=load):
             return (factor * load.axial, factor * load.radial, factor * load.circumferential)
 
         yield RingLoad(
@@ -114,9 +135,10 @@ def shared_actions(names, mesh, loads):
         )
 
 
-def shared_rings(drawing):
+def shared_rings(drawing: Drawing) -> dict[str, str | Joint]:
     """Prove that the explicit topology is exactly the ordered chain."""
     graph = drawing.layout
+    assert graph is not None
     parts = tuple(drawing.parts)
     expected: dict[frozenset[str], Joint | str] = {
         frozenset((a + ".end", b + ".start")): Joint(a, b)
@@ -143,7 +165,7 @@ def shared_rings(drawing):
     return names
 
 
-def shared_pressure(name, case):
+def shared_pressure(name: str, case: Case) -> Case:
     if set(case.cavities) != {name} or case.pressure or case.pressure_gradient:
         raise ValueError("Choose a single pressure definition for the shared cavity.")
     fluid = case.cavities[name]

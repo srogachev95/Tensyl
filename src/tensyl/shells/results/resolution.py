@@ -14,7 +14,12 @@ from tensyl.walls.drawing import Orthogrid
 DEFAULT_THRESHOLDS = ValidityThresholds()
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from tensyl.shells.element._mesh import Mesh
+    from tensyl.shells.results.sampling import FieldQueries
+    from tensyl.shells.results.solution import ShellState
+    from tensyl.shells.system._angular import Angular
     from tensyl.walls.section import PreparedSection
 
 
@@ -97,7 +102,7 @@ def _geometry(section: PreparedSection):
     return pitch, source, height
 
 
-def _transition(mesh, part, u, width):
+def _transition(mesh: Mesh, part: str, u: float, width: float):
     """A peak within one bay of a cut or ABD change has no uniform neighborhood."""
     span = mesh.spans[part]
     for end, index in ((0, span.start), (1, span.stop)):
@@ -122,17 +127,17 @@ def _transition(mesh, part, u, width):
 
 def _report(
     mesh: Mesh,
-    part,
-    response,
-    participation,
-    peak,
-    variation,
-    thresholds,
-    elements=None,
+    part: str,
+    response: Literal["mode", "strain"],
+    participation: float,
+    peak: float | None,
+    variation: tuple[float, float] | None,
+    thresholds: ValidityThresholds,
+    elements: float | None = None,
     strain_jump: float | None = None,
     section: PreparedSection | None = None,
-    region=None,
-):
+    region: str | None = None,
+) -> Resolution:
     if section is None:
         section = mesh.assembly.parts[part].section
     pitch, source, height = _geometry(section)
@@ -185,7 +190,13 @@ def _report(
 
 
 def mode_resolution(
-    mesh: Mesh, orders, amplitude, thresholds: ValidityThresholds, *, local=None, space=None
+    mesh: Mesh,
+    orders: Sequence[int],
+    amplitude: np.ndarray,
+    thresholds: ValidityThresholds,
+    *,
+    local: np.ndarray | None = None,
+    space: Angular | None = None,
 ):
     """Area-weighted RMS spatial frequencies of physical displacement amplitudes.
 
@@ -238,7 +249,9 @@ def mode_resolution(
     return tuple(reports)
 
 
-def _strip_rates(elastic, theta, radius, s_step, copies):
+def _strip_rates(
+    elastic: np.ndarray, theta: np.ndarray, radius: np.ndarray, s_step: np.ndarray, copies: int
+):
     """Within-strip gradients, with a moving-boundary correction on a head."""
     shape = (*radius.shape, copies, -1)
     angles = theta.reshape(shape)
@@ -260,7 +273,7 @@ def _strip_rates(elastic, theta, radius, s_step, copies):
     return np.max(ds), np.max(hoop)
 
 
-def _strain_rates(mesh, state, period, copies):
+def _strain_rates(mesh: Mesh, state: ShellState, period: float, copies: int):
     """Peak one-sided rates in the section's elastic energy norm.
 
     Whiten mechanical resultants with ABD = L L.T, so ||L^-1 r||²
@@ -311,10 +324,20 @@ def _strain_rates(mesh, state, period, copies):
     return work, peak_u, (meridian, hoop), float(np.max(jump, initial=0.0) / peak)
 
 
-def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
+def strain_resolution(
+    solution: FieldQueries,
+    samples: int,
+    angles: int | None,
+    thresholds: ValidityThresholds,
+    *,
+    on_sample: Callable[[ShellState], None] | None = None,
+):
     """Consume one part at a time, optionally sharing samples with strength reporting."""
     mesh = solution.model.base._mesh
-    rates = {}
+    rates: dict[
+        tuple[str, str | None],
+        tuple[float, float | None, tuple[float, float] | None, float | None, PreparedSection],
+    ] = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:
         from tensyl.shells.drawing.lands import tiled

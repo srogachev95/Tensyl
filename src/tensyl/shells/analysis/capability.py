@@ -215,6 +215,45 @@ def path_evidence(report):
     ]
 
 
+def _thrust_areas(graph, test: DeltaPressure):
+    """Compute the signed projected areas of all faces in a single fixture."""
+    areas = {}
+    for part in test.parts:
+        area = 0.0
+        for side, sign in (("start", 1), ("end", -1)):
+            end = part + "." + side
+            radius = graph.points[end][1]
+            if test.ends.get(graph.ends.get(end)) != "closed":
+                area += sign * np.pi * radius**2
+        areas[part] = float(area)
+    net = fsum(areas.values())
+    if abs(net) <= 16 * np.finfo(float).eps * fsum(map(abs, areas.values())):
+        net = 0.0
+    return areas, net
+
+
+def _reactions(model, test: DeltaPressure, net: float):
+    from tensyl.shells.system._junction import support_directions
+
+    graph = model.layout
+    paths = (test.reaction,) if isinstance(test.reaction, str) else tuple(test.reaction or ())
+    if test.balance_at is not None:
+        ring = graph.rings.get(test.balance_at)
+        if paths or ring is None or not any(e.split(".")[0] in test.parts for e in ring.ends):
+            raise ValueError("Choose a balancing rim on the selection or name reaction supports.")
+    elif not paths and net:
+        raise ValueError("Specify the axial reaction path for pressure thrust.")
+    supports = set()
+    for name, edge in model.supports.items():
+        if support_directions(edge)[0]:
+            supports.add(name)
+    if model.restraint is not None:
+        supports.update(model.restraint.cuts)
+    if paths and set(paths) != supports:
+        raise ValueError(f"Name the axial reaction supports {sorted(supports)}.")
+    return paths
+
+
 class Path:
     """Map a scalar factor to a physical problem. No mutation of service case data."""
 
@@ -229,7 +268,6 @@ class Path:
         self.loads = tuple(loads)
         self.fixture = {}
         if isinstance(test, DeltaPressure):
-            from tensyl.shells.system._junction import support_directions
             from tensyl.shells.system._pressure import cuts
 
             graph = model.layout
@@ -243,41 +281,8 @@ class Path:
                     raise ValueError(f"Cannot change preload closure at {name}.")
             self.scale = test.through
             self.preload = replace(self.preload, ends={**self.preload.ends, **test.ends})
-            areas = {}
-            for part in test.parts:
-                area = 0.0
-                for side, sign in (("start", 1), ("end", -1)):
-                    end = part + "." + side
-                    radius = graph.points[end][1]
-                    if test.ends.get(graph.ends.get(end)) != "closed":
-                        area += sign * np.pi * radius**2
-                areas[part] = float(area)
-            net = fsum(areas.values())
-            if abs(net) <= 16 * np.finfo(float).eps * fsum(map(abs, areas.values())):
-                net = 0.0
-            paths = (
-                (test.reaction,) if isinstance(test.reaction, str) else tuple(test.reaction or ())
-            )
-            if test.balance_at is not None:
-                ring = graph.rings.get(test.balance_at)
-                if (
-                    paths
-                    or ring is None
-                    or not any(e.split(".")[0] in test.parts for e in ring.ends)
-                ):
-                    raise ValueError(
-                        "Choose a balancing rim on the selection or name reaction supports."
-                    )
-            elif not paths and net:
-                raise ValueError("Specify the axial reaction path for pressure thrust.")
-            supports = set()
-            for name, edge in model.supports.items():
-                if support_directions(edge)[0]:
-                    supports.add(name)
-            if model.restraint is not None:
-                supports.update(model.restraint.cuts)
-            if paths and set(paths) != supports:
-                raise ValueError(f"Name the axial reaction supports {sorted(supports)}.")
+            areas, net = _thrust_areas(graph, test)
+            paths = _reactions(model, test, net)
             self.fixture = dict(
                 areas=areas,
                 thrust=net * self.scale,

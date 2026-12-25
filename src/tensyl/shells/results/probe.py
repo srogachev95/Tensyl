@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -41,7 +42,7 @@ class Probe:
     member: int | str | None = None
     region: Region | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not isinstance(self.part, str) or not self.part.strip():
             raise ValueError("Choose a nonempty part name.")
         for key in ("u", "theta"):
@@ -126,7 +127,7 @@ class Peak:
     samples_per_element: int = 4
     angles: int | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.criterion not in ("magnitude", "min", "max"):
             raise ValueError("Choose magnitude, min or max.")
         if type(self.samples_per_element) is not int or self.samples_per_element < 3:
@@ -136,10 +137,10 @@ class Peak:
         self._targets()
 
     @property
-    def _all_members(self):
+    def _all_members(self) -> bool:
         return self.quantity == "axial_stress" and self.member is None
 
-    def _member_fields(self, state):
+    def _member_fields(self, state: ShellState):
         """Member, fiber, then sample axes. Require geometry for the whole set."""
         ribs = state.recover()
         return np.stack(
@@ -156,7 +157,7 @@ class Peak:
             for fiber in fibers
         )
 
-    def _indices(self, values):
+    def _indices(self, values: np.ndarray):
         if self.criterion == "min":
             return np.argmin(values, axis=-1)
         return np.argmax(np.abs(values) if self.criterion == "magnitude" else values, axis=-1)
@@ -197,7 +198,7 @@ class Peak:
         return self.find(solution)[0]
 
 
-def readings(probes, state):
+def readings(probes: Mapping[str, Probe | Peak], state: Solution):
     """Evaluate mixed fixed and peak requests. Keep replayable locations for each peak."""
     from tensyl.walls.state import MissingFeature
 

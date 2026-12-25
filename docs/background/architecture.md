@@ -69,6 +69,7 @@ when two successive mode calculations agree.
 
 The dependency checks in `tests/test_shell_architecture.py` include imports
 inside functions. The drawing, element and system layers must remain acyclic.
-The exceptions in `tests/data/shell-debt.txt` track existing dependencies and
-functions above a McCabe complexity of 15. Remove the corresponding entry
-when a dependency disappears or the function becomes simpler.
+The exceptions in `tests/data/shell-debt.txt` track cross-layer private
+imports and the remaining cycles among analyses. Remove the corresponding
+entry when a dependency disappears. The shell package has a separate
+McCabe complexity limit of 15 per function, with no exceptions.
