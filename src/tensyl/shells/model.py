@@ -337,10 +337,6 @@ class Model:
 
     def designs(self, parts: Mapping[str, Population]):
         """Broadcast design axes across named parts while retaining this meridian."""
-        if self.is_graph:
-            from tensyl.shells.analysis._stage_sweep import StageDesigns
-
-            return StageDesigns(self, parts)
         if self.coupled:
             raise ValueError("Prepare design populations before selecting Fourier orders.")
         from tensyl.shells.analysis.designs import DesignSweep

@@ -117,6 +117,12 @@ selected = trade.design(1)
 print(selected.assembly.mass)    # 393.083 kg
 ```
 
+The same `DesignSweep` owns candidate IDs on a chain or a drawing with
+explicit rings. Unpatterned chains without ring actions use the batched
+equilibrium calculation. A patterned wall, a ring load or an explicit
+connection calls the individual model for each valid candidate. Both paths
+preserve the requested candidate order and report invalid rows.
+
 `trade.candidates(start=4, stop=8)` returns a slice of the Polars table.
 `candidate` is a global, zero-based C-order index. Columns such as
 `aft.thickness` identify the drawing dimensions. `valid` and `diagnostic`

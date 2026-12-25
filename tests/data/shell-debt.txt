@@ -1,13 +1,10 @@
 # Existing exceptions only. Remove each entry with its owning change.
 complex analysis/_batch_probe.py `readings` is too complex (20 > 15)
-complex analysis/_progressive.py `progressive` is too complex (58 > 15)
 complex analysis/_refinement.py `_search_reason` is too complex (19 > 15)
 complex analysis/_stage_path.py `run` is too complex (28 > 15)
 complex analysis/_stage_path.py `search` is too complex (58 > 15)
-complex analysis/_stage_sweep.py StageDesigns`chunks` is too complex (32 > 15)
 complex analysis/accuracy.py `automatic` is too complex (21 > 15)
 complex analysis/capability.py Path`__init__` is too complex (22 > 15)
-complex analysis/designs.py DesignSweep`chunks` is too complex (16 > 15)
 complex analysis/enrichment.py `enrich` is too complex (17 > 15)
 complex analysis/path_stability.py `first_loss` is too complex (16 > 15)
 complex drawing/loads.py Case`__post_init__` is too complex (17 > 15)
@@ -15,15 +12,12 @@ complex drawing/topology.py `compile_layout` is too complex (20 > 15)
 complex results/strength.py `strength` is too complex (18 > 15)
 complex system/_fourier.py `restriction` is too complex (17 > 15)
 cycle analysis._matrix_free
-cycle analysis._progressive
 cycle analysis._refinement
 cycle analysis._spectrum
 cycle analysis._stage_path
-cycle analysis._stage_sweep
 cycle analysis.accuracy
 cycle analysis.continuation
 cycle analysis.critical
-cycle analysis.designs
 cycle analysis.stability
 private analysis._batch_probe -> element._mesh
 private analysis._batch_probe -> results.probe._DISPLACEMENT
@@ -106,7 +100,6 @@ private analysis.stage -> system._spans
 private model -> analysis._refinement
 private model -> analysis._restraint
 private model -> analysis._stage_path
-private model -> analysis._stage_sweep
 private model -> drawing._drawing
 private model -> element._kernel
 private model -> element._mesh

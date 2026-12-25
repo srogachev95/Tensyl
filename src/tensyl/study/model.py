@@ -291,85 +291,11 @@ class PreparedStudy:
         ):
             raise ValueError("Krylov equilibrium requires a coupled Fourier model.")
         if isinstance(item, spec.Solve):
-            if item.absolute and (self.coupled or not item.absolute.keys() <= self.probes.keys()):
-                raise ValueError("Set absolute tolerances for named probes on automatic solves.")
-            _get(self.cases, item.case, "case")
-            check = orders(item.stability)
-            if item.geometry == "linear" and (check or item.steps != 1):
-                raise ValueError(
-                    "Linear equilibrium takes one step without an updated stability check."
-                )
-            if item.wrt is not None and (not self.probes or not item.wrt):
-                raise ValueError("Derivatives require named probes and at least one variable.")
-            for part in item.pickup:
-                _get(
-                    {k: v for k, v in self.base.assembly.parts.items() if v.regions},
-                    part,
-                    "part with longitudinal lands",
-                )
-            extra = orders(item.check_orders)
-            if extra and (not self.coupled or not set(self.model.orders) <= set(extra)):
-                raise ValueError("check_orders requires a coupled model and all retained orders.")
-            if item.linear_buckling is not None:
-                check = orders(item.linear_buckling)
-                if item.geometry != "linear" or 0 not in check:
-                    raise ValueError(
-                        "Use linear geometry and include order zero for linear_buckling."
-                    )
-            if item.equilibrium_tolerance != 1.0e-5 and not (
-                extra or item.linear_buckling or (check and self.coupled)
-            ):
-                raise ValueError("Use equilibrium_tolerance with a wider force balance check.")
+            check = self._solve_job(item)
         elif isinstance(item, (spec.Buckling, spec.Trace)):
-            _get(self.cases, item.increment, "increment")
-            if item.preload is not None:
-                _get(self.cases, item.preload, "preload")
-            check = orders(item.orders)
-            if not self.coupled and (
-                item.angles is not None or item.equilibrium_tolerance != 1.0e-5
-            ):
-                raise ValueError("Angular stability controls require a coupled equilibrium.")
-            if (
-                isinstance(item, spec.Buckling)
-                and item.relative_gap is not None
-                and (self.coupled or self.base.assembly.patterned or not check or 0 not in check)
-            ):
-                raise ValueError(
-                    "A competing order search requires axisymmetric equilibrium and order zero."
-                )
-            if isinstance(item, spec.Trace):
-                if check and 0 not in check:
-                    raise ValueError("Include order zero to test the traced branch.")
-                if check is None and (
-                    item.angles is not None
-                    or item.mode_shapes
-                    or item.equilibrium_tolerance != 1.0e-5
-                    or item.rtol != 1.0e-4
-                ):
-                    raise ValueError("Supply orders to test stability along a trace.")
-            elif item.wrt is not None:
-                if not item.wrt:
-                    raise ValueError("Supply at least one variable for derivatives.")
-                if self.coupled or self.base.assembly.patterned:
-                    raise ValueError(
-                        "Critical derivatives currently require an axisymmetric equilibrium."
-                    )
+            check = self._path_job(item)
         else:
-            if self.coupled:
-                raise ValueError("A sweep requires axisymmetric equilibrium.")
-            if len(set(item.cases)) != len(item.cases):
-                raise ValueError("Sweep case names must be unique.")
-            for case in item.cases:
-                _get(self.cases, case, "case")
-            orders(item.stability)
-            sweep = _sweep(self.base, item)
-            if item.candidates is not None and (
-                not item.candidates
-                or len(set(item.candidates)) != len(item.candidates)
-                or max(item.candidates) >= len(sweep)
-            ):
-                raise ValueError(f"Select unique candidate IDs between zero and {len(sweep) - 1}.")
-            self.sweeps[name] = sweep
+            self._sweep_job(name, item)
             return
         if item.cyclic and (
             not self.coupled
@@ -383,6 +309,88 @@ class PreparedStudy:
             )
         if self.coupled and check and not set(self.model.orders) <= set(check):
             raise ValueError("Stability must include every retained equilibrium order.")
+
+    def _solve_job(self, item):
+        if item.absolute and (self.coupled or not item.absolute.keys() <= self.probes.keys()):
+            raise ValueError("Set absolute tolerances for named probes on automatic solves.")
+        _get(self.cases, item.case, "case")
+        check = orders(item.stability)
+        if item.geometry == "linear" and (check or item.steps != 1):
+            raise ValueError(
+                "Linear equilibrium takes one step without an updated stability check."
+            )
+        if item.wrt is not None and (not self.probes or not item.wrt):
+            raise ValueError("Derivatives require named probes and at least one variable.")
+        for part in item.pickup:
+            _get(
+                {k: v for k, v in self.base.assembly.parts.items() if v.regions},
+                part,
+                "part with longitudinal lands",
+            )
+        extra = orders(item.check_orders)
+        if extra and (not self.coupled or not set(self.model.orders) <= set(extra)):
+            raise ValueError("check_orders requires a coupled model and all retained orders.")
+        if item.linear_buckling is not None:
+            check = orders(item.linear_buckling)
+            if item.geometry != "linear" or 0 not in check:
+                raise ValueError("Use linear geometry and include order zero for linear_buckling.")
+        if item.equilibrium_tolerance != 1.0e-5 and not (
+            extra or item.linear_buckling or (check and self.coupled)
+        ):
+            raise ValueError("Use equilibrium_tolerance with a wider force balance check.")
+        return check
+
+    def _path_job(self, item):
+        _get(self.cases, item.increment, "increment")
+        if item.preload is not None:
+            _get(self.cases, item.preload, "preload")
+        check = orders(item.orders)
+        if not self.coupled and (item.angles is not None or item.equilibrium_tolerance != 1.0e-5):
+            raise ValueError("Angular stability controls require a coupled equilibrium.")
+        if (
+            isinstance(item, spec.Buckling)
+            and item.relative_gap is not None
+            and (self.coupled or self.base.assembly.patterned or not check or 0 not in check)
+        ):
+            raise ValueError(
+                "A competing order search requires axisymmetric equilibrium and order zero."
+            )
+        if isinstance(item, spec.Trace):
+            if check and 0 not in check:
+                raise ValueError("Include order zero to test the traced branch.")
+            if check is None and (
+                item.angles is not None
+                or item.mode_shapes
+                or item.equilibrium_tolerance != 1.0e-5
+                or item.rtol != 1.0e-4
+            ):
+                raise ValueError("Supply orders to test stability along a trace.")
+        elif item.wrt is not None:
+            if not item.wrt:
+                raise ValueError("Supply at least one variable for derivatives.")
+            if self.coupled or self.base.assembly.patterned:
+                raise ValueError(
+                    "Critical derivatives currently require an axisymmetric equilibrium."
+                )
+        return check
+
+    def _sweep_job(self, name, item):
+        if self.coupled:
+            raise ValueError("A sweep requires axisymmetric equilibrium.")
+        if len(set(item.cases)) != len(item.cases):
+            raise ValueError("Sweep case names must be unique.")
+        for case in item.cases:
+            _get(self.cases, case, "case")
+        orders(item.stability)
+        sweep = _sweep(self.base, item)
+        if item.candidates is not None and (
+            not item.candidates
+            or len(set(item.candidates)) != len(item.candidates)
+            or max(item.candidates) >= len(sweep)
+        ):
+            raise ValueError(f"Select unique candidate IDs between zero and {len(sweep) - 1}.")
+        self.sweeps[name] = sweep
+        return
 
 
 def prepare(study: spec.Study) -> PreparedStudy:

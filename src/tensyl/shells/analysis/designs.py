@@ -136,7 +136,32 @@ class DesignSweep:
         if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= len(self):
             raise ValueError(f"Choose a nonempty candidate interval in [0, {len(self)}).")
 
-    def chunks(
+    def chunks(self, cases=None, *, test=None, **options) -> Iterator[pl.DataFrame]:
+        """Stream a single catalog in candidate order. Batch eligible order-zero cases."""
+        from tensyl.shells.analysis._stage_sweep import chunks
+
+        if self.model.is_graph or test is not None:
+            yield from chunks(self, cases, test=test, **options)
+            return
+        items = (cases,) if isinstance(cases, Case) else tuple(cases or ())
+        if not items or any(not isinstance(c, Case) for c in items):
+            raise ValueError("Supply at least one Case.")
+        if self.model.assembly.patterned or options.get("loads") or any(c.loads for c in items):
+            for c in items:
+                self.model._check_case(replace(c, delta_temperature=0.0))
+            yield from chunks(self, items, **options)
+            return
+        yield from self._batch_chunks(items, **options)
+
+    def capability(self, test, *, preloads=None, **options):
+        """Collect hardware tests over the same candidate IDs as service solves."""
+        import polars as pl
+
+        if not self.model.is_graph:
+            raise ValueError("A hardware test needs explicit rings.")
+        return pl.concat(self.chunks(preloads, test=test, **options), how="diagonal_relaxed")
+
+    def _batch_chunks(
         self,
         cases: Case | Iterable[Case],
         *,
@@ -166,8 +191,6 @@ class DesignSweep:
         from tensyl.shells.solve._newton import controls
 
         items = (cases,) if isinstance(cases, Case) else tuple(cases)
-        if not items or any(not isinstance(case, Case) for case in items):
-            raise ValueError("Supply at least one Case.")
         if len({case.name for case in items}) != len(items):
             raise ValueError("Use unique case names within a sweep.")
         for case in items:
@@ -190,25 +213,6 @@ class DesignSweep:
         stop = len(self) if stop is None else stop
         self._interval(start, stop)
         probes = {} if probes is None else probes
-        if self.model.assembly.patterned or loads or any(c.loads for c in items):
-            from tensyl.shells.analysis._stage_sweep import StageDesigns
-
-            yield from StageDesigns(self.model, self.parts).chunks(
-                items,
-                loads=loads,
-                probes=probes,
-                orders=orders,
-                candidates=chosen,
-                size=size,
-                start=start,
-                stop=None if chosen is not None else stop,
-                steps=steps,
-                max_iterations=max_iterations,
-                tolerance=tolerance,
-                accuracy=accuracy,
-                absolute=absolute,
-            )
-            return
         locations = prepare_queries(self.model, probes)
         columns = peak_columns(probes)
         reserved = set(self._batch(np.array([start])).columns())
@@ -291,8 +295,8 @@ class DesignSweep:
         start: int = 0,
         stop: int | None = None,
         steps: int = 1,
-        max_iterations: int = 24,
-        tolerance: float = 1e-8,
+        max_iterations: int | None = None,
+        tolerance: float | None = None,
         accuracy=None,
         absolute=None,
         loads=None,
@@ -310,8 +314,12 @@ class DesignSweep:
                 start=start,
                 stop=stop,
                 steps=steps,
-                max_iterations=max_iterations,
-                tolerance=tolerance,
+                max_iterations=max_iterations
+                if max_iterations is not None
+                else (35 if self.model.is_graph else 24),
+                tolerance=tolerance
+                if tolerance is not None
+                else (1e-9 if self.model.is_graph else 1e-8),
                 accuracy=accuracy,
                 absolute=absolute,
                 loads=loads,

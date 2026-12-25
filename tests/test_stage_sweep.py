@@ -18,6 +18,9 @@ def test_design_replay_and_failed_drawing():
             )
         }
     )
+    from tensyl.shells.analysis.designs import DesignSweep
+
+    assert type(s) is DesignSweep
     c = ts.Case(name="service", cavities={"a": 1e5})
     peak = ts.Peak("dome", "N11", criterion="magnitude")
     result = s.solve(c, probes={"peak": peak}, candidates=[2, 1, 0], size=1)
