@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import brentq
@@ -21,6 +21,7 @@ from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.stability import _combine
 from tensyl.shells.drawing.loads import Case, ConvergenceError, RingAction
 from tensyl.shells.element import _kernel
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.solve._newton import Equilibrium, controls
 from tensyl.shells.system._band import solve
 from tensyl.shells.system._fourier import positive
@@ -66,7 +67,7 @@ class EquilibriumPath[S: Solution]:
     preload: Case
     increment: Case
     displacement_scale: float
-    status: Literal["step_limit", "turn_limit", "step_too_small"]
+    status: Status
     points: tuple[PathPoint[S], ...] = field(repr=False)
     turns: tuple[PathPoint[S], ...]
     rejected: tuple[tuple[int, float, str], ...] = field(repr=False)
@@ -450,7 +451,7 @@ def trace(
     turns = []
     rejected = []
     ds = step
-    status = "step_limit"
+    status = Status.STEP_LIMIT
     while len(points) <= steps:
         last = points[-1]
         turn = None
@@ -461,7 +462,7 @@ def trace(
         except (ConvergenceError, np.linalg.LinAlgError) as exc:
             rejected.append((len(points) - 1, ds, str(exc)))
             if ds <= minimum:
-                status = "step_too_small"
+                status = Status.STEP_TOO_SMALL
                 break
             ds = max(minimum, ds * 0.5)
             continue
@@ -469,7 +470,7 @@ def trace(
         if turn is not None:
             turns.append(turn)
             if len(turns) == stop_after_turns:
-                status = "turn_limit"
+                status = Status.TURN_LIMIT
                 break
         if point.iterations <= 4:
             ds = min(ds * 1.35, step)

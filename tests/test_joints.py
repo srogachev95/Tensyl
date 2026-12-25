@@ -180,8 +180,8 @@ def test_third_variation_of_twisted_joint_matches_directional_work():
     direction = rng.normal(size=len(v))
     direction[model._band.fixed] = 0.0
     h = 1.0e-6
-    high = work(replace(s, _q=s._q + h * direction))
-    low = work(replace(s, _q=s._q - h * direction))
+    high = work(replace(s, q=s._q + h * direction))
+    low = work(replace(s, q=s._q - h * direction))
     assert g @ direction == pytest.approx((high - low) / (2 * h), rel=1.0e-7)
     above, below = (
         work(replace(s, case=replace(s.case, pressure=s.case.pressure + sign * 100000)))

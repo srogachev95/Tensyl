@@ -9,6 +9,7 @@ import numpy as np
 
 from tensyl.shells.analysis.accuracy import Convergence, evidence, limits, passed, symmetry
 from tensyl.shells.analysis.capability import progress
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, label, pair_reason
 
 
@@ -66,7 +67,9 @@ def _row(orders, value, prior, status, edge):
         drift = abs(value - prior["estimate"]) / max(
             abs(value), abs(prior["estimate"]), np.finfo(float).tiny
         )
-    return dict(orders=list(orders), outcome=status, estimate=value, drift=drift, edge=bool(edge))
+    return Evidence(
+        orders=list(orders), outcome=status, estimate=value, drift=drift, edge=bool(edge)
+    )
 
 
 def _search_reason(row, prior, control, screened):
@@ -199,7 +202,7 @@ def _report(history, control):
         sample.update(**label(value, reason if sample is row else "unchecked"))
         previous = values
     return Convergence(
-        "resolved_on_mesh" if resolved else "order_limit",
+        Status.RESOLVED_ON_MESH if resolved else Status.ORDER_LIMIT,
         tuple(row["orders"]),
         tuple(history),
         control,
@@ -282,7 +285,7 @@ def mode_check(state, control, solve):
         or (report and not report.resolved)
         or not all(passed(check, control) for check in checks)
     ):
-        proof = replace(proof, status="unresolved_equilibrium")
+        proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
         history[-1].update(**label(history[-1]["estimate"], "equilibrium"))
         for output in history[-1]["outputs"]:
             output.update(status="equilibrium", **label(output["estimate"], "equilibrium"))
@@ -429,7 +432,7 @@ def capability(model, test, control, options):
     ):
         result.findings.append("harmonic_" + result.convergence.status)
         result.diagnostic = "Inspect the last estimate and enlarge the angular search."
-        result.status = "unresolved"
+        result.status = Status.UNRESOLVED
     return result
 
 
@@ -622,5 +625,5 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             history[-1].update(**label(history[-1]["estimate"], "equilibrium"))
             for reading in history[-1]["outputs"]:
                 reading.update(status="equilibrium", **label(reading["estimate"], "equilibrium"))
-        proof = replace(proof, status="unresolved_equilibrium")
+        proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
     return replace(result, convergence=proof)

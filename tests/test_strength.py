@@ -147,7 +147,7 @@ def test_strain_lengths_on_prescribed_displacement_fields():
     x = model._mesh.nodes[:, 0]
     q[0::6] = 1.0e-4 * x**2
     q[1::6] = 2.0e-4 * x
-    (report,) = replace(axis, _q=q).resolution()
+    (report,) = replace(axis, q=q).resolution()
     # epsilon_11 = 2e-4 x, so the maximum derivative / peak equals 1/L.
     assert report.variation == pytest.approx((1.0 / 4.0, 0.0))
     assert report.p_over_response == pytest.approx((0.14 / 4.0, 0.0))
@@ -155,7 +155,7 @@ def test_strain_lengths_on_prescribed_displacement_fields():
     harmonic = model.fourier(orders=[0, 3]).solve(zero, geometry="linear")
     q = np.zeros_like(harmonic._q).reshape(-1, 6, 3)
     q[:, 0, 1] = 1.0e-4
-    (report,) = replace(harmonic, _q=q.ravel()).resolution(angles=64)
+    (report,) = replace(harmonic, q=q.ravel()).resolution(angles=64)
     # u_x = a cos(3 theta) gives pure in-plane shear proportional to sin(3 theta).
     step = 2 * np.pi / (3 * 64)
     assert report.variation == pytest.approx((0.0, np.sin(3 * step) / (2 * step)), abs=1e-11)

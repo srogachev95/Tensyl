@@ -35,6 +35,11 @@ def test_equal_material_resolves_and_replays_on_both_topologies():
     b = stage.solve(accuracy=control, **opts)
     for s in (a, b):
         assert s.convergence.resolved
+        assert s.convergence.status is ts.Status.RESOLVED_ON_MESH
+        sample = s.convergence.history[-1]
+        assert isinstance(sample, ts.Evidence)
+        assert sample.residual == s.residual
+        assert sample.orders == list(s.model.orders)
         assert s.convergence.orders == (0, 3, 6, 9, 12)
         assert s.convergence.table().height == 2
         assert s.convergence.history[-1]["work"] < 1e-15

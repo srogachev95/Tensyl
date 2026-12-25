@@ -22,6 +22,7 @@ from tensyl.shells.element import _harmonics
 from tensyl.shells.element._kernel import _density
 from tensyl.shells.element._mesh import Mesh
 from tensyl.shells.element.kinematics import measures
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.system import _action
 from tensyl.shells.system._angular import Angular
 
@@ -54,19 +55,19 @@ class LinearBuckling(HarmonicShape):
     _unresolved_preload: bool = field(default=False, repr=False)
 
     @property
-    def status(self) -> str:
+    def status(self) -> Status:
         if self.convergence and not self.convergence.resolved:
-            return "unresolved_harmonics"
+            return Status.UNRESOLVED_HARMONICS
         if self._unresolved_preload:
-            return "unresolved_equilibrium"
+            return Status.UNRESOLVED_EQUILIBRIUM
         balance = self.equilibrium_residual
         if self.convergence and self._space and self._space.knots:
             balance = self.convergence.history[-1]["equilibria"][-1]["balance"]
         if balance > self.equilibrium_tolerance:
-            return "unresolved_equilibrium"
+            return Status.UNRESOLVED_EQUILIBRIUM
         if not self.sign_resolved:
-            return "unresolved_sign"
-        return "predicted" if self.reciprocal > 0.0 else "no_positive_multiplier"
+            return Status.UNRESOLVED_SIGN
+        return Status.PREDICTED if self.reciprocal > 0.0 else Status.NO_POSITIVE_MULTIPLIER
 
     @property
     def factor(self) -> float | None:

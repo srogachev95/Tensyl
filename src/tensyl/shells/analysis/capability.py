@@ -11,6 +11,7 @@ import numpy as np
 
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.drawing.topology import Action
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import ALLOWANCE
 
 
@@ -52,13 +53,13 @@ class Capability:
     test: Any
     method: str
     orders: tuple
-    status: str = "unresolved"
+    status: Status = Status.UNRESOLVED
     diagnostic: str = ""
     last_stable: Point | None = None
     event: Point | None = None
     prediction: float | None = None
     modes: tuple = ()
-    history: list = field(default_factory=list)
+    history: list[Evidence] = field(default_factory=list)
     rejected: list = field(default_factory=list)
     turns: list = field(default_factory=list)
     later: list = field(default_factory=list)
@@ -96,7 +97,7 @@ class Capability:
     def table(self):
         import polars as pl
 
-        return pl.DataFrame(self.history)
+        return pl.DataFrame([r.to_dict() for r in self.history])
 
 
 def interval(bracket):

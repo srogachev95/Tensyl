@@ -10,6 +10,7 @@ from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.stability import Mode, _mode
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.system._fourier import FourierTangent, orders_tuple
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ class PathBuckling:
     work: tuple[tuple[float, float], ...]
     samples: tuple[PathSample, ...] = field(repr=False)
     equilibrium_tolerance: float
-    path_status: str
+    path_status: Status
     convergence: Convergence | None = None
 
     @property
@@ -58,20 +59,24 @@ class PathBuckling:
         return self.before._branch.preload
 
     @property
-    def status(self) -> str:
+    def status(self) -> Status:
         if self.convergence and not self.convergence.resolved:
-            return "unresolved_harmonics"
+            return Status.UNRESOLVED_HARMONICS
         if any(
             (p.equilibrium_residual if p.balance is None else p.balance)
             > self.equilibrium_tolerance
             for p in self.samples
         ):
-            return "unresolved_equilibrium"
+            return Status.UNRESOLVED_EQUILIBRIUM
         if self.after is None:
-            return "incomplete_path" if self.path_status == "step_too_small" else "no_loss_sampled"
+            return (
+                Status.INCOMPLETE_PATH
+                if self.path_status == Status.STEP_TOO_SMALL
+                else Status.NO_LOSS_SAMPLED
+            )
         if not self.work or any(not (a > 0.0 > b) for a, b in self.work):
-            return "unresolved_mode"
-        return "bracketed"
+            return Status.UNRESOLVED_MODE
+        return Status.BRACKETED
 
     @property
     def factor(self) -> float | None:

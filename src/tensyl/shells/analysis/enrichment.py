@@ -11,6 +11,7 @@ import polars as pl
 from tensyl.core._validation import nonnegative_number, positive_number
 from tensyl.shells.analysis._matrix_free import TrialSpace
 from tensyl.shells.drawing.loads import ConvergenceError
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.results.probe import Peak, Probe, readings
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ class Enrichment:
     claim about other harmonics, a stability mode or meridian resolution.
     """
 
-    status: str
+    status: Status
     solution: Solution = field(repr=False)
     history: pl.DataFrame = field(repr=False)
     spectrum: pl.DataFrame = field(repr=False)
@@ -133,14 +134,14 @@ def enrich(
             )
         )
         if residual <= equilibrium_tolerance and settled:
-            status = "balanced"
+            status = Status.BALANCED
             break
         added = _select(spectrum, through, add)
         if not added:
-            status = "order_limit"
+            status = Status.ORDER_LIMIT
             break
         if step == max_steps:
-            status = "step_limit"
+            status = Status.STEP_LIMIT
             break
         selected = sorted((*state.model.orders, *added))
         model = shell.base.fourier(
@@ -160,7 +161,7 @@ def enrich(
                 initial=None if state.geometry == "linear" else state,
             )
         except ConvergenceError as exc:
-            status = "solve_failed"
+            status = Status.SOLVE_FAILED
             error = f"Adding orders {added}: {exc}"
             break
     response_schema = {

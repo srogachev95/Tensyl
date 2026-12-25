@@ -13,6 +13,7 @@ from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.stability import _bracket, _combine
 from tensyl.shells.drawing.loads import Case, RingAction, RingLoad
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.system._fourier import orders_tuple
 
 if TYPE_CHECKING:
@@ -82,21 +83,21 @@ class CoupledBuckling:
         return max(sample.solve_residual for sample in self.samples)
 
     @property
-    def status(self) -> str:
+    def status(self) -> Status:
         """Distinguish failed resolution, unsampled loss and a signed trial mode."""
         if self.convergence and not self.convergence.resolved:
-            return "unresolved_harmonics"
+            return Status.UNRESOLVED_HARMONICS
         if any(
             (s.equilibrium_residual if s.balance is None else s.balance)
             > self.equilibrium_tolerance
             for s in self.samples
         ):
-            return "unresolved_equilibrium"
+            return Status.UNRESOLVED_EQUILIBRIUM
         if self.upper_check is None:
-            return "no_loss_sampled"
+            return Status.NO_LOSS_SAMPLED
         if self.lower_work is None or not self.lower_work > 0.0 > self.upper_check.ratio:
-            return "unresolved_mode"
-        return "bracketed"
+            return Status.UNRESOLVED_MODE
+        return Status.BRACKETED
 
     @property
     def factor(self) -> float | None:

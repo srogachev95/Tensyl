@@ -47,7 +47,8 @@ def test_free_readme_vessel(tank, factor):
     assert graph.fixture(test)["thrust"] == 0
     limit = graph.capability(test, orders=orders, steps=4)
     reference = chain.buckling(tank["vacuum"], orders=orders, tolerance=1e-8, rtol=1e-5)
-    assert limit.status == "instability", limit.diagnostic
+    assert limit.status is ts.Status.INSTABILITY, limit.diagnostic
+    assert all(isinstance(row, ts.Evidence) for row in limit.history)
     assert limit.modes[0].order == reference.order == 5
     assert limit.critical == pytest.approx(-44308.15, abs=0.2)
     assert limit.critical == pytest.approx(-80000 * reference.factor, rel=1e-5)

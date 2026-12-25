@@ -8,6 +8,7 @@ from math import gcd
 import numpy as np
 
 from tensyl.core._validation import positive_number
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, compare, in_transition, label, pair_reason
 
 
@@ -51,9 +52,9 @@ class Accuracy:
 class Convergence:
     """Evidence for the selected Fourier space. Guard orders are tests only."""
 
-    status: str
+    status: Status
     orders: tuple[int, ...]
-    history: tuple[dict, ...]
+    history: tuple[Evidence, ...]
     limits: Accuracy
     diagnostic: str = ""
     # Element-local displacements already include the nonlinear joint map.
@@ -94,7 +95,7 @@ class Convergence:
     def table(self):
         import polars as pl
 
-        return pl.DataFrame(self.history, infer_schema_length=None)
+        return pl.DataFrame([r.to_dict() for r in self.history], infer_schema_length=None)
 
 
 def limits(value):
@@ -325,7 +326,7 @@ def evidence(state, orders, previous=None):
     pairs = np.abs(contribution[1:].reshape(-1, 2).sum(axis=1))
     omitted = [j for j, n in enumerate(orders[1:]) if n not in state.model.orders]
     priority = max(omitted, key=pairs.__getitem__) if omitted else None
-    return dict(
+    return Evidence(
         orders=list(state.model.orders),
         checked=list(orders),
         residual=state.residual,
@@ -461,7 +462,7 @@ def automatic(base, case, loads, accuracy, **options):
         raise ValueError("Warm starts need the same prepared model.")
     history = []
     previous = None
-    status = "order_limit"
+    status = Status.ORDER_LIMIT
     message = ""
     retained = set(required)
     if repeat > control.max_order:
@@ -503,7 +504,7 @@ def automatic(base, case, loads, accuracy, **options):
             if previous is None:
                 raise
             state = previous
-            status = "solver_limit"
+            status = Status.SOLVER_LIMIT
             for output in history[-1]["outputs"]:
                 if output["estimate"] is None:
                     continue
@@ -517,7 +518,7 @@ def automatic(base, case, loads, accuracy, **options):
         if previous is not None:
             snapshot = (previous.model.space, previous._local().copy())
         history.append(row)
-        status = "resolved_on_mesh" if ok else "order_limit"
+        status = Status.RESOLVED_ON_MESH if ok else Status.ORDER_LIMIT
         if size >= cap:
             break
         if previous is not None and size >= control.min_pairs and balanced(row, control):

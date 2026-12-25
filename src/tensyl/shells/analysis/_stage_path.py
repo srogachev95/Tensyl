@@ -10,6 +10,7 @@ from tensyl.shells.analysis._spectrum import Spectrum, static_candidates
 from tensyl.shells.analysis.capability import Capability, Path, Point
 from tensyl.shells.drawing.fluids import InventoryError
 from tensyl.shells.drawing.loads import ConvergenceError
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.system._fourier import orders_tuple
 from tensyl.shells.system._spans import full_solve, reduce_field, symmetric
 
@@ -159,9 +160,9 @@ def _linear(path, base, orders, result):
         best = min(f for f, _ in candidates)
         result.prediction = best * path.scale
         result.modes = tuple(m for f, m in candidates if f <= (1 + 1e-5) * best)
-        result.status = "linear_estimate"
+        result.status = Status.LINEAR_ESTIMATE
     else:
-        result.status = "no_estimate"
+        result.status = Status.NO_ESTIMATE
         result.diagnostic = "No positive predicted multiplier through the requested test bound."
 
 
@@ -225,7 +226,11 @@ def _verify(result, a, b, *, fold=False):
     result.last_stable = a
     result.event = b
     result.modes = tuple(modes)
-    result.status = "static_divergence" if static else ("turning_point" if fold else "instability")
+    result.status = (
+        Status.STATIC_DIVERGENCE
+        if static
+        else (Status.TURNING_POINT if fold else Status.INSTABILITY)
+    )
 
 
 def search(
@@ -300,7 +305,7 @@ def search(
                         candidates.append(dict(order=n, interval=[last, factor], **candidate))
                 previous_blocks[n] = (factor, block.K)
         result.history.append(
-            dict(
+            Evidence(
                 factor=factor,
                 load=factor * path.scale,
                 iterations=state.iterations,
@@ -353,7 +358,7 @@ def search(
     def run(branch):
         start = inspect(0.0, path.solve(0.0), advance=True)
         if start.losses:
-            result.status = "unstable_preload"
+            result.status = Status.UNSTABLE_PRELOAD
             result.diagnostic = f"Preload is unstable or singular in {start.losses}."
             return
         result.last_stable = start
@@ -370,7 +375,7 @@ def search(
             if result.event is None and b.factor >= limit * (1.0 - 1e-13):
                 if interrupted:
                     raise ConvergenceError("A rejected event bracket remains unverified.")
-                result.status = "tested_bound"
+                result.status = Status.TESTED_BOUND
                 return
             if result.event is not None:
                 if remaining <= 0:
@@ -456,7 +461,9 @@ def search(
     except (*failures, InventoryError) as exc:
         result.diagnostic = str(exc)
         if result.event is None:
-            result.status = "invalid_inventory" if isinstance(exc, InventoryError) else "unresolved"
+            result.status = (
+                Status.INVALID_INVENTORY if isinstance(exc, InventoryError) else Status.UNRESOLVED
+            )
         else:
             result.findings.append("continuation_incomplete")
     if any(m.order == max(requested) for m in result.modes):

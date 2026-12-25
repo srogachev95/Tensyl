@@ -18,6 +18,7 @@ from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.drawing.loads import Case, ConvergenceError
 from tensyl.shells.element._mesh import Mesh
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
 from tensyl.shells.system._band import multiply
 from tensyl.shells.system._fourier import FourierTangent, orders_tuple
@@ -224,11 +225,11 @@ class BucklingResult:
         return self.modes[0].order if len(self.modes) == 1 else None
 
     @property
-    def status(self) -> str:
+    def status(self) -> Status:
         """Report the search outcome separately from physical applicability."""
         if self.convergence and not self.convergence.resolved:
-            return "unresolved_harmonics"
-        return "no_loss_sampled" if self.upper is None else "bracketed"
+            return Status.UNRESOLVED_HARMONICS
+        return Status.NO_LOSS_SAMPLED if self.upper is None else Status.BRACKETED
 
 
 def _negative_vector(band):

@@ -118,6 +118,7 @@ from tensyl.shells.drawing.loads import (
     Torque,
 )
 from tensyl.shells.drawing.topology import Action, Attachment, Cavity, Ring
+from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.probe import Peak, Probe
 from tensyl.shells.results.strength import strength
 from tensyl.walls import (
@@ -154,6 +155,8 @@ __all__ = [
     "Pattern",
     "Accuracy",
     "Convergence",
+    "Evidence",
+    "Status",
     "write_html",
     "SkinSweep",
     "SectionSweep",

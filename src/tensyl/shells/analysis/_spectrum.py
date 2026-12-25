@@ -15,6 +15,7 @@ from scipy.sparse import diags
 from scipy.sparse.linalg import eigsh, splu
 
 from tensyl.shells.element import _kernel
+from tensyl.shells.results.evidence import Status
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, mode_resolution
 from tensyl.shells.system._spans import Partition, scatter, symmetric
 
@@ -335,7 +336,7 @@ def screen(state, orders, accuracy):
             history.append(row)
         proof = _report(history, controls)
         if report and not report.resolved:
-            proof = replace(proof, status="unresolved_equilibrium")
+            proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)
         return replace(result, convergence=proof)
     elif accuracy is not None:
         raise ValueError("Choose automatic accuracy or explicit orders.")
