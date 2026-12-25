@@ -143,8 +143,66 @@ shear by different amounts. Integrate per radian, so a total
 circumferentially distributed end force contributes
 \(F/(2\pi)\) to the work of the uniform mode.
 
-The solver extra differentiates element potentials with JAX in a local
-double-precision context. The test suite checks a finite rigid rotation
+## Force and tangent at a quadrature point
+
+The pressure force follows the shell as it deforms. Its derivative
+therefore contributes to the stiffness used for both the equilibrium
+correction and the buckling test. The following expressions differentiate
+the same potentials as above. Numba compiles the calculation in double
+precision.
+
+Collect the three displacement components and their derivatives in
+\(x=(u,u_{,s},u_{,ss},u_{,\theta},u_{,s\theta},u_{,\theta\theta})\).
+The linear map \(y=Lx=(d_s,d_h,d_{ss},d_{hh},d_{sh})\) includes the
+rotation of the cylindrical basis. For example, with
+\(Wv=(0,-v_\theta,v_r)\), \(d_h=-(u_{,\theta}+Wu)/r\).
+Write \(A=T+d_s\) and \(B=H+d_h\), where \(T=(t_x,t_r,0)\) and
+\(H=(0,0,-1)\) are the two reference tangents. Then
+
+\[
+g=A\times B,\quad J=|g|,\quad n=g/J,\quad
+P=(I-nn^T)/J,\quad \delta n=P\,\delta g .
+\]
+
+For two independent variations \(a,b\), the only mixed terms of the
+area vector are \(g_{ab}=A_a\times B_b+A_b\times B_a\). Differentiating
+the unit normal once more gives
+
+\[
+n_{ab}=P g_{ab}
+-\frac{(n\cdot g_a)n_b+(n\cdot g_b)n_a}{J}
+-n(n_a\cdot n_b).
+\]
+
+Each curvature strain has the form \(n\cdot m_i+\text{constant}\).
+Its vector \(m_i\) changes by \(-\delta d_{ss},-\delta d_{hh}\) or
+\(-2\delta d_{sh}\), respectively. Thus its mixed variation is
+\(n_{ab}\cdot m_i+n_a\cdot m_{i,b}+n_b\cdot m_{i,a}\).
+The membrane terms follow directly from the three products of \(A,B\).
+With \(S=C\eta-r_T\), the internal work and tangent per reference area are
+
+\[
+\Pi_a=S^T\eta_a,\qquad
+\Pi_{ab}=\eta_a^T C\eta_b+S^T\eta_{ab}.
+\]
+
+Subtract the corresponding variations of pressure work. On the datum
+the current volume flux is \((0,r+u_r,u_\theta)\cdot g/2\).
+An offset face adds a function of the six strains and \(J-1\).
+Use \(J_a=n\cdot g_a\) and
+\(J_{ab}=J(n_a\cdot n_b)+n\cdot g_{ab}\). A gradient also needs the
+current axial station and the axial component of \(n\) in the first
+moment. Retaining these terms lets a rigid axial translation change the
+pressure force in a spatial pressure field.
+
+In the uniform, order-zero calculation on the datum, only eight entries
+of \(x\) enter the work. Axial translation drops out and the angular
+derivatives vanish. For the stability test, perturbations can vary with
+azimuth even at that same equilibrium. The solver uses all 18 entries
+and substitutes \(i n\) and \(-n^2\) for the angular derivatives of a
+Fourier perturbation of order \(n\).
+
+The test suite checks a finite rigid rotation
 with translation, a cylindrical stretch with an independently calculated
 volume change, a uniform strain patch across unequal element lengths and
 the derivative of virtual work by centered perturbation of a curved,

@@ -5,13 +5,15 @@ import pytest
 from numpy.testing import assert_allclose
 
 pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 import jax
 
-from tensyl.shells.analysis import _modal_gradient, prestress
+from tensyl.shells.analysis import _modal_gradient
 from tensyl.shells.element import energy, harmonics, kernel
-from tensyl.shells.system import action, junction
-from tensyl.study.drawing import junctions
+from tensyl.shells.element.kinematics import measures
+from tensyl.shells.system import junction
+from tensyl.study.drawing import junctions, mechanics
 from tests import jax_reference
 
 
@@ -47,6 +49,21 @@ def elements(rng):
 def compare(reference, current):
     assert isinstance(reference, np.ndarray)
     assert_allclose(reference, np.asarray(current), rtol=1e-14, equal_nan=False, strict=True)
+
+
+def check_operator(reference, current):
+    """Scale cancellation errors by the largest entry of this operator."""
+    assert_allclose(
+        current, reference, rtol=0, atol=1e-13 * abs(reference).max(), equal_nan=False, strict=True
+    )
+
+
+@pytest.fixture(params=["uniform", "graded"])
+def loaded(request, elements):
+    shape, ref, weights, abd, offset, pressure = elements
+    if request.param == "uniform":
+        return shape, ref[..., :4], weights, abd, offset, pressure[:, 0]
+    return elements
 
 
 def states(count, offset_surface, slope):
@@ -160,28 +177,64 @@ def test_energy_derivatives(rng, elements):
         compare(jax_reference.energy_third(x, v, *args), third(x, v, *args))
 
 
-def test_order_zero_and_modal_coefficients(rng, elements):
+def test_order_zero_and_modal_coefficients(rng, loaded):
     q = rng.normal(scale=0.01, size=(2, 12))
-    force, tangent = jax_reference.order_zero(q, *elements)
-    f, K = kernel.derivatives(q, *elements)
-    compare(force, f)
-    compare(tangent, K)
-    compare(jax_reference.modal(q, *elements), kernel.modal_coefficients(q, *elements))
+    before = jax.config.x64_enabled
+    force, tangent = jax_reference.order_zero(q, *loaded)
+    f, K = kernel.derivatives(q, *loaded)
+    check_operator(force, f)
+    check_operator(force, kernel.residual(q, *loaded))
+    check_operator(tangent, K)
+    check_operator(jax_reference.modal(q, *loaded), kernel.modal_coefficients(q, *loaded))
+    assert jax.config.x64_enabled == before
 
 
-def test_coupled_elements_and_initial_stress(rng, elements):
-    phi = harmonics.basis((0, 2), np.arange(7) * (2 * np.pi / 7))
+def test_batched_elements(rng, loaded):
+    shape, ref, weights, abd, offset, pressure = loaded
+    q = rng.normal(scale=0.01, size=(3, 2, 12))
+    cases = [np.stack([a, 0.25 * a, 1.5 * a]) for a in (abd, offset, pressure)]
+    args = (q, shape, ref, weights, *cases)
+    f, K = kernel.batch_derivatives(*args)
+    residual = kernel.batch_residual(*args)
+    modal = kernel.batch_modal(*args)
+    for i, data in enumerate(zip(q, *cases, strict=True)):
+        element = (data[0], shape, ref, weights, *data[1:])
+        force, tangent = jax_reference.order_zero(*element)
+        check_operator(force, f[i])
+        check_operator(force, residual[i])
+        check_operator(tangent, K[i])
+        check_operator(jax_reference.modal(*element), modal[i])
+
+
+@pytest.mark.parametrize("rule", ["mean", "fixed", "variable"])
+def test_coupled_elements_and_initial_stress(rng, loaded, rule):
+    shape, ref, weights, abd, offset, pressure = loaded
+    angles = np.arange(7) * (2 * np.pi / 7)
+    if rule == "variable":
+        angles = angles + rng.uniform(-0.5, 0.5, (*weights.shape, 1))
+    if rule != "mean":
+        weights = weights[..., None] * rng.uniform(0.01, 0.25, (*weights.shape, 7))
+    phi = harmonics.basis((0, 2), angles)
     q = rng.normal(scale=0.01, size=(2, 12 * phi.shape[-1]))
     v = rng.normal(size=q.shape)
-    args = (*elements, phi)
+    args = (shape, ref, weights, abd, offset, pressure, phi)
     force, tangent = jax_reference.coupled(q, *args)
     f, K = harmonics.derivatives(q, *args)
-    compare(force, f)
-    compare(tangent, K)
-    compare(jax_reference.product(q, v, *args), harmonics.product(q, v, *args))
-    with jax.enable_x64():
-        compare(jax_reference.meridian_blocks(q, *args), action._build[0](q, *args))
-        compare(jax_reference.initial_blocks(q, *args), prestress._initial_blocks[0](q, *args))
+    check_operator(force, f)
+    check_operator(force, harmonics.residual(q, *args))
+    check_operator(tangent, K)
+    check_operator(jax_reference.product(q, v, *args), harmonics.product(q, v, *args))
+    check_operator(jax_reference.meridian_blocks(q, *args), harmonics.meridian_blocks(q, *args))
+
+    # Hold the first-order stress fixed in the geometric stiffness. Each
+    # meridian and angle sees its own value, even with a uniform section.
+    value = np.einsum("eqijv,evk->eqijk", shape, q.reshape(2, 12, -1))
+    field = harmonics.fields(value[:, :, None], phi, np)
+    strain = measures(1e-24j * field, ref[:, :, None, :4])[0].imag / 1e-24
+    stress = np.einsum("eij,eqaj->eqai", abd, strain) - offset[:, None, None]
+    frozen = (np.zeros_like(q), shape, ref, weights, np.zeros_like(abd), -stress, pressure, phi)
+    initial = jax_reference.initial_blocks(q, *args)
+    check_operator(initial, harmonics.meridian_blocks(*frozen))
 
 
 def test_ring_motion(rng):
@@ -194,6 +247,32 @@ def test_ring_motion(rng):
         compare(motion, f)
         compare(jacobian, J)
         compare(jax_reference.ring_second(z, info, load), junction._second(z, info, load))
+
+
+def test_drawing_law_and_linear_strain(rng, elements):
+    _, ref, _, abd, offset, pressure = elements
+    q = rng.normal(scale=0.01, size=(2, 18))
+    ref = ref[:, 0, :4]
+    pressure = pressure[:, 0]
+    force, K = mechanics._law(q, ref, abd, offset, pressure)
+    applied, elastic = mechanics._law(q, ref, abd, offset, pressure, linear=True)
+    strain = mechanics._linear(q.reshape(-1, 6, 3), ref)
+    for i, field in enumerate(q):
+        args = (ref[i], abd[i], offset[i], pressure[i])
+        zero = np.zeros_like(field)
+        check_operator(jax_reference.energy_gradient(field, *args), force[i])
+        check_operator(jax_reference.energy_hessian(field, *args), K[i])
+        check_operator(jax_reference.energy_gradient(zero, *args), applied[i])
+        check_operator(
+            jax_reference.energy_hessian(zero, ref[i], abd[i], np.zeros(6), 0.0), elastic[i]
+        )
+        with jax.enable_x64():
+            _, eta = jax.jvp(
+                lambda x, r=ref[i]: jax_reference.measures(x.reshape(6, 3), r, xp=jax.numpy)[0],
+                (zero,),
+                (field,),
+            )
+        check_operator(np.asarray(eta), strain[i])
 
 
 def test_drawing_node_motion(rng):

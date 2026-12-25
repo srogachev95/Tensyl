@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
-from tensyl.shells.element.kernel import energy_density
+from tensyl.core.compiled import jit
+from tensyl.shells.element import energy
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.system.spans import scatter
 
@@ -16,22 +15,32 @@ from .basis import frame, interpolation
 from .junctions import Coordinates, matrix
 
 
-def _point(q, reference, abd, offset, pressure):
-    return energy_density(q.reshape(6, 3), reference, abd, offset, pressure)
+@jit
+def _points(q, ref, abd, offset, pressure, linear):
+    f = np.empty((len(q), 18))
+    K = np.empty((len(q), 18, 18))
+    zero = np.zeros(18)
+    unloaded = np.zeros(6)
+    dry = np.zeros(2)
+    for i in range(len(q)):
+        if linear:
+            # On the reference surface, keep only elastic stiffness.
+            # Pressure and thermal stress still contribute to the force.
+            energy.hessian(zero, ref[i], abd[i], unloaded, dry, f[i], K[i])
+            energy.gradient(zero, ref[i], abd[i], offset[i], pressure[i], f[i])
+        else:
+            energy.hessian(q[i], ref[i], abd[i], offset[i], pressure[i], f[i], K[i])
+    return f, K
 
 
-def _response(*args):
-    return jax.grad(_point)(*args), jax.hessian(_point)(*args)
+def _law(q, reference, abd, offset, pressure, linear=False):
+    ref, p = energy.normalize(reference[:, None], pressure)
+    return _points(q, ref[:, 0], abd, offset, p, linear)
 
 
-_law = jax.jit(jax.vmap(_response))
-
-
-def _strain(q, r):
-    return jax.jvp(lambda x: measures(x, r, xp=jnp)[0], (jnp.zeros_like(q),), (q,))[1]
-
-
-_linear = jax.jit(jax.vmap(_strain))
+def _linear(q, ref):
+    """Take the first variation at zero with the same complex step as the Fourier model."""
+    return measures(1e-24j * q, ref)[0].imag / 1e-24
 
 
 def scale(K):
@@ -86,33 +95,23 @@ class Engine:
         local = np.zeros((len(m.cells), 48))
         blocks = np.zeros((len(m.cells), 48, 48))
         section = self.section
-        with jax.enable_x64():
-            for start in range(0, len(fields), 1024):
-                s = slice(start, start + 1024)
-                phi = self.B[s]
-                f, K = _law(
-                    np.zeros_like(fields[s]) if linear else fields[s],
-                    m.reference[s],
-                    section.abd[s],
-                    section.offset[s] * float(not linear),
-                    self.pressure[s] * float(not linear),
-                )
-                if linear and (self.pressure[s].any() or section.offset[s].any()):
-                    with_pressure, _ = _law(
-                        np.zeros_like(fields[s]),
-                        m.reference[s],
-                        section.abd[s],
-                        section.offset[s],
-                        self.pressure[s],
-                    )
-                    f = with_pressure
-                g = np.array(f, copy=True)
-                g[:, :3] -= self.surface[s]
-                if linear:
-                    g = g + np.einsum("pij,pj->pi", np.asarray(K), fields[s])
-                virtual = phi.swapaxes(1, 2) * m.weight[s, None, None]
-                np.add.at(local, m.cell[s], np.einsum("pij,pj->pi", virtual, g))
-                np.add.at(blocks, m.cell[s], virtual @ np.asarray(K) @ phi)
+        for start in range(0, len(fields), 1024):
+            s = slice(start, start + 1024)
+            phi = self.B[s]
+            g, K = _law(
+                fields[s],
+                m.reference[s],
+                section.abd[s],
+                section.offset[s],
+                self.pressure[s],
+                linear,
+            )
+            g[:, :3] -= self.surface[s]
+            if linear:
+                g += np.einsum("pij,pj->pi", K, fields[s])
+            virtual = phi.swapaxes(1, 2) * m.weight[s, None, None]
+            np.add.at(local, m.cell[s], np.einsum("pij,pj->pi", virtual, g))
+            np.add.at(blocks, m.cell[s], virtual @ K @ phi)
         force = np.zeros_like(raw)
         np.add.at(force, self.indices, local)
         A = scatter(self.indices, blocks, len(raw))
@@ -155,8 +154,7 @@ class Engine:
     def strains(self, linear):
         if not linear:
             return measures(self.fields, self.model.reference)[0]
-        with jax.enable_x64():
-            return np.asarray(_linear(self.fields, self.model.reference))
+        return _linear(self.fields, self.model.reference)
 
     def probes(self):
         m = self.model

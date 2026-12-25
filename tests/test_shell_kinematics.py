@@ -53,11 +53,10 @@ def test_cylinder_metric_and_volume_increment():
 
 
 def test_axisymmetric_tangent_including_pressure_and_thermal_load():
-    jax = pytest.importorskip("jax")
+    pytest.importorskip("numba")
     from tensyl.shells.element.kernel import derivatives, residual
     from tensyl.shells.element.mesh import discretize
 
-    before = jax.config.x64_enabled
     wall = ts.Orthogrid(
         skin_thickness=0.02,
         total_height=0.08,
@@ -85,7 +84,6 @@ def test_axisymmetric_tangent_including_pressure_and_thermal_load():
     )
     r, k = derivatives(q, *args)
     assert r.dtype == k.dtype == np.dtype(np.float64)
-    assert jax.config.x64_enabled == before
     assert np.linalg.norm(k - k.swapaxes(1, 2)) / np.linalg.norm(k) < 1.0e-13
     h = 1.0e-7
     diff = (residual(q + h * direction, *args) - residual(q - h * direction, *args)) / (2 * h)
