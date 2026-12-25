@@ -17,6 +17,7 @@ from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import Peak, Probe
 from tensyl.shells.solve import sweep
 from tensyl.shells.solve.newton import controls
+from tensyl.shells.system import order_scan
 from tensyl.shells.system.fourier import orders_tuple
 from tensyl.walls.population import (
     Population,
@@ -221,6 +222,10 @@ class DesignSweep:
         )
         orders = None if orders is None else orders_tuple(orders)
         if orders is not None:
+            # An axial load can leave a free tilt at order one. Check every
+            # case before the first chunk exposes any results.
+            if 1 in orders:
+                order_scan.constraints(self.model, items, (1,))
             reserved.update(("checked_orders", "nonpositive_orders", "orders_positive"))
         reserved.update(columns)
         if reserved.intersection(probes):

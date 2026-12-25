@@ -397,25 +397,45 @@ def test_poles_need_orders_one_and_two():
 
 @pytest.mark.parametrize("threads", [1, 4])
 def test_results_do_not_depend_on_threads_or_size(threads):
-    study = runpy.run_path(str(EXAMPLES.parents[2] / "benchmarks" / "assembly.py"))
-    population = study["population"](8, 35)
+    # Numba fixes the pool size at import. Start with room for both thread counts
+    # even when the parent process runs with NUMBA_NUM_THREADS=1.
+    script = """
+import sys
+import numba
+from assembly import cases, population, probes
 
-    def solve(size):
-        return population.solve(study["cases"], probes=study["probes"], size=size, orders=range(8))
+designs = population(8, 35)
+def solve(size):
+    return designs.solve(cases, probes=probes, size=size, orders=range(8))
 
-    original = numba.get_num_threads()
-    try:
-        numba.set_num_threads(1)
-        expected = solve(1)
-        numba.set_num_threads(threads)
-        for size in (1, 7, 64):
-            table = solve(size)
-            assert table.equals(expected)
-            for name, dtype in table.schema.items():
-                if dtype.is_float():
-                    assert table[name].to_numpy().tobytes() == expected[name].to_numpy().tobytes()
-    finally:
-        numba.set_num_threads(original)
+numba.set_num_threads(1)
+expected = solve(1)
+numba.set_num_threads(int(sys.argv[1]))
+for size in (1, 7, 64):
+    table = solve(size)
+    assert table.equals(expected)
+    for name, dtype in table.schema.items():
+        if dtype.is_float():
+            assert table[name].to_numpy().tobytes() == expected[name].to_numpy().tobytes()
+"""
+    subprocess.run(
+        [sys.executable, "-c", script, str(threads)],
+        cwd=EXAMPLES.parents[2] / "benchmarks",
+        env=dict(os.environ, NUMBA_NUM_THREADS="4"),
+        check=True,
+        timeout=180,
+    )
+
+
+@pytest.mark.parametrize("size", [1, 2])
+def test_order_one_rejects_free_tilt_before_yielding_any_case(size):
+    shell = ts.Shell(surface=ts.Cylinder(1.2, 2.0), section=ts.prepare(SKIN), elements=8)
+    model = ts.Assembly({"tube": shell}).prepare(start=ts.Edge(), end=ts.Edge())
+    population = model.designs({"tube": ts.SkinSweep(SKIN, thickness=[0.003])})
+    cases = [ts.Case(name="zero"), ts.Case(name="axial", axial_force=1)]
+    chunks = population.chunks(cases, orders=[1], size=size)
+    with pytest.raises(ValueError, match="tilt restraint"):
+        next(chunks)
 
 
 @pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="ru_maxrss units")
