@@ -31,6 +31,12 @@ parameter axis produces no rows.
 
 ## YAML and JSON
 
+For a new Tensyl calculation, [save the prepared wall as a study](studies.md#carry-a-custom-grid-into-a-study).
+The study retains the recovery inputs and declared unit system. Use the
+version 3 reader for archived cells and stiffness matrices. Check the file
+units before calling `ts.prepare` on the result. A stored matrix alone
+cannot reconstruct the ply stack.
+
 Save the computed result and the canonical cell used to reproduce it:
 
 ```python

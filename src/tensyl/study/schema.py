@@ -5,12 +5,23 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import MISSING, fields
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, get_type_hints
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    create_model,
+    model_validator,
+)
 
+import tensyl as ts
+from tensyl.io.schema import ABDStiffnessSchema, CanonicalUnitCellSchema
 from tensyl.shells.results.probe import _QUANTITIES
 
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
@@ -24,62 +35,84 @@ class _Spec(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
 
-class Metal(_Spec):
-    """Isotropic linear elastic material. Supply alpha for thermal analysis."""
+def _record(name, domain, *, omit=(), kind=None, base=_Spec, **constraints):
+    """Derive input fields and defaults from the drawing, overriding file representations.
 
-    E: PositiveFloat
-    nu: Annotated[float, Field(gt=-1, lt=0.5)]
-    density: Annotated[float, Field(ge=0)] | None = None
-    alpha: float | None = None
+    References use names, arrays are lists, and dimensions can require tighter
+    bounds than a float annotation describes. Ignore computed and private data.
+    """
+    annotations = get_type_hints(domain)
+    definitions: dict[str, Any] = {}
+    for field in fields(domain):
+        key = field.name
+        if not field.init or key.startswith("_") or key in omit:
+            continue
+        default = field.default
+        if field.default_factory is not MISSING:
+            default = Field(default_factory=field.default_factory)
+        elif default is MISSING:
+            default = ...
+        elif isinstance(default, tuple):
+            default = list(default)
+        definitions[key] = (constraints.pop(key, annotations[key]), default)
+    if constraints:
+        raise TypeError(f"{name} has constraints for unknown fields {tuple(constraints)}")
+    if kind is not None:
+        definitions["kind"] = (kind, ...)
+    return create_model(name, __base__=base, **definitions)
 
 
-class Blades(_Spec):
-    width: PositiveFloat
-    pitch: PositiveFloat
-
-
-class Scales(_Spec):
-    """Optional drawing scales. Use 'flat' for infinite radius."""
-
-    characteristic_height: PositiveFloat | None = None
-    pitch: PositiveFloat | None = None
-    min_radius: PositiveFloat | Literal["flat"] | None = None
-    response_length: PositiveFloat | None = None
+Metal = _record(
+    "Metal",
+    ts.IsotropicMaterial,
+    E=PositiveFloat,
+    nu=Annotated[float, Field(gt=-1, lt=0.5)],
+    density=Annotated[float, Field(ge=0)] | None,
+)
+Blades = _record("Blades", ts.Ribs, width=PositiveFloat, pitch=PositiveFloat)
+Scales = _record(
+    "Scales",
+    ts.ValidityContext,
+    characteristic_height=PositiveFloat | None,
+    pitch=PositiveFloat | None,
+    min_radius=PositiveFloat | Literal["flat"] | None,
+    response_length=PositiveFloat | None,
+)
 
 
 class WallInput(_Spec):
     context: Scales | None = None
 
 
-class Sheet(WallInput):
-    kind: Literal["skin"]
-    material: Name
-    thickness: PositiveFloat
-    offset: float = 0.0
-
-
-class Grid(WallInput):
-    """Total height includes the skin. Stringers run along the meridian."""
-
-    kind: Literal["orthogrid"]
-    material: Name
-    side: Literal["inward", "outward"]
-    skin_thickness: PositiveFloat
-    total_height: PositiveFloat
-    stringers: Blades
-    rings: Blades
-
-
-class Lamina(_Spec):
-    E1: PositiveFloat
-    E2: PositiveFloat
-    G12: PositiveFloat
-    nu12: float
-    G13: PositiveFloat
-    G23: PositiveFloat
-    density: Annotated[float, Field(ge=0)] | None = None
-    alpha1: float | None = None
-    alpha2: float | None = None
+Sheet = _record(
+    "Sheet",
+    ts.Skin,
+    base=WallInput,
+    kind=Literal["skin"],
+    material=Name,
+    thickness=PositiveFloat,
+)
+Grid = _record(
+    "Grid",
+    ts.Orthogrid,
+    base=WallInput,
+    kind=Literal["orthogrid"],
+    material=Name,
+    skin_thickness=PositiveFloat,
+    total_height=PositiveFloat,
+    stringers=Blades,
+    rings=Blades,
+)
+Lamina = _record(
+    "Lamina",
+    ts.OrthotropicPlyMaterial,
+    E1=PositiveFloat,
+    E2=PositiveFloat,
+    G12=PositiveFloat,
+    G13=PositiveFloat,
+    G23=PositiveFloat,
+    density=Annotated[float, Field(ge=0)] | None,
+)
 
 
 class Layer(_Spec):
@@ -90,11 +123,7 @@ class Layer(_Spec):
     label: str = ""
 
 
-class Profile(_Spec):
-    area: PositiveFloat
-    Iy: PositiveFloat
-    z_min: float
-    z_max: float
+Profile = _record("Profile", ts.BeamProfile, area=PositiveFloat, Iy=PositiveFloat)
 
 
 class Expansion(_Spec):
@@ -102,45 +131,55 @@ class Expansion(_Spec):
     M_T: Triple
 
 
-class Import(WallInput):
-    """Inline a Tensyl external_workflow canonical cell or plate stiffness."""
-
-    kind: Literal["artifact"]
-    data: dict[str, Any]
+class _Recoverable(WallInput):
     layers: list[Layer] = Field(default_factory=list)
     profiles: list[Profile | None] = Field(default_factory=list)
     thermal: Expansion | None = None
 
 
-type Wall = Annotated[Sheet | Grid | Import, Field(discriminator="kind")]
+class Section(_Recoverable):
+    """Mechanical data in study units, with optional nominal stress recovery."""
+
+    kind: Literal["section"]
+    data: CanonicalUnitCellSchema | ABDStiffnessSchema
 
 
-class Cylinder(_Spec):
-    kind: Literal["cylinder"]
-    radius: PositiveFloat
-    length: PositiveFloat
+class Import(_Recoverable):
+    """Older studies contain a separate versioned external workflow envelope."""
+
+    kind: Literal["artifact"]
+    data: dict[str, Any]
 
 
-class Head(_Spec):
-    """Depth before cutting. A zero cut radius leaves a smooth pole."""
-
-    kind: Literal["head"]
-    radius: PositiveFloat
-    depth: PositiveFloat
-    end: Literal["start", "end"]
-    cut_radius: Annotated[float, Field(ge=0)] = 0.0
+type Wall = Annotated[Sheet | Grid | Section | Import, Field(discriminator="kind")]
 
 
-class Cone(_Spec):
-    kind: Literal["cone"]
-    radius_start: PositiveFloat
-    radius_end: PositiveFloat
-    length: PositiveFloat
-
-
-class Sphere(_Spec):
-    kind: Literal["sphere"]
-    radius: PositiveFloat
+Cylinder = _record(
+    "Cylinder",
+    ts.Cylinder,
+    kind=Literal["cylinder"],
+    omit=("label",),
+    radius=PositiveFloat,
+    length=PositiveFloat,
+)
+Head = _record(
+    "Head",
+    ts.EllipsoidalHead,
+    kind=Literal["head"],
+    radius=PositiveFloat,
+    depth=PositiveFloat,
+    cut_radius=Annotated[float, Field(ge=0)],
+)
+Cone = _record(
+    "Cone",
+    ts.ConicalFrustum,
+    kind=Literal["cone"],
+    omit=("label",),
+    radius_start=PositiveFloat,
+    radius_end=PositiveFloat,
+    length=PositiveFloat,
+)
+Sphere = _record("Sphere", ts.Sphere, kind=Literal["sphere"], omit=("label",), radius=PositiveFloat)
 
 
 class Cap(_Spec):
@@ -149,12 +188,13 @@ class Cap(_Spec):
     half_angle: PositiveFloat
 
 
-class Arc(_Spec):
-    kind: Literal["arc"]
-    radius_start: PositiveFloat
-    radius: PositiveFloat
-    angle_start: float
-    angle_end: float
+Arc = _record(
+    "Arc",
+    ts.CircularArc,
+    kind=Literal["arc"],
+    radius_start=PositiveFloat,
+    radius=PositiveFloat,
+)
 
 
 class Land(_Spec):
@@ -179,11 +219,7 @@ class Part(_Spec):
     cluster: Literal["start", "end", "both"] | None = None
 
 
-class Restraint(_Spec):
-    axial: bool = False
-    radial: bool = False
-    circumferential: bool = False
-    rotation: bool = False
+Restraint = _record("Restraint", ts.Edge)
 
 
 class Support(_Spec):
@@ -193,58 +229,50 @@ class Support(_Spec):
     edge: Literal["free", "clamped"] | Restraint
 
 
-class Bending(_Spec):
-    kind: Literal["moment"]
-    at: Place = "end"
-    moment: float
-    angle: float = 0.0
-
-
-class Lateral(_Spec):
-    kind: Literal["lateral"]
-    at: Place = "end"
-    force: float
-    angle: float = 0.0
-
-
-class Torque(_Spec):
-    kind: Literal["torque"]
-    at: Place = "end"
-    torque: float
-
-
-class Pattern(_Spec):
-    count: PositiveInt = 1
-    width: PositiveFloat | None = None
-    span: PositiveFloat | None = None
-    angle: float = 0.0
-
-
-class Ring(_Spec):
-    """Reference force per radian in the axial, radial, positive azimuthal frame."""
-
-    kind: Literal["ring"]
-    at: Place = "end"
-    order: Annotated[int, Field(ge=0)] = 0
-    pattern: Pattern | None = None
-    measure: Literal["total", "per_length"] = "total"
-    cosine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
-    sine: Triple = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+Bending = _record("Bending", ts.BendingMoment, kind=Literal["moment"], at=Place)
+Lateral = _record("Lateral", ts.LateralForce, kind=Literal["lateral"], at=Place)
+Torque = _record("Torque", ts.Torque, kind=Literal["torque"], at=Place)
+Pattern = _record(
+    "Pattern",
+    ts.Pattern,
+    count=PositiveInt,
+    width=PositiveFloat | None,
+    span=PositiveFloat | None,
+)
+Ring = _record(
+    "Ring",
+    ts.RingLoad,
+    kind=Literal["ring"],
+    at=Place,
+    order=Annotated[int, Field(ge=0)],
+    pattern=Pattern | None,
+    cosine=Triple,
+    sine=Triple,
+)
 
 
 type Action = Annotated[Bending | Lateral | Torque | Ring, Field(discriminator="kind")]
 
 
-class Case(_Spec):
-    """Positive internal pressure, tensile axial force and axial extension."""
-
-    pressure: float = 0.0
-    pressure_gradient: float = 0.0
-    caps: bool = False
-    axial_force: float = 0.0
-    extension: float = 0.0
-    delta_temperature: float = 0.0
-    loads: list[Action] = Field(default_factory=list)
+# v1 keys each case by name. Ring actions and pressure boundaries use
+# different representations on a chain and on a drawing with cavities.
+Case = _record(
+    "Case",
+    ts.Case,
+    loads=list[Action],
+    omit=(
+        "name",
+        "cavities",
+        "walls",
+        "ends",
+        "acceleration",
+        "ambient_pressure",
+        "dry_inertia",
+        "masses",
+        "increments",
+        "fill_control",
+    ),
+)
 
 
 class _Reading(_Spec):
@@ -285,24 +313,20 @@ class Harmonics(_Spec):
     enrichment: Literal["auto", "off", "fixed"] = "off"
 
 
-class Accuracy(_Spec):
-    """Optional limits for automatic Fourier selection, shared across job types."""
-
-    enrichment: Literal["auto", "off", "fixed"] = "auto"
-    output: Ratio = 0.005
-    max_order: PositiveInt = 48
-    max_pairs: PositiveInt = 12
-    min_pairs: PositiveInt = 1
-    guard: PositiveInt = 2
-    force: Ratio = 0.001
-    motion: Ratio = 0.001
-    work: Ratio = 0.0001
-    stability: Ratio = 0.005
-
-    def controls(self):
-        from tensyl.shells.analysis.accuracy import Accuracy
-
-        return Accuracy(**self.model_dump())
+Accuracy = _record(
+    "Accuracy",
+    ts.Accuracy,
+    enrichment=Literal["auto", "off", "fixed"],
+    max_order=PositiveInt,
+    max_pairs=PositiveInt,
+    min_pairs=PositiveInt,
+    guard=PositiveInt,
+    output=Ratio,
+    force=Ratio,
+    motion=Ratio,
+    work=Ratio,
+    stability=Ratio,
+)
 
 
 class AutomaticJob(_Spec):
@@ -310,7 +334,7 @@ class AutomaticJob(_Spec):
 
     @property
     def controls(self):
-        return self.accuracy.controls() if self.accuracy is not None else None
+        return ts.Accuracy(**self.accuracy.model_dump()) if self.accuracy is not None else None
 
 
 class Solve(AutomaticJob):
@@ -415,55 +439,33 @@ class Cavity(_Spec):
     seals: list[Name] = Field(default_factory=list)
 
 
-class Samples(_Spec):
-    stations: list[float]
-    values: list[float]
-
-
-class Face(_Spec):
-    pressure: float = 0.0
-    gradient: float = 0.0
-    reference: float = 0.0
-    head: float | Samples | None = None
-    profile: Samples | None = None
-
-
-class Inventory(_Spec):
-    density: PositiveFloat
-    ullage_pressure: float
-    mass: float | None = None
-    fraction: float | None = None
-    volume: float | None = None
-
-
-class RingAction(_Spec):
-    pattern: Pattern | None = None
-    measure: Literal["total", "per_length"] = "total"
-    at: Name
-    axial: float = 0.0
-    radial: float = 0.0
-    circumferential: float = 0.0
-    rotation: float = 0.0
-    order: Annotated[int, Field(ge=0)] = 0
-    phase: float = 0.0
+Samples = _record("Samples", ts.Profile, stations=list[float], values=list[float])
+Face = _record("Face", ts.Pressure, head=float | Samples | None, profile=Samples | None)
+Inventory = _record("Inventory", ts.Fill, density=PositiveFloat)
+RingAction = _record(
+    "RingAction",
+    ts.Action,
+    at=Name,
+    pattern=Pattern | None,
+    order=Annotated[int, Field(ge=0)],
+)
 
 
 type Ends = dict[Name, Literal["wall_only", "closed"]]
 type Mounts = dict[Name, Literal["clamped", "free"] | Restraint | Interface]
 
 
-class StageCase(_Spec):
-    cavities: dict[Name, float | Face | Inventory] = Field(default_factory=dict)
-    walls: dict[Name, float | Face | Samples] = Field(default_factory=dict)
-    ends: Ends = Field(default_factory=dict)
-    acceleration: float = 0.0
-    ambient_pressure: float = 0.0
-    dry_inertia: bool = False
-    masses: dict[Name, float] = Field(default_factory=dict)
-    increments: dict[Name, float] = Field(default_factory=dict)
-    delta_temperature: float = 0.0
-    fill_control: Literal["fixed_mass", "fixed_level"] = "fixed_mass"
-    loads: list[RingAction] = Field(default_factory=list)
+StageCase = _record(
+    "StageCase",
+    ts.Case,
+    omit=("name", "pressure", "pressure_gradient", "caps", "axial_force", "extension"),
+    cavities=dict[Name, float | Face | Inventory],
+    walls=dict[Name, float | Face | Samples],
+    ends=Ends,
+    masses=dict[Name, float],
+    increments=dict[Name, float],
+    loads=list[RingAction],
+)
 
 
 class Stage(_Spec):
@@ -475,12 +477,14 @@ class Stage(_Spec):
     cases: dict[Name, StageCase] = Field(default_factory=dict)
 
 
-class Differential(_Spec):
-    target: Name | list[Name]
-    through: float
-    reaction: Name | list[Name] | None = None
-    balance_at: Name | None = None
-    ends: Ends = Field(default_factory=dict)
+Differential = _record(
+    "Differential",
+    ts.DeltaPressure,
+    target=Name | list[Name],
+    reaction=Name | list[Name] | None,
+    balance_at=Name | None,
+    ends=Ends,
+)
 
 
 class Service(AutomaticJob):

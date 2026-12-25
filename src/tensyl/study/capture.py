@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal
 
 import tensyl as ts
+from tensyl.study import schema as spec
 from tensyl.study.model import _ACTIONS, _SURFACES, prepare
 from tensyl.study.schema import Study, parse
 
@@ -38,7 +39,13 @@ def _wall(section, materials):
         value["material"] = _tag(value["material"], materials, "material")
         value["kind"] = "skin" if isinstance(wall, ts.Skin) else "orthogrid"
         return dict(value, context=scales)
-    from tensyl.io import to_schema
+    from tensyl.io.schema import ABDStiffnessSchema, CanonicalUnitCellSchema
+
+    data = (
+        CanonicalUnitCellSchema.from_tensyl(wall)
+        if isinstance(wall, ts.CanonicalUnitCell)
+        else ABDStiffnessSchema.from_tensyl(wall)
+    )
 
     profiles = []
     if section.cell is not None:
@@ -61,8 +68,8 @@ def _wall(section, materials):
         None if thermal is None else dict(N_T=thermal.N_T.tolist(), M_T=thermal.M_T.tolist())
     )
     return dict(
-        kind="artifact",
-        data=to_schema(wall),
+        kind="section",
+        data=data,
         context=scales,
         profiles=profiles,
         layers=layers,
@@ -97,7 +104,7 @@ _ACTIONS_INVERSE = {value: key for key, value in _ACTIONS.items()}
 
 
 def capture(
-    model: Model,
+    model: Model | ts.PreparedSection,
     *,
     id: str,
     units: Literal["SI", "in-lbf"],
@@ -106,7 +113,10 @@ def capture(
     probes: Mapping[str, ts.Probe | ts.Peak] | None = None,
     jobs: Mapping[str, Mapping] | None = None,
 ) -> Study:
-    """Freeze a prepared model as a validated drawing, without running a solve.
+    """Save a prepared wall or a shell model as a validated study.
+
+    A wall alone is stored under wall1. Rebuild it with
+    study.prepare(study.read(path)).sections["wall1"].
 
     Supply a consistent unit system. No conversion takes place. Pass loads by
     case name. Omitting jobs creates one nonlinear equilibrium per case. Pass
@@ -114,6 +124,23 @@ def capture(
     The snapshot stores dimensions and actions, never Python code, callbacks,
     optimizer settings, warm starts or the states of a previous solution.
     """
+    if isinstance(model, ts.PreparedSection):
+        if tuple(cases) or loads or probes or jobs:
+            raise ValueError("Supply a shell model for cases, loads, probes or jobs.")
+        materials = {}
+        wall = _wall(model, materials)
+        result = parse(
+            dict(
+                format="tensyl.study/v1",
+                id=id,
+                units=units,
+                materials=materials,
+                walls={"wall1": wall},
+            )
+        )
+        prepare(result)
+        return result
+
     from tensyl.shells.model import Model
 
     if not isinstance(model, Model):
@@ -172,20 +199,9 @@ def capture(
         if case.stage_inputs:
             raise ValueError("Use the stage study format for stage loads.")
         params = {
-            k: v
-            for k, v in asdict(case).items()
-            if k
-            in (
-                "name",
-                "pressure",
-                "pressure_gradient",
-                "delta_temperature",
-                "caps",
-                "extension",
-                "axial_force",
-            )
+            k: v for k, v in asdict(case).items() if k != "loads" and k in spec.Case.model_fields
         }
-        name = params.pop("name")
+        name = case.name
         if name in states:
             raise ValueError(f"Duplicate case name {name!r}.")
         states[name] = dict(**params, loads=[_action(a) for a in forces])

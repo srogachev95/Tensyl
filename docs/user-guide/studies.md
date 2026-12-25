@@ -40,11 +40,11 @@ the file. Labels never rescale a number.
 
 - Name `materials` and `walls`. A `skin` takes thickness and optional [offset](prepared-wall.md#keep-a-plate-face-flush-at-a-thickness-step). An `orthogrid`
   takes its side, skin thickness, overall height and two sets of blade
-  dimensions. A `kind: artifact` wall can instead carry a complete inline
-  `data` record from [external workflows](external-workflows.md), either a
-  canonical cell or ABD stiffness. Include any applicable length, force,
-  mass and temperature labels in the same units. Other artifact metadata
-  does not supply missing physical dimensions or stress recovery.
+  dimensions. A `kind: section` wall stores a canonical cell or plate
+  stiffness in the study units. Older `kind: artifact` walls that embed
+  [version 3 records](external-workflows.md) remain readable. Any
+  length, force, mass and temperature labels there must agree with
+  the study units.
 - List `parts` from start to end. Each gives a name, surface, wall name,
   element count and optional mesh grading. The surface kinds are
   `cylinder`, `head`, `cone`, `sphere`, `cap` and `arc`.
@@ -310,8 +310,23 @@ taken to reach that drawing. Always supply the units used in Python.
 
 ### Carry a custom grid into a study
 
-`capture` keeps a canonical cell or a supplied ABD as a versioned
-`artifact`. The optional `layers`, `profiles` and `thermal` next to
+Use `study.capture` for a single prepared wall as well as for a full
+vessel. A section study needs no mesh, case or solver installation.
+
+```python
+import tensyl as ts
+from tensyl import study
+
+metal = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700.0)
+wall = ts.prepare(ts.Skin.laminate([ts.Ply(metal, 0.002)], offset=0.001))
+saved = study.capture(wall, id="barrel skin", units="SI")
+replayed = study.prepare(study.parse(saved.yaml())).sections["wall1"]
+assert replayed.layers == wall.layers
+```
+
+Capture stores the physical dimensions for a skin or orthogrid. A
+custom cell or laminate goes into a `section` wall under the same
+study format. The optional `layers`, `profiles` and `thermal` next to
 `data` retain the physical inputs for recovery. A bare external workflow
 artifact carries only the mechanical information encoded there.
 A cell with known beam stiffness can give member forces while still

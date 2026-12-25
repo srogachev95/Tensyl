@@ -69,6 +69,8 @@ def _wall(item, materials, system):
         if scales["min_radius"] == "flat":
             scales["min_radius"] = np.inf
         context = ts.ValidityContext(**scales)
+    if isinstance(item, spec.Section):
+        return _recoverable(item, item.data.to_tensyl(), context)
     if isinstance(item, spec.Import):
         from tensyl.io import from_schema
 

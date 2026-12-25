@@ -102,3 +102,54 @@ def test_shell_identity_and_references():
     d["harmonics"]["orders"] = [0, 2]
     with pytest.raises(ValueError, match="order 1"):
         prepare(parse(d))
+
+
+def test_section_study_round_trips_without_a_mesh(tmp_path):
+    from tensyl import study
+
+    metal = ts.IsotropicMaterial(70e9, 0.3, density=2700.0, alpha=2.1e-5)
+    laminate = ts.prepare(
+        ts.Skin.laminate([ts.Ply(metal, 0.001), ts.Ply(metal, 0.002)], offset=0.001)
+    )
+    cell = prepare(parse(example("section"))).sections["inward"].cell
+    for section in (
+        laminate,
+        ts.prepare(cell),
+        ts.prepare(ts.Skin(material=metal, thickness=0.003)),
+    ):
+        record = study.capture(section, id="panel", units="SI")
+        text = record.yaml()
+        assert "tensyl.external_workflow" not in text
+        assert "tensyl.study/v1" in text
+        path = tmp_path / "wall.yaml"
+        path.write_text(text)
+        for replay in (read(path), parse(record.model_dump_json(), syntax="json")):
+            bound = prepare(replay)
+            assert bound.model is None
+            wall = bound.sections["wall1"]
+            assert wall.capabilities == section.capabilities
+            assert wall.areal_mass == pytest.approx(section.areal_mass)
+            assert pytest.approx(section.B) == wall.B
+            assert wall.layers == section.layers
+            if section.thermal is not None:
+                assert pytest.approx(section.thermal.N_T) == wall.thermal.N_T
+    with pytest.raises(ValueError, match="shell model"):
+        study.capture(laminate, id="panel", units="SI", cases=[ts.Case("service")])
+
+
+def test_case_and_accuracy_fields_follow_the_drawing():
+    from dataclasses import fields
+
+    from tensyl.study import schema
+
+    public = {f.name for f in fields(ts.Case) if f.init and not f.name.startswith("_")}
+    assert (
+        public == {"name"} | schema.Case.model_fields.keys() | schema.StageCase.model_fields.keys()
+    )
+    assert schema.Accuracy.model_validate({}).model_dump() == {
+        f.name: f.default for f in fields(ts.Accuracy)
+    }
+    with pytest.raises(ValidationError):
+        schema.Case.model_validate({"pressure": "1"})
+    with pytest.raises(ValidationError):
+        schema.StageCase.model_validate({"pressure": 1})
