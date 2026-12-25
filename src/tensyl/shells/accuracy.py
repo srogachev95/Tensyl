@@ -148,7 +148,7 @@ def _chain(state, trial, q):
 
 
 def _stage(state, model, q):
-    from tensyl.shells._spans import full_solve
+    from tensyl.shells._spans import full_solve, reduce_field
     from tensyl.shells.loads import Case
 
     case = state.case
@@ -162,7 +162,7 @@ def _stage(state, model, q):
     if linear:
         imbalance = imbalance + trial.tangent @ q.ravel()
     free = T.T @ imbalance
-    residual = (T @ (free / np.asarray(T.power(2).sum(axis=0)).ravel())).reshape(q.shape)
+    residual = (T @ reduce_field(T, imbalance)).reshape(q.shape)
     ref = model._evaluate(zero, Case(name="elastic"), zero, linear=True).tangent
     correction = (T @ full_solve((T.T @ ref @ T).tocsc(), free)).reshape(q.shape)
 

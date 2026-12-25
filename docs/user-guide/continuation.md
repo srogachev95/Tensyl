@@ -145,3 +145,24 @@ and a finer path. A loss between positive samples can be missed.
 `no_loss_sampled` describes the tested path only. A path cut short by
 failed correctors with no earlier crossing returns `incomplete_path`.
 Both outcomes have no reported multiplier.
+
+## What a static crossing establishes
+
+On a stage with a nonsymmetric follower-load tangent, two singular
+directions can pass through zero together without changing determinant
+sign. For constrained blocks up to 256 coordinates, the stage search
+also examines real singularities along the straight line between
+successive sampled tangents. It checks both left and right null vectors
+of that interpolated matrix. A candidate calls for smaller load steps.
+An unresolved repeated root stops the search. The record
+`static_candidates` describes the interpolated check, which does not
+establish a singularity on the actual equilibrium curve. Larger
+nonsymmetric blocks still use determinant orientation. In either case
+the result concerns sampled static divergence. A dynamic instability
+can occur without any static singularity.
+
+For a linear admissible map \(q=T y\), restart recovers the least-squares
+coordinates \(y\) from the physical displacement. The virtual work
+residual remains \(T^*r\). This matters when several restrictions share
+a coordinate. Dividing each projected displacement by its column's
+squared norm only works when the columns are orthogonal.

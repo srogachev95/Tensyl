@@ -79,6 +79,44 @@ def _scale(A):
     return s, (diags(s) @ A @ diags(s)).tocsc()
 
 
+def static_candidates(start, end):
+    """Check the tangent chord for repeated roots invisible to determinant parity.
+
+    A real root of the *interpolated* pencil only identifies an interval to
+    resample. Both null spaces must also survive the actual equilibrium solve.
+    Scale the pair together so a change of units cannot move a candidate.
+    """
+    if start.shape != end.shape:
+        raise ValueError("Use the same constrained space on both sides.")
+    rows = np.maximum(
+        abs(start).max(axis=1).toarray().ravel(), abs(end).max(axis=1).toarray().ravel()
+    )
+    s = diags(1 / np.sqrt(np.maximum(rows, 1e-30)))
+    a, b = ((s @ k @ s).toarray() for k in (start, end))
+    roots = linalg.eigvals(a, a - b)
+    result = []
+    for root in sorted(roots, key=lambda z: z.real):
+        if not np.isfinite(root) or abs(root.imag) > 1e-9 or not 0 < root.real < 1:
+            continue
+        t = float(root.real)
+        if result and t - result[-1]["fraction"] < 1e-9:
+            continue
+        h = (1 - t) * a + t * b
+        left, values, right = linalg.svd(h)
+        count = int(np.sum(values <= 1e-9 * max(1.0, values[0])))
+        if not count:
+            continue
+        result.append(
+            dict(
+                fraction=t,
+                dimension=count,
+                left=float(np.linalg.norm(left[:, -count:].conj().T @ h)),
+                right=float(np.linalg.norm(h @ right[-count:].conj().T)),
+            )
+        )
+    return result
+
+
 def _phases(orders, theta, space):
     if space is None or not space.knots:
         return np.exp(1j * np.asarray(theta)[..., None] * np.asarray(orders))

@@ -15,6 +15,16 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import MatrixRankWarning, eigsh, spsolve
 
 
+def reduce_field(T, physical):
+    """Recover displacement coordinates by least squares. Forces use T adjoint directly."""
+    adjoint = T.conjugate().T
+    rhs = adjoint @ physical
+    # The ordinary support/pole map has at most one entry per row.
+    if np.all(np.diff(T.tocsr().indptr) <= 1):
+        return rhs / np.asarray(T.conjugate().multiply(T).sum(axis=0)).ravel()
+    return full_solve((adjoint @ T).tocsc(), rhs)
+
+
 def scatter(indices, blocks, size):
     """Accumulate element matrices, including all branches sharing an end."""
     rows = np.broadcast_to(indices[:, :, None], blocks.shape)

@@ -15,7 +15,7 @@ from tensyl.shells._fourier import orders_tuple
 from tensyl.shells._junction import Coordinates
 from tensyl.shells._pressure import Boundary, PressureWork
 from tensyl.shells._projection import Projection
-from tensyl.shells._spans import Partition, full_solve, scatter, symmetric
+from tensyl.shells._spans import Partition, full_solve, reduce_field, scatter, symmetric
 from tensyl.shells.accuracy import Convergence, automatic, symmetry
 from tensyl.shells.loads import Case, ConvergenceError
 from tensyl.shells.sampling import FieldQueries
@@ -457,12 +457,9 @@ class PreparedStage:
             raise ValueError("No free coordinates.")
         x = np.zeros(T.shape[1])
         if self.restraint is not None:
-            x = (
-                np.asarray(T.T @ self.restraint.q.ravel())
-                / np.asarray(T.power(2).sum(axis=0)).ravel()
-            )
+            x = reduce_field(T, self.restraint.q.ravel())
         if initial is not None and geometry != "linear":
-            x = np.asarray(T.T @ initial.q.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
+            x = reduce_field(T, initial.q.ravel())
 
         def evaluate(y, scale):
             q = np.asarray(T @ y).reshape(-1, self.width)

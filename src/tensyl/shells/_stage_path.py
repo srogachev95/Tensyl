@@ -7,8 +7,8 @@ from scipy import linalg
 from scipy.sparse import bmat, csc_matrix
 
 from tensyl.shells._fourier import orders_tuple
-from tensyl.shells._spans import full_solve, symmetric
-from tensyl.shells._spectrum import Spectrum
+from tensyl.shells._spans import full_solve, reduce_field, symmetric
+from tensyl.shells._spectrum import Spectrum, static_candidates
 from tensyl.shells.capability import Capability, Path, Point
 from tensyl.shells.fluids import InventoryError
 from tensyl.shells.loads import ConvergenceError
@@ -29,11 +29,10 @@ class Branch:
         case, _ = path.at(0.0)
         planar, self.fill = model.boundary.prepare(case)
         self.T, _ = model.coordinates.restriction(model.space.constraints, planar)
-        self.norm = np.asarray(self.T.power(2).sum(axis=0)).ravel()
         self.size = None
 
     def vector(self, p):
-        return np.r_[np.asarray(self.T.T @ p.state.q.ravel()) / self.norm, p.factor]
+        return np.r_[reduce_field(self.T, p.state.q.ravel()), p.factor]
 
     def step(self, a, b, ratio):
         model = self.path.model
@@ -187,7 +186,7 @@ def _static_check(state, block, mode):
         return model._evaluate(q, case, loads)
 
     K = T.T @ evaluate(q).tangent @ T
-    x = (T.T @ d.ravel()) / np.asarray(T.power(2).sum(axis=0)).ravel()
+    x = reduce_field(T, d.ravel())
     diag = np.sqrt(np.maximum(abs(K.diagonal()), 1e-24))
     h = 2e-7 / max(abs(x))
     diff = T.T @ (evaluate(q + h * d).residual - evaluate(q - h * d).residual) / (2 * h)
@@ -278,8 +277,9 @@ def search(
     limit = target if audit and not continuation and method == "nonlinear" else 1.0
     result = Capability(test, method, requested, fixture=path.fixture, required=required)
     failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
+    previous_blocks = {}
 
-    def inspect(factor, state, *, selected=scan):
+    def inspect(factor, state, *, selected=scan, advance=False):
         if audit and result.event is None:
             audit(factor, state)
         spectrum = Spectrum(state)
@@ -287,12 +287,19 @@ def search(
             if finding not in result.findings:
                 result.findings.append(finding)
         losses = []
+        candidates = []
         for n in selected:
             block = spectrum.block(n)
             if not symmetric(block.K) and "static_only" not in result.findings:
                 result.findings.append("static_only")
             if not block.positive():
                 losses.append(n)
+            if advance and result.event is None and block.K.shape[0] <= 256:
+                if n in previous_blocks and n not in losses and not symmetric(block.K):
+                    last, old = previous_blocks[n]
+                    for candidate in static_candidates(old, block.K):
+                        candidates.append(dict(order=n, interval=[last, factor], **candidate))
+                previous_blocks[n] = (factor, block.K)
         result.history.append(
             dict(
                 factor=factor,
@@ -301,6 +308,7 @@ def search(
                 residual=state.residual,
                 orders=list(selected),
                 losses=losses,
+                static_candidates=candidates,
             )
         )
         return Point(factor, factor * path.scale, state, tuple(losses))
@@ -344,7 +352,7 @@ def search(
         return True
 
     def run(branch):
-        start = inspect(0.0, path.solve(0.0))
+        start = inspect(0.0, path.solve(0.0), advance=True)
         if start.losses:
             result.status = "unstable_preload"
             result.diagnostic = f"Preload is unstable or singular in {start.losses}."
@@ -393,7 +401,18 @@ def search(
                             ratio = 0.5
             else:
                 raise ConvergenceError("Load and arc refinements exhausted.")
-            c = inspect(f, s)
+            c = inspect(f, s, advance=True)
+            if not c.losses and result.history[-1]["static_candidates"]:
+                if "paired_static_candidate" not in result.findings:
+                    result.findings.append("paired_static_candidate")
+                if arc or step < 1e-7:
+                    raise ArithmeticError("Repeated static candidate needs a resolved bracket.")
+                # A chord can cut across a curved, nonsingular path. Rebuild
+                # both halves before accepting the interval or a signed bound.
+                previous_blocks.clear()
+                inspect(b.factor, b.state, advance=True)
+                step *= 0.5
+                continue
             if a is not None and (c.factor - b.factor) * (b.factor - a.factor) < 0:
                 turn = b
                 # A secant bracket is well conditioned in path distance even
