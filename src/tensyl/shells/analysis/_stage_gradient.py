@@ -8,6 +8,7 @@ import numpy as np
 from scipy.sparse.linalg import splu
 
 from tensyl.shells.analysis.sensitivity import Linearization
+from tensyl.shells.drawing.fluids import Pressure
 from tensyl.shells.results.probe import Probe
 from tensyl.walls.state import _readonly
 
@@ -23,6 +24,55 @@ def _trial(state, model, q):
         e.mapping.local = raw[model._mesh.indices]
         e.residual += e.tangent @ q.ravel()
     return replace(state, model=model, q=q, evaluation=e)
+
+
+def _parameters(state):
+    """Prescribed actions vary independently at fixed mesh, closures and pad locations."""
+    values = {}
+    if state.model._mesh.has_thermal:
+        values["delta_temperature"] = state.case.delta_temperature
+    for i in range(len(state.loads)):
+        values[f"load.{i}.scale"] = 1.0
+    for name, fluid in state.case.cavities.items():
+        if isinstance(fluid, Pressure):
+            if fluid.profile is not None:
+                continue
+            value = fluid.pressure
+        elif isinstance(fluid, (int, float)):
+            value = fluid
+        else:
+            continue
+        values[f"cavities.{name}.pressure"] = value
+        if len(state.model.assembly.cavities) == 1:
+            values["pressure"] = value - state.case.ambient_pressure
+    return values
+
+
+def _perturb(state, key, delta):
+    if key.startswith("load."):
+        i = int(key.split(".")[1])
+        loads = list(state.loads)
+        action = loads[i]
+        loads[i] = replace(
+            action,
+            **{
+                k: getattr(action, k) * (1 + delta)
+                for k in ("axial", "radial", "circumferential", "rotation")
+            },
+        )
+        return replace(state, loads=tuple(loads))
+    case = state.case
+    if key == "delta_temperature":
+        return replace(state, case=replace(case, delta_temperature=case.delta_temperature + delta))
+    fluids = dict(case.cavities)
+    name = next(iter(fluids)) if key == "pressure" else key[len("cavities.") : -len(".pressure")]
+    fluid = fluids[name]
+    fluids[name] = (
+        replace(fluid, pressure=fluid.pressure + delta)
+        if isinstance(fluid, Pressure)
+        else fluid + delta
+    )
+    return replace(state, case=replace(case, cavities=fluids))
 
 
 def linearize(state, probes, wrt, step):
@@ -41,9 +91,10 @@ def linearize(state, probes, wrt, step):
     if not probes or not all(isinstance(p, Probe) for p in probes.values()):
         raise ValueError("Supply named stationary Probe objects.")
     dims = model.dimensions
+    parameters = {**dims, **_parameters(state)}
     keys = tuple(dims if wrt is None else (wrt,) if isinstance(wrt, str) else wrt)
-    if not keys or len(set(keys)) != len(keys) or not set(keys) <= dims.keys():
-        raise ValueError(f"Choose distinct variables from {tuple(dims)}.")
+    if not keys or len(set(keys)) != len(keys) or not set(keys) <= parameters.keys():
+        raise ValueError(f"Choose distinct variables from {tuple(parameters)}.")
     if not 0 < step < 1:
         raise ValueError("Use a relative derivative step between zero and one.")
     T, _ = model.coordinates.restriction(model.space.constraints, model.boundary.check(state.case))
@@ -58,11 +109,21 @@ def linearize(state, probes, wrt, step):
         return np.array([p(s) for p in probes.values()])
 
     for j, key in enumerate(keys):
-        x = dims[key]
+        x = parameters[key]
         h = step * (
-            abs(x) or (1.0 if key.endswith(".angle") else np.max(model._mesh.nodes[:, 1]) * 1e-3)
+            abs(x)
+            or (
+                1.0
+                if key not in dims or key.endswith(".angle")
+                else np.max(model._mesh.nodes[:, 1]) * 1e-3
+            )
         )
-        minus, plus = [model.resize({key: x + sign * h}) for sign in (-1, 1)]
+        if key in dims:
+            minus, plus = [model.resize({key: x + sign * h}) for sign in (-1, 1)]
+            left = right = state
+        else:
+            minus = plus = model
+            left, right = (_perturb(state, key, sign * h) for sign in (-1, 1))
         if minus.width != model.width or plus.width != model.width:
             raise ValueError("Enrichment topology changed across the derivative step.")
         for p in probes.values():
@@ -78,7 +139,7 @@ def linearize(state, probes, wrt, step):
 
             if location(minus) != location(plus):
                 raise ValueError(f"A moving region edge crosses {p!r}.")
-        a, b = (_trial(state, m, state.q) for m in (minus, plus))
+        a, b = _trial(left, minus, state.q), _trial(right, plus, state.q)
         direct[:, j] = (read(b) - read(a)) / (2 * h)
         rhs = T.T @ (a.evaluation.residual - b.evaluation.residual) / 2
         delta = lu.solve(rhs)
@@ -91,7 +152,7 @@ def linearize(state, probes, wrt, step):
         )
         dq = (T @ delta).reshape(state.q.shape)
         jac[:, j] = (
-            read(_trial(state, plus, state.q + dq)) - read(_trial(state, minus, state.q - dq))
+            read(_trial(right, plus, state.q + dq)) - read(_trial(left, minus, state.q - dq))
         ) / (2 * h)
     if not np.isfinite(jac).all() or error > 1.0e-6:
         raise ArithmeticError("Unresolved sensitivity solve.")
@@ -102,7 +163,7 @@ def linearize(state, probes, wrt, step):
         "direct",
         error,
         state.positive_definite,
-        _readonly(np.array([dims[k] for k in keys])),
+        _readonly(np.array([parameters[k] for k in keys])),
         _readonly(values),
         _readonly(direct),
         _readonly(jac - direct),

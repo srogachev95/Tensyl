@@ -347,3 +347,13 @@ connectivity or an unresolved automatic solve invalidates the derivative.
 Use the full installed model for these queries. The stage implementation
 supports the direct method and independent spring coefficients. It does
 not differentiate a coupled matrix entry, a critical mode or a discrete count.
+
+
+For explicit rings the same call also accepts `load.0.scale` for the
+dimensionless multiplier on the first resolved action, `delta_temperature`
+when thermal properties are available, and `cavities.a.pressure` for the
+prescribed base pressure in cavity `a`. The pressure gradient stays fixed.
+For one prescribed cavity, `pressure` varies its differential at fixed
+ambient pressure. A liquid inventory or tabulated pressure profile has
+no independent base-pressure variable here. Check `state.loads` for
+the resolved order of actions before selecting a multiplier.

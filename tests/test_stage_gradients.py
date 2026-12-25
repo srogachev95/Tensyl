@@ -60,3 +60,29 @@ def test_response_to_a_finite_pad_stiffness():
         np.testing.assert_allclose(
             result.jacobian[0, 0], (p(b) - p(a)) / (0.0002 * x), rtol=1e-4, atol=1e-20
         )
+
+
+def test_stage_load_and_cavity_partials_replay_independently():
+    from tests.test_stage_fluids import tank
+
+    model = tank().prepare(supports={"base": ts.Edge.clamped()})
+
+    def solve(p, f):
+        return model.solve(
+            ts.Case(
+                "fill",
+                cavities={"a": p, "b": ts.Pressure(pressure=45000)},
+                loads=(ts.Action("upper", axial=f),),
+            )
+        )
+
+    p, f = 80000.0, 3000.0
+    state = solve(p, f)
+    probe = ts.Probe("first", "N11", u=0.5)
+    keys = ["cavities.a.pressure", "load.0.scale"]
+    report = state.linearize({"force": probe}, wrt=keys)
+    for name, dp, df in zip(keys, [p, 0.0], [0.0, f], strict=True):
+        h = 1e-4
+        values = [probe(solve(p + sign * h * dp, f + sign * h * df)) for sign in (-1, 1)]
+        expected = (values[1] - values[0]) / (2 * h * (dp or 1.0))
+        assert report.gradient("force")[name] == pytest.approx(expected, rel=1e-5)
