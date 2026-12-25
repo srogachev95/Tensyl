@@ -90,6 +90,7 @@ nav:
       - Evidence Overview: validation/index.md
       - Stage Capability: validation/stage.md
       - Compressed Orthogrids: validation/orthogrid-cylinders.md
+      - Wavelets at Weld Lands: validation/wavelet-lands.md
       - Pressure and Compression: validation/pressurized-cylinder.md
       - CalculiX Skin Comparison: validation/calculix-skin.md
       - Nemeth Formulas: validation/nemeth-cells.md
