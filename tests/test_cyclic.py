@@ -6,9 +6,10 @@ import pytest
 import tensyl as ts
 
 pytest.importorskip("jax")
-from tensyl.shells import _action, _harmonics
-from tensyl.shells._matrix_free import CoupledTangent
-from tensyl.shells.cyclic import blocks
+from tensyl.shells.analysis._matrix_free import CoupledTangent
+from tensyl.shells.analysis.cyclic import blocks
+from tensyl.shells.element import _harmonics
+from tensyl.shells.system import _action
 
 METAL = ts.IsotropicMaterial(70e9, 0.3, density=2700)
 SKIN = ts.prepare(ts.Skin(material=METAL, thickness=0.006))

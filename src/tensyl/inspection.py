@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 if TYPE_CHECKING:
-    from tensyl.shells._coupled_path import CoupledBuckling
-    from tensyl.shells.coupled import HarmonicSolution
-    from tensyl.shells.cyclic import CyclicStability
-    from tensyl.shells.path_stability import PathBuckling
-    from tensyl.shells.prestress import LinearBuckling
-    from tensyl.shells.solution import Solution
-    from tensyl.shells.stability import BucklingResult
+    from tensyl.shells.analysis._coupled_path import CoupledBuckling
+    from tensyl.shells.analysis.coupled import HarmonicSolution
+    from tensyl.shells.analysis.cyclic import CyclicStability
+    from tensyl.shells.analysis.path_stability import PathBuckling
+    from tensyl.shells.analysis.prestress import LinearBuckling
+    from tensyl.shells.analysis.stability import BucklingResult
+    from tensyl.shells.results.solution import Solution
 
 
 def _pack(a):
@@ -68,7 +68,7 @@ def _tile_views(view, name, samples, fields, missing):
 
 
 def _solution(view, state, count, angles):
-    from tensyl.shells.sampling import base_model
+    from tensyl.shells.results.sampling import base_model
 
     base = base_model(state)
     view.update(
@@ -85,7 +85,7 @@ def _solution(view, state, count, angles):
     )
     view["angles"] = 0
     for name in base.assembly.parts:
-        from tensyl.shells.lands import tiled
+        from tensyl.shells.drawing.lands import tiled
 
         shell = base.assembly.parts[name]
         land = shell.regions[0] if shell.regions else None
@@ -155,7 +155,7 @@ def _zip_regions(copies, arrays):
 
 
 def _fields(view, s, missing):
-    from tensyl.shells.strength import _metrics
+    from tensyl.shells.results.strength import _metrics
 
     values = {}
     for k, key in enumerate(("axial", "radial", "circumferential")):
@@ -209,8 +209,8 @@ def _fields(view, s, missing):
 
 
 def _mode(view, result, mode, *, family=None):
-    from tensyl.shells.path_stability import PathBuckling
-    from tensyl.shells.prestress import LinearBuckling
+    from tensyl.shells.analysis.path_stability import PathBuckling
+    from tensyl.shells.analysis.prestress import LinearBuckling
 
     assembly = mode._mesh.assembly
     if family is not None:
@@ -293,12 +293,12 @@ def _mode_basis(view, space):
 
 
 def _views(name, result, samples=4, angles=None):
-    from tensyl.shells._coupled_path import CoupledBuckling
-    from tensyl.shells.cyclic import CyclicStability
-    from tensyl.shells.path_stability import PathBuckling
-    from tensyl.shells.prestress import LinearBuckling
-    from tensyl.shells.sampling import FieldQueries
-    from tensyl.shells.stability import BucklingResult
+    from tensyl.shells.analysis._coupled_path import CoupledBuckling
+    from tensyl.shells.analysis.cyclic import CyclicStability
+    from tensyl.shells.analysis.path_stability import PathBuckling
+    from tensyl.shells.analysis.prestress import LinearBuckling
+    from tensyl.shells.analysis.stability import BucklingResult
+    from tensyl.shells.results.sampling import FieldQueries
 
     def blank():
         return dict(name=name, fields={}, parts=[])
@@ -369,7 +369,7 @@ def _save(path, title, units, views, report):
 
 def _stage_mode(name, run, point, mode):
     """Expand the retained nodal displacement on each physical branch."""
-    from tensyl.shells._mesh import interpolate
+    from tensyl.shells.element._mesh import interpolate
 
     model = point.state.model
     mesh = model._mesh

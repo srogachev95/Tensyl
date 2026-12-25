@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from tensyl.geometry.meridian import _sweep_angle
-from tensyl.shells._mesh import _basis
+from tensyl.shells.element._mesh import _basis
 
 
 def cardinal(x, h):

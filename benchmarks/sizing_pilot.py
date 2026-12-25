@@ -12,7 +12,7 @@ import subprocess
 
 from weld_lands import INCREMENT, drawing
 
-from tensyl.shells.accuracy import evidence
+from tensyl.shells.analysis.accuracy import evidence
 
 # Design, rib side, width, thickness, eccentricity. Lengths in inches.
 PILOT = (

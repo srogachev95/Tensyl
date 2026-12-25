@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from tensyl.shells.topology import Cavity, _orient
+from tensyl.shells.drawing.topology import Cavity, _orient
 
 from .mesh import TOL, inside, mesh
 from .profiles import Profile

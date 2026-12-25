@@ -15,9 +15,9 @@ from typing import Any
 import numpy as np
 
 from tensyl import __version__
-from tensyl.shells._sizing import label
-from tensyl.shells.capability import search_reading
-from tensyl.shells.probe import readings
+from tensyl.shells.analysis._sizing import label
+from tensyl.shells.analysis.capability import search_reading
+from tensyl.shells.results.probe import readings
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders, prepare
 

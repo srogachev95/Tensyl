@@ -8,7 +8,7 @@ import pytest
 
 import tensyl as ts
 from tensyl import study
-from tensyl.shells.kinematics import volume_moments
+from tensyl.shells.element.kinematics import volume_moments
 
 
 def test_eccentric_face_of_a_moving_bulged_cylinder_by_disks():

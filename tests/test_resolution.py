@@ -8,7 +8,7 @@ import pytest
 import tensyl as ts
 
 pytest.importorskip("jax")
-from tensyl.shells.resolution import mode_resolution
+from tensyl.shells.results.resolution import mode_resolution
 
 AL = ts.IsotropicMaterial(70e9, 0.3, density=2700, alpha=23e-6)
 WALL = ts.Orthogrid(

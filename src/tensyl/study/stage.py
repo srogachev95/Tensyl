@@ -7,8 +7,8 @@ from dataclasses import asdict
 import numpy as np
 
 import tensyl as ts
-from tensyl.shells.capability import search_reading
-from tensyl.shells.probe import readings
+from tensyl.shells.analysis.capability import search_reading
+from tensyl.shells.results.probe import readings
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders
 
@@ -104,8 +104,8 @@ def _hardware(bound, j, *, solve):
                     # Start on the first complete perturbation window so that
                     # both reductions use the same installed loads.
                     if not selected:
-                        from tensyl.shells._refinement import _cutoffs
-                        from tensyl.shells.accuracy import limits
+                        from tensyl.shells.analysis._refinement import _cutoffs
+                        from tensyl.shells.analysis.accuracy import limits
 
                         required = max([model.orders[-1], *(a.order for a in loads)])
                         first = _cutoffs(limits(j.controls), required, coupled=True)[0]

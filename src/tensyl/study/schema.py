@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
 
-from tensyl.shells.probe import _QUANTITIES
+from tensyl.shells.results.probe import _QUANTITIES
 
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 type Ratio = Annotated[float, Field(gt=0, lt=1)]
@@ -300,7 +300,7 @@ class Accuracy(_Spec):
     stability: Ratio = 0.005
 
     def controls(self):
-        from tensyl.shells.accuracy import Accuracy
+        from tensyl.shells.analysis.accuracy import Accuracy
 
         return Accuracy(**self.model_dump())
 

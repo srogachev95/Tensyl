@@ -16,18 +16,18 @@ to keep a candidate ID across chunks, filters and refined meshes.
 
 ::: tensyl.walls.population.SectionSweep
 
-::: tensyl.shells.designs.DesignSweep
+::: tensyl.shells.analysis.designs.DesignSweep
 
 ## Design sensitivities
 
 Use the [sensitivity guide](../user-guide/sensitivity.md) to choose
 the variables held fixed and check the active response or mode.
 
-::: tensyl.shells.variable.DesignVariable
+::: tensyl.shells.analysis.variable.DesignVariable
 
-::: tensyl.shells.sensitivity.Linearization
+::: tensyl.shells.analysis.sensitivity.Linearization
 
-::: tensyl.shells.critical.CriticalSensitivity
+::: tensyl.shells.analysis.critical.CriticalSensitivity
 
 ## Study files
 

@@ -58,7 +58,7 @@ def test_moving_width_derivative_by_independent_replay():
 
 
 def test_an_edge_does_not_hide_numerical_drift():
-    from tensyl.shells._sizing import compare
+    from tensyl.shells.analysis._sizing import compare
 
     result = compare(99.0, 70.0, 0.005, 0.0, "settled", edge=True)
     assert result["quality"] == "estimate" and result["edge_transition"]
@@ -151,8 +151,8 @@ def test_absent_rib_profile_leaves_the_line_force_available():
 
 
 def test_a_tied_peak_can_exchange_ends_but_a_new_warning_needs_evidence():
-    from tensyl.shells._sizing import pair_reason
-    from tensyl.shells.accuracy import _motion_site
+    from tensyl.shells.analysis._sizing import pair_reason
+    from tensyl.shells.analysis.accuracy import _motion_site
 
     base, _ = models()
     model = base.fourier(orders=(0, 3))

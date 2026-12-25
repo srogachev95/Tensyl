@@ -171,7 +171,7 @@ def test_independent_pitch_survives_changed_provenance_and_grid_handoff():
 
     import tensyl as ts
     from tensyl.io import from_schema, to_schema
-    from tensyl.shells.resolution import _geometry
+    from tensyl.shells.results.resolution import _geometry
 
     family = ts.StiffenerFamily(beam_section(), 0.25, 0.4, 0.02, label="web")
     cell = ts.stiffener_family_cell(skin=zero_skin(), families=(family,))

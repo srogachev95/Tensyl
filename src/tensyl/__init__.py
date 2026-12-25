@@ -98,11 +98,12 @@ from tensyl.sections import (
 )
 from tensyl.sections.laminated import LaminatedThinWallSection, LaminatedWallSegment
 from tensyl.shells import Assembly, Shell
-from tensyl.shells.accuracy import Accuracy, Convergence
-from tensyl.shells.capability import Capability, DeltaPressure
-from tensyl.shells.fluids import Fill, InventoryError, Pressure, Profile
-from tensyl.shells.lands import Land, Pattern
-from tensyl.shells.loads import (
+from tensyl.shells.analysis.accuracy import Accuracy, Convergence
+from tensyl.shells.analysis.capability import Capability, DeltaPressure
+from tensyl.shells.analysis.variable import DesignVariable
+from tensyl.shells.drawing.fluids import Fill, InventoryError, Pressure, Profile
+from tensyl.shells.drawing.lands import Land, Pattern
+from tensyl.shells.drawing.loads import (
     BendingMoment,
     Case,
     ConvergenceError,
@@ -113,10 +114,9 @@ from tensyl.shells.loads import (
     RingReaction,
     Torque,
 )
-from tensyl.shells.probe import Peak, Probe
-from tensyl.shells.strength import strength
-from tensyl.shells.topology import Action, Attachment, Cavity, Ring
-from tensyl.shells.variable import DesignVariable
+from tensyl.shells.drawing.topology import Action, Attachment, Cavity, Ring
+from tensyl.shells.results.probe import Peak, Probe
+from tensyl.shells.results.strength import strength
 from tensyl.walls import (
     LoadSplit,
     MemberResponse,

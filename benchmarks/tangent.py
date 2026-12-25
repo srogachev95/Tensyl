@@ -8,7 +8,7 @@ import numpy as np
 from orthogrid_cylinders import INCREMENT, land, model
 
 import tensyl as ts
-from tensyl.shells._matrix_free import CoupledTangent
+from tensyl.shells.analysis._matrix_free import CoupledTangent
 
 
 def timing(op, v):

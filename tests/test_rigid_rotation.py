@@ -34,9 +34,9 @@ def _rotation(x, r):
 )
 @pytest.mark.parametrize("cluster", [None, "start", "both"])
 def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface, cluster):
-    from tensyl.shells._harmonics import basis, fields
-    from tensyl.shells._mesh import discretize
-    from tensyl.shells.kinematics import measures
+    from tensyl.shells.element._harmonics import basis, fields
+    from tensyl.shells.element._mesh import discretize
+    from tensyl.shells.element.kinematics import measures
 
     part = ts.Shell(
         surface=surface,
@@ -61,7 +61,7 @@ def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface, clus
 
 
 def test_curved_shape_functions_recover_cubic_limit_and_exact_endpoint_data():
-    from tensyl.shells._mesh import _basis
+    from tensyl.shells.element._mesh import _basis
 
     x = np.linspace(0, 1, 13)
     for new, old in zip(_basis(x, 1e-10), _basis(x, 0.0), strict=True):

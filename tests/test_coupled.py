@@ -111,7 +111,7 @@ def test_nonlinear_ovalization_rotation_and_order_refinement(coupled):
 
 
 def test_angular_projection_matches_residual_derivative(coupled):
-    from tensyl.shells import _harmonics
+    from tensyl.shells.element import _harmonics
 
     rng = np.random.default_rng(123)
     args = coupled.base._args(
@@ -202,8 +202,8 @@ def test_example():
 
 
 def test_matrix_free_projection_and_pole_work(coupled):
-    from tensyl.shells._band import multiply
-    from tensyl.shells._matrix_free import CoupledTangent
+    from tensyl.shells.analysis._matrix_free import CoupledTangent
+    from tensyl.shells.system._band import multiply
 
     cap = ts.Assembly({"sphere": ts.Shell(surface=ts.Sphere(2.0), section=SECTION, elements=40)})
     head = cap.prepare().fourier(orders=range(4)).solve(ts.Case(name="closed", pressure=1e4))
@@ -324,7 +324,7 @@ def test_increasing_ring_load_only():
 def test_zero_mode_is_not_lost_to_a_well_resolved_second_eigenvalue():
     from scipy.sparse import diags
 
-    from tensyl.shells._matrix_free import extremal_vector
+    from tensyl.shells.analysis._matrix_free import extremal_vector
 
     spectrum = np.r_[0.0, np.linspace(0.03, 1.8, 359)]
     start = np.random.default_rng(1343).standard_normal(len(spectrum))

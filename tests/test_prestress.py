@@ -9,10 +9,11 @@ import tensyl as ts
 
 pytest.importorskip("jax")
 
-from tensyl.shells import _action, _harmonics
-from tensyl.shells._band import multiply
-from tensyl.shells.kinematics import measures
-from tensyl.shells.prestress import _Pencil
+from tensyl.shells.analysis.prestress import _Pencil
+from tensyl.shells.element import _harmonics
+from tensyl.shells.element.kinematics import measures
+from tensyl.shells.system import _action
+from tensyl.shells.system._band import multiply
 
 AL = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
 SHEET = ts.prepare(ts.Skin(material=AL, thickness=0.01))

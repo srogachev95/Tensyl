@@ -89,6 +89,7 @@ nav:
       - Nemeth Formulas: validation/nemeth-cells.md
       - SP-8007 Reconciliation: validation/sp8007-reconciliation.md
   - Reference:
+      - Follow One Solve: background/architecture.md
       - Glossary: background/terminology.md
       - History and Motivation: background/motivation.md
       - Sources: references.md

@@ -126,8 +126,8 @@ def test_analytic_band_moments_and_directional_derivative(surface):
 
 
 def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
-    from tensyl.shells._band import multiply
-    from tensyl.shells._matrix_free import CoupledTangent
+    from tensyl.shells.analysis._matrix_free import CoupledTangent
+    from tensyl.shells.system._band import multiply
 
     base = tube(n=8)
     land = replace(BANDS, count=3, width=0.19, angle=0.4)
@@ -162,7 +162,7 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
     assert max(spectrum["residual"][:9]) < 1e-8
     assert spectrum["residual"][9] == pytest.approx(wide.equilibrium_residual)
     # Independent real-space work against the direct uniform-wall band.
-    from tensyl.shells._band import solve
+    from tensyl.shells.system._band import solve
 
     uniform = tube(n=8).fourier(orders=range(10)).solve(FILL, geometry="linear")
     rhs = wide._imbalance.ravel()
@@ -260,7 +260,7 @@ def test_strength_replays_both_sections_and_restricts_members_to_acreage():
 
 
 def test_strip_spatial_rates_exclude_taper_motion_and_other_strips():
-    from tensyl.shells.resolution import _strip_rates
+    from tensyl.shells.results.resolution import _strip_rates
 
     radius = np.linspace(1.0, 1.5, 8)[None, :]
     theta = BANDS._grid(radius, 2, "land", 60)
@@ -275,8 +275,8 @@ def test_strip_spatial_rates_exclude_taper_motion_and_other_strips():
 
 
 def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
-    from tensyl.shells import _action
-    from tensyl.shells._matrix_free import CoupledTangent
+    from tensyl.shells.analysis._matrix_free import CoupledTangent
+    from tensyl.shells.system import _action
 
     parts = {
         "a": ts.Shell(surface=ts.ConicalFrustum(1.0, 1.25, 2.0), section=PANEL, elements=4),

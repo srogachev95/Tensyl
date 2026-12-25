@@ -139,7 +139,7 @@ def test_joined_grid_and_batched_queries():
     cases = [ts.Case(name=f"p{p}", pressure=p) for p in (5.0, 7.0, 9.0)]
     results = model.solve_many(cases, warm_start=True)
     assert list(results) == ["p5.0", "p7.0", "p9.0"]
-    from tensyl.shells.solution import Solution
+    from tensyl.shells.results.solution import Solution
 
     solution = results[cases[-1].name]
     assert isinstance(solution, Solution)

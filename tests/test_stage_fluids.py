@@ -99,7 +99,7 @@ def test_force_derivative_with_moving_liquid_surface(override, orders):
     if override:
         assert state.pressure("aft", u=0.25)["total"] == 3000.0
         assert state.pressure("aft", u=0.25)["faces"]["a"] > 1.0e5
-    from tensyl.shells._pressure import PressureWork
+    from tensyl.shells.system._pressure import PressureWork
 
     work = state.evaluation.work
     T, _ = m.coordinates.restriction(orders)
@@ -225,7 +225,7 @@ def test_closed_head_and_inventory_failures():
 
 
 def test_moving_level_at_an_element_boundary():
-    from tensyl.shells._pressure import PressureWork
+    from tensyl.shells.system._pressure import PressureWork
 
     m = tank().prepare(supports={"base": ts.Edge.clamped()})
     # The aft head holds pi/3. The next 0.8 m ends precisely at a node.

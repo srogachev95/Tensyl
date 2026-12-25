@@ -9,7 +9,7 @@ import pytest
 import tensyl as ts
 
 pytest.importorskip("jax")
-from tensyl.shells._angular import Angular
+from tensyl.shells.system._angular import Angular
 from tests.test_accuracy import models
 from tests.test_land_gauges import samples
 

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import tensyl as ts
-from tensyl.shells.kinematics import measures
+from tensyl.shells.element.kinematics import measures
 
 E = 69e9
 NU = 0.31

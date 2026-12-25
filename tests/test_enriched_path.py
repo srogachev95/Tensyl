@@ -37,7 +37,7 @@ def test_minimum_pressure_at_preload_and_first_event():
 
 
 def test_bounded_compression_and_unresolved_threshold():
-    from tensyl.shells.capability import verdict
+    from tensyl.shells.analysis.capability import verdict
 
     assert verdict(-10, None, (-9.9999, -10.0001), []) == "unresolved"
     assert verdict(-10, None, (-9.0, -9.1), [dict(bracket=(-11.0, -11.1))]) == "unresolved"
@@ -232,7 +232,7 @@ def test_patterned_cap_refines_a_failed_load_step_before_a_turn():
 
 
 def test_signed_endpoint_change_can_keep_a_non_straddling_decision_pending():
-    from tensyl.shells.capability import verdict
+    from tensyl.shells.analysis.capability import verdict
 
     for sign in (1, -1):
 
@@ -251,7 +251,7 @@ def test_signed_endpoint_change_can_keep_a_non_straddling_decision_pending():
 
 @pytest.mark.parametrize("sign", [1, -1])
 def test_signed_limit_uses_both_bracket_endpoints(sign):
-    from tensyl.shells.capability import verdict
+    from tensyl.shells.analysis.capability import verdict
 
     def decision(prior, current):
         rows = [

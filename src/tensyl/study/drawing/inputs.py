@@ -147,7 +147,7 @@ class Joint(Sector):
         if self.stiffness is not None:
             import numpy as np
 
-            from tensyl.shells.topology import Attachment
+            from tensyl.shells.drawing.topology import Attachment
 
             a = np.asarray(self.stiffness)
             Attachment(matrix=np.diag(a) if a.ndim == 1 else a)

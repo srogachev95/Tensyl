@@ -74,7 +74,7 @@ def test_matrix_free_thermal_joint_equilibrium_and_adjoint(geometry):
 
 
 def test_pole_ties_and_full_uncached_direction(monkeypatch):
-    from tensyl.shells import _action
+    from tensyl.shells.system import _action
 
     monkeypatch.setattr(_action, "_MAX_BYTES", 0)
     nose = ts.Shell(

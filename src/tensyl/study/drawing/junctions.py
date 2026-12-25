@@ -7,8 +7,8 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, identity
 
-from tensyl.shells._junction import _endpoint
-from tensyl.shells.topology import Attachment
+from tensyl.shells.drawing.topology import Attachment
+from tensyl.shells.system._junction import _endpoint
 
 from .basis import frame, hoop
 from .mesh import inside

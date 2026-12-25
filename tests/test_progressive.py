@@ -116,7 +116,7 @@ def test_stage_without_distance_to_instability_keeps_a_provisional_best():
     ],
 )
 def test_little_margin_requires_little_movement(old, value, target, expect):
-    from tensyl.shells._sizing import compare, service_decision
+    from tensyl.shells.analysis._sizing import compare, service_decision
 
     proof = compare(value, old, 0.005, 0.0, "settled")
     if old == 0.1:
@@ -128,7 +128,7 @@ def test_little_margin_requires_little_movement(old, value, target, expect):
 
 
 def test_comparison_rejects_a_tie_and_a_common_shift():
-    from tensyl.shells._sizing import separation
+    from tensyl.shells.analysis._sizing import separation
 
     assert separation((10, 10), (10, 10), 0, 0.005) == (True, False, 0)
     # The 8-unit gap is stable, but each reading moved one unit.

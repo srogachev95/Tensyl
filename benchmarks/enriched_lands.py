@@ -15,7 +15,7 @@ from time import perf_counter
 
 from weld_lands import INCREMENT, drawing, model, specimens
 
-from tensyl.shells.accuracy import evidence
+from tensyl.shells.analysis.accuracy import evidence
 
 
 def drawings():

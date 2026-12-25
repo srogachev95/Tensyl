@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("scipy")
 from scipy.sparse import csc_matrix
 
-from tensyl.shells._spans import Partition, scatter
+from tensyl.shells.system._spans import Partition, scatter
 
 
 @pytest.mark.parametrize("order", [0, 1, 6])

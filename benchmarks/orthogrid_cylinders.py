@@ -12,8 +12,9 @@ from scipy.optimize import bisect
 from scipy.special import roots_legendre
 
 import tensyl as ts
-from tensyl.shells import _fourier, _kernel
-from tensyl.shells._band import Band
+from tensyl.shells.element import _kernel
+from tensyl.shells.system import _fourier
+from tensyl.shells.system._band import Band
 
 # Thornburgh and Hilburger (2010), Table 2.1. All three have web widths
 # equal to the skin gauge. Columns are t, H, ring pitch and stringer pitch.

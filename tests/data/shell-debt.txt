@@ -1,0 +1,168 @@
+# Existing exceptions only. Remove each entry with its owning change.
+complex analysis/_batch_probe.py `readings` is too complex (20 > 15)
+complex analysis/_progressive.py `progressive` is too complex (58 > 15)
+complex analysis/_refinement.py `_search_reason` is too complex (19 > 15)
+complex analysis/_stage_path.py `run` is too complex (28 > 15)
+complex analysis/_stage_path.py `search` is too complex (58 > 15)
+complex analysis/_stage_sweep.py StageDesigns`chunks` is too complex (32 > 15)
+complex analysis/accuracy.py `automatic` is too complex (21 > 15)
+complex analysis/capability.py Path`__init__` is too complex (22 > 15)
+complex analysis/designs.py DesignSweep`chunks` is too complex (16 > 15)
+complex analysis/enrichment.py `enrich` is too complex (17 > 15)
+complex analysis/path_stability.py `first_loss` is too complex (16 > 15)
+complex analysis/stage.py PreparedStage`solve` is too complex (32 > 15)
+complex drawing/loads.py Case`__post_init__` is too complex (17 > 15)
+complex drawing/topology.py `compile_layout` is too complex (20 > 15)
+complex results/strength.py `strength` is too complex (18 > 15)
+complex solve/_newton.py `iterate` is too complex (17 > 15)
+complex system/_fourier.py `restriction` is too complex (17 > 15)
+cycle analysis._batch_probe
+cycle analysis._coupled_path
+cycle analysis._matrix_free
+cycle analysis._progressive
+cycle analysis._refinement
+cycle analysis._restraint
+cycle analysis._sensitivity
+cycle analysis._spectrum
+cycle analysis._stage_gradient
+cycle analysis._stage_path
+cycle analysis._stage_sweep
+cycle analysis.accuracy
+cycle analysis.continuation
+cycle analysis.coupled
+cycle analysis.critical
+cycle analysis.cyclic
+cycle analysis.designs
+cycle analysis.enrichment
+cycle analysis.equilibrium
+cycle analysis.path_stability
+cycle analysis.prestress
+cycle analysis.sensitivity
+cycle analysis.stability
+cycle analysis.stage
+cycle analysis.variable
+cycle assembly
+cycle results.pickup
+cycle results.resolution
+cycle results.sampling
+cycle results.solution
+cycle results.strength
+cycle solve._krylov
+private analysis._batch_probe -> element._mesh
+private analysis._batch_probe -> results.probe._DISPLACEMENT
+private analysis._batch_probe -> results.probe._FACE
+private analysis._batch_probe -> results.probe._RESULTANT
+private analysis._batch_probe -> results.probe._STRAIN
+private analysis._batch_probe -> results.solution._strain
+private analysis._coupled_path -> system._fourier
+private analysis._matrix_free -> element._harmonics
+private analysis._matrix_free -> element._mesh
+private analysis._matrix_free -> system._action
+private analysis._matrix_free -> system._angular
+private analysis._matrix_free -> system._band
+private analysis._matrix_free -> system._fourier
+private analysis._matrix_free -> system._projection
+private analysis._modal_gradient -> element._joint
+private analysis._modal_gradient -> element._joint._correction
+private analysis._modal_gradient -> element._kernel
+private analysis._modal_gradient -> element._kernel._density
+private analysis._probe_gradient -> element._harmonics
+private analysis._probe_gradient -> results.probe._DISPLACEMENT
+private analysis._probe_gradient -> results.probe._FACE
+private analysis._probe_gradient -> results.probe._RESULTANT
+private analysis._probe_gradient -> results.probe._STRAIN
+private analysis._refinement -> element._harmonics
+private analysis._refinement -> system._spans
+private analysis._restraint -> system._fourier
+private analysis._restraint -> system._spans
+private analysis._sensitivity -> element._harmonics
+private analysis._sensitivity -> element._kernel
+private analysis._spectrum -> element._kernel
+private analysis._spectrum -> system._fourier
+private analysis._spectrum -> system._spans
+private analysis._stage_path -> system._fourier
+private analysis._stage_path -> system._spans
+private analysis.accuracy -> element._harmonics
+private analysis.accuracy -> results.sampling._sampling
+private analysis.accuracy -> system._spans
+private analysis.capability -> system._junction
+private analysis.capability -> system._pressure
+private analysis.continuation -> element._kernel
+private analysis.continuation -> solve._newton
+private analysis.continuation -> system._band
+private analysis.continuation -> system._fourier
+private analysis.coupled -> element._harmonics
+private analysis.coupled -> results.sampling._pressure
+private analysis.coupled -> solve._krylov
+private analysis.coupled -> solve._newton
+private analysis.coupled -> system._angular
+private analysis.coupled -> system._band
+private analysis.coupled -> system._fourier
+private analysis.coupled -> system._projection
+private analysis.critical -> system._band
+private analysis.critical -> system._fourier
+private analysis.cyclic -> element._harmonics
+private analysis.cyclic -> element._kernel
+private analysis.cyclic -> element._kernel._density
+private analysis.cyclic -> system._action
+private analysis.cyclic -> system._fourier
+private analysis.designs -> solve._batch
+private analysis.designs -> solve._newton
+private analysis.equilibrium -> drawing._drawing
+private analysis.equilibrium -> element._kernel
+private analysis.equilibrium -> element._mesh
+private analysis.equilibrium -> solve._newton
+private analysis.equilibrium -> system._band
+private analysis.path_stability -> system._fourier
+private analysis.prestress -> element._harmonics
+private analysis.prestress -> element._kernel
+private analysis.prestress -> element._kernel._density
+private analysis.prestress -> element._mesh
+private analysis.prestress -> system._action
+private analysis.prestress -> system._angular
+private analysis.sensitivity -> solve._krylov
+private analysis.sensitivity -> system._band
+private analysis.stability -> element._mesh
+private analysis.stability -> system._band
+private analysis.stability -> system._fourier
+private analysis.stage -> drawing._drawing
+private analysis.stage -> element._harmonics
+private analysis.stage -> element._kernel
+private analysis.stage -> element._mesh
+private analysis.stage -> results.solution._strain
+private analysis.stage -> system._angular
+private analysis.stage -> system._fourier
+private analysis.stage -> system._junction
+private analysis.stage -> system._pressure
+private analysis.stage -> system._projection
+private analysis.stage -> system._spans
+private results.pickup -> element._harmonics
+private results.sampling -> analysis._refinement
+private results.sampling -> element._harmonics
+private results.sampling -> element._mesh
+private results.sampling -> system._angular
+private results.solution -> element._mesh
+private results.solution -> system._fourier
+private results.strength -> analysis._sizing
+private solve._batch -> element._kernel
+private solve._batch -> system._band
+private solve._batch -> system._fourier
+private solve._krylov -> analysis._matrix_free
+private solve._krylov -> analysis._matrix_free._Metric
+private solve._krylov -> system._action
+private solve._newton -> system._band
+private system._action -> element._harmonics
+private system._angular -> element._harmonics
+private system._face -> element._mesh
+private system._fourier -> element._kernel
+private system._junction -> element._mesh
+private system._projection -> element._harmonics
+private system._projection -> element._mesh
+up analysis.equilibrium -> assembly
+up results.sampling -> analysis._refinement
+up results.sampling -> analysis.prestress
+up results.sampling -> analysis.sensitivity
+up results.solution -> analysis.accuracy
+up results.solution -> analysis.stability
+up results.strength -> analysis._sizing
+up solve._krylov -> analysis._matrix_free

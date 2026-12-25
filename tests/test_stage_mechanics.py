@@ -88,7 +88,7 @@ def test_moment_and_angular_line_loads():
 def test_offset_work_is_rigid_rotation_invariant():
     import jax
 
-    from tensyl.shells._junction import _endpoint
+    from tensyl.shells.system._junction import _endpoint
 
     angle = 0.4
     w = np.cos(angle)

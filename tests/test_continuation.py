@@ -10,7 +10,7 @@ import pytest
 import tensyl as ts
 
 pytest.importorskip("jax")
-from tensyl.shells.continuation import _border
+from tensyl.shells.analysis.continuation import _border
 
 
 def test_augmented_equations_cross_an_exactly_singular_structural_block():

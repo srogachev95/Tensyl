@@ -19,7 +19,7 @@ PART = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(SKIN), element
 
 @pytest.mark.parametrize("choice", ["start", "end", "both", None])
 def test_nested_intervals_and_physical_wave_derivatives(choice):
-    from tensyl.shells.resolution import mode_resolution
+    from tensyl.shells.results.resolution import mode_resolution
 
     shell = replace(PART, cluster=choice)
     model = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())

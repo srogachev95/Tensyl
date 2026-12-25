@@ -334,7 +334,7 @@ def test_graded_joint_asymmetric_reference():
 def test_rigid_motion_and_uniform_dilation():
     from scipy.spatial.transform import Rotation
 
-    from tensyl.shells.kinematics import measures
+    from tensyl.shells.element.kinematics import measures
     from tensyl.study.drawing.basis import frame
 
     data = barrel().model_dump()

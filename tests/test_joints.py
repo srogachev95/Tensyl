@@ -52,9 +52,9 @@ def test_jump_in_shear_transmits_same_torque():
 
 
 def test_joint_second_variation_in_both_formulations():
-    from tensyl.shells import _harmonics
-    from tensyl.shells._band import multiply
-    from tensyl.shells._fourier import FourierTangent
+    from tensyl.shells.element import _harmonics
+    from tensyl.shells.system._band import multiply
+    from tensyl.shells.system._fourier import FourierTangent
 
     model = stepped(coupled=True)
     case = ts.Case(name="internal", pressure=6e4, caps=True)
@@ -103,7 +103,7 @@ def test_joint_second_variation_in_both_formulations():
 
 
 def test_harmonic_joint_energy_gradient_and_directional_tangent():
-    from tensyl.shells import _harmonics
+    from tensyl.shells.element import _harmonics
 
     m = stepped(coupled=True)._mesh
     rng = np.random.default_rng(470)
@@ -161,9 +161,9 @@ def test_rotation_chart_and_coupled_angular_refinement():
 def test_third_variation_of_twisted_joint_matches_directional_work():
     from dataclasses import replace
 
-    from tensyl.shells._band import multiply
-    from tensyl.shells._fourier import FourierTangent
-    from tensyl.shells._modal_gradient import work_gradient
+    from tensyl.shells.analysis._modal_gradient import work_gradient
+    from tensyl.shells.system._band import multiply
+    from tensyl.shells.system._fourier import FourierTangent
 
     model = stepped(coupled=True)
     s = model.solve(ts.Case(name="pressure", pressure=3e4, caps=True))

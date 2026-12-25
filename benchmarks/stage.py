@@ -8,7 +8,7 @@ from time import perf_counter
 import numpy as np
 
 import tensyl as ts
-from tensyl.shells._spans import full_solve
+from tensyl.shells.system._spans import full_solve
 
 
 def stage(n):

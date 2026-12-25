@@ -14,7 +14,7 @@ from tensyl.study import schema as spec
 def orders(selection):
     if selection is None:
         return None
-    from tensyl.shells._fourier import orders_tuple
+    from tensyl.shells.system._fourier import orders_tuple
 
     raw = range(selection.through + 1) if isinstance(selection, spec.Through) else selection
     return orders_tuple(raw)
@@ -177,7 +177,7 @@ def _assembly(study, sections):
 
 
 def _validate_target(base, probe, model):
-    from tensyl.shells.probe import _FACE
+    from tensyl.shells.results.probe import _FACE
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
     section = shell.section
@@ -197,7 +197,7 @@ def _validate_target(base, probe, model):
         targets = probe._targets()
     else:
         radius = base.assembly.at(probe.part, u=probe.u).radius
-        from tensyl.shells.lands import section_at
+        from tensyl.shells.drawing.lands import section_at
 
         section, _ = section_at(shell, shell.regions, probe.u, radius, probe.theta, probe.region)
         if model is not base and radius == 0.0:

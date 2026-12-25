@@ -97,7 +97,7 @@ def test_production_pilot_retains_projection_failures_and_independent_ranking():
 def test_paired_comparisons_against_independent_patch_solution():
     from itertools import combinations
 
-    from tensyl.shells._sizing import separation
+    from tensyl.shells.analysis._sizing import separation
 
     s = samples()
     for basis in ("Fourier", "Enriched"):

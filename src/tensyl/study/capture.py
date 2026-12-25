@@ -11,10 +11,10 @@ from tensyl.study.model import _ACTIONS, _SURFACES, prepare
 from tensyl.study.schema import Study, parse
 
 if TYPE_CHECKING:
-    from tensyl.shells.coupled import HarmonicModel
-    from tensyl.shells.equilibrium import PreparedAssembly
-    from tensyl.shells.loads import RingAction
-    from tensyl.shells.stage import PreparedStage
+    from tensyl.shells.analysis.coupled import HarmonicModel
+    from tensyl.shells.analysis.equilibrium import PreparedAssembly
+    from tensyl.shells.analysis.stage import PreparedStage
+    from tensyl.shells.drawing.loads import RingAction
 
 
 def _tag(values, collection, prefix):
@@ -116,9 +116,9 @@ def capture(
     The snapshot stores dimensions and actions, never Python code, callbacks,
     optimizer settings, warm starts or the states of a previous solution.
     """
-    from tensyl.shells.coupled import HarmonicModel
-    from tensyl.shells.equilibrium import PreparedAssembly
-    from tensyl.shells.stage import PreparedStage
+    from tensyl.shells.analysis.coupled import HarmonicModel
+    from tensyl.shells.analysis.equilibrium import PreparedAssembly
+    from tensyl.shells.analysis.stage import PreparedStage
 
     if not isinstance(model, (HarmonicModel, PreparedAssembly, PreparedStage)):
         raise TypeError("Capture a prepared assembly or its Fourier model.")
