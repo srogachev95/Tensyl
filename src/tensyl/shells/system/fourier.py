@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.linalg import cholesky_banded
 
+from tensyl.core.compiled import jit
 from tensyl.shells.element import kernel
 from tensyl.shells.system.band import Band
 
@@ -168,6 +169,19 @@ def evaluate(coefficients, n, conditions):
     return conditions.apply(block)
 
 
+@jit
+def real_phase(coefficients, azimuthal):
+    """Test phase parity on (power, column, lower diagonal) before rephasing."""
+    powers, n, width = coefficients.shape
+    for k in range(powers):
+        for j in range(n):
+            for d in range(min(width, n - j)):
+                cross = azimuthal[j] != azimuthal[j + d]
+                if cross != (k % 2 == 1) and coefficients[k, j, d] != 0.0:
+                    return False
+    return True
+
+
 def real_coefficients(coefficients, azimuthal=None):
     """Change the phase of both circumferential DOFs by i when this is exactly real.
 
@@ -175,21 +189,13 @@ def real_coefficients(coefficients, azimuthal=None):
     an odd coefficient opposite phases. A single off-axis term selects
     the complex path, regardless of size. No symmetry tolerance is used.
     """
-    i, j = np.ogrid[: coefficients.shape[1], : coefficients.shape[2]]
     if azimuthal is None:
-        row = (i + j) % 6 >= 4
-        column = j % 6 >= 4
-    else:
-        column = azimuthal[j]
-        row = azimuthal[np.minimum(i + j, len(azimuthal) - 1)]
-    cross = row != column
-    if any(np.any(a[cross]) for a in coefficients[::2]) or any(
-        np.any(a[~cross]) for a in coefficients[1::2]
-    ):
+        azimuthal = np.arange(coefficients.shape[2]) % 6 >= 4
+    if not real_phase(coefficients.transpose(0, 2, 1), azimuthal):
         return None
     transformed = coefficients.copy()
     # conj(P_i) * i * P_j for P=diag(1,1,1,1,i,i).
-    transformed[1::2] *= np.where(column, -1.0, 1.0)
+    transformed[1::2] *= np.where(azimuthal, -1.0, 1.0)
     return transformed
 
 

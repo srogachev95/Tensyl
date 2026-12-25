@@ -130,7 +130,7 @@ def _field(grid, local):
     return value[..., 0, :].reshape(len(local), -1, 3), strain.reshape(len(local), -1, 6)
 
 
-def _values(probe, ids, element, field, dt, model, batch, coefficients, absent):
+def _values(probe, ids, element, field, dt, model, batch, inputs, absent):
     """Read one feature over one or many stations of a uniform section."""
     displacement, eta = field
     quantity = probe.quantity
@@ -140,8 +140,11 @@ def _values(probe, ids, element, field, dt, model, batch, coefficients, absent):
         return eta[..., STRAIN.index(quantity)]
     if quantity in RESULTANT:
         j = RESULTANT.index(quantity)
-        abd, thermal, _ = coefficients
-        return np.einsum("bi,bqi->bq", abd[ids, element, j], eta) - thermal[ids, element, j, None]
+        part = inputs.part[element]
+        return (
+            np.einsum("bi,bqi->bq", inputs.abd[ids, part, j], eta)
+            - inputs.thermal[ids, part, j, None]
+        )
     data = batch.parts.get(probe.part)
     if data is None:
         return _prepared(model.assembly.parts[probe.part].section, probe, eta, dt)
@@ -229,9 +232,10 @@ def _peak_columns(model, grids, peaks, ids, local, batch, dt, count, evaluate, o
                 fiber[valid] = np.asarray([p.fiber for p in targets])[face]
 
 
-def readings(model, queries, batch, cases, coefficients, results):
+def readings(model, queries, batch, inputs, results):
     """Failed solves and unsupported features receive a null, never a false zero."""
     fixed, grids, peaks = queries
+    cases = inputs.cases
     m = model._mesh
     ids = np.flatnonzero(results.error == "")
     dt = np.array([case.delta_temperature for case in cases])[ids, None]
@@ -247,7 +251,7 @@ def readings(model, queries, batch, cases, coefficients, results):
         try:
             values = np.stack(
                 [
-                    _values(p, ids, element, field, dt, model, batch, coefficients, absent)
+                    _values(p, ids, element, field, dt, model, batch, inputs, absent)
                     for p in targets
                 ],
                 axis=1,

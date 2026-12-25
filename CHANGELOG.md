@@ -8,6 +8,10 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Solve each design and load case through its stability check on one
+  Numba worker. The plain shell sweep now returns up to 1,024 rows per
+  chunk by default, up from 32. Use `size` to limit table memory.
+  The last chunk contains only requested rows.
 - Use the same `Model`, `Case` and `Solution` for joined shells and
   named rings. Read [analysis outcomes](docs/api/shells.md#analysis-outcomes)
   before treating a pressure bound as a critical load.

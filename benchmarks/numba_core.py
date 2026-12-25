@@ -8,6 +8,7 @@ resident memory includes imports, compilation and all six calls, in decimal MB.
 
 import argparse
 import json
+import math
 import os
 import platform
 import resource
@@ -58,7 +59,9 @@ def lands():
 
     def buckle(first):
         result = state.linear_buckling(orders=range(49))
-        if result.factor is None or abs(result.factor * 1000 - 2693.05) > 0.02:
+        if result.factor is None or not math.isclose(
+            result.factor * 1000, 2693.05, rel_tol=0, abs_tol=0.02
+        ):
             raise ArithmeticError(f"Check the frozen load and mode, {result!r}")
         return 1
 

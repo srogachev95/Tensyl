@@ -172,12 +172,12 @@ def _axis(q, shape, ref, weights, abd, offset, p, F, K):
     H = np.empty((8, 8))
     CJ = np.empty((6, 8))
     scratch = np.empty((8, 12))
+    work = energy._workspace(x)
     for t in range(len(weights)):
         _interpolate(q, shape[t], x, N, 1)
         r, tx, tr, k = ref[t, :4]
         ri = 1 / r
-        y = energy._derivatives(x, ri)
-        A, B, ar, at, n, norm, m, e = energy._kinematics(y, tx, tr, k, ri)
+        A, B, ar, at, n, norm, m, e = energy._kinematics(x, tx, tr, k, ri, work)
         _axis_jacobian(A, B, n, norm, m, ri, G, D, J, stretch)
         wr, wt = 0.5 * (r + x[1]), 0.5 * x[2]
         _axis_force(abd, offset, e, J, G, S, g, p, wr, wt, ar, at)
@@ -298,25 +298,3 @@ def modal_coefficients(q, shape, reference, weights, abd, offset, pressure):
     W = np.empty((len(q), 5, 12, 12))
     _evaluate(q, shape, ref, weights, abd, offset, p, np.empty((len(q), 12)), None, W)
     return W
-
-
-def _batch(function, q, shape, reference, weights, abd, thermal, pressure):
-    return [
-        function(q[i], shape, reference, weights, abd[i], thermal[i], pressure[i])
-        for i in range(len(q))
-    ]
-
-
-def batch_derivatives(q, shape, reference, weights, abd, thermal, pressure):
-    pairs = _batch(derivatives, q, shape, reference, weights, abd, thermal, pressure)
-    return tuple(np.stack(blocks) for blocks in zip(*pairs, strict=True))
-
-
-def batch_residual(q, shape, reference, weights, abd, thermal, pressure):
-    return np.stack(_batch(residual, q, shape, reference, weights, abd, thermal, pressure))
-
-
-def batch_modal(q, shape, reference, weights, abd, thermal, pressure):
-    return np.stack(
-        _batch(modal_coefficients, q, shape, reference, weights, abd, thermal, pressure)
-    )

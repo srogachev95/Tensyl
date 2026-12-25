@@ -38,10 +38,21 @@ def normalize(reference, pressure) -> tuple[np.ndarray, np.ndarray]:
 
 
 @jit(inline="always")
-def _derivatives(x, ri):
+def _workspace(x):
+    # Keep the same buffers from one meridian station to the next.
+    return (
+        np.empty((5, 3), dtype=x.dtype),
+        np.empty(3, dtype=x.dtype),
+        np.empty(3, dtype=x.dtype),
+        np.empty((3, 3), dtype=x.dtype),
+        np.empty(6, dtype=x.dtype),
+    )
+
+
+@jit(inline="always")
+def _derivatives(x, ri, y):
     # The local hoop runs against positive theta. Differentiating the
     # rotating basis adds (0, -u_theta, u_r) to each angular derivative.
-    y = np.empty((5, 3), dtype=x.dtype)
     for i in range(3):
         y[0, i] = x[3 + i]
         y[2, i] = x[6 + i]
@@ -54,7 +65,6 @@ def _derivatives(x, ri):
     y[4, 0] = -ri * x[12]
     y[4, 1] = -ri * (x[13] - x[5])
     y[4, 2] = -ri * (x[14] + x[4])
-    return y
 
 
 @jit(inline="always")
@@ -82,11 +92,13 @@ def _dot(a, b):
 
 
 @jit(inline="always")
-def _kinematics(y, tx, tr, k, ri):
+def _kinematics(x, tx, tr, k, ri, work):
+    y, dn, n, m, e = work
+    _derivatives(x, ri, y)
     ds, dh, dss, dhh, dsh = y
     A = tx + ds[0], tr + ds[1], ds[2]
     B = dh[0], dh[1], dh[2] - 1
-    N = np.array([-tr, tx, 0.0])
+    N = -tr, tx, 0.0
     # Form the change in the area vector directly. Subtracting two nearly
     # equal normals would leave a false bending moment on an unloaded shell.
     delta = (
@@ -97,9 +109,6 @@ def _kinematics(y, tx, tr, k, ri):
     change = 2 * _dot(N, delta) + _dot(delta, delta)
     norm = np.sqrt(1 + change)
     j = change / (1 + norm)
-    dn = np.empty(3, dtype=y.dtype)
-    n = np.empty(3, dtype=y.dtype)
-    m = np.empty((3, 3), dtype=y.dtype)
     for i in range(3):
         dn[i] = (delta[i] - N[i] * j) / norm
         n[i] = N[i] + dn[i]
@@ -109,7 +118,6 @@ def _kinematics(y, tx, tr, k, ri):
         m[2, i] = -2 * dsh[i]
     m[1, 1] += ri
     m[2, 2] += 2 * tr * ri
-    e = np.empty(6, dtype=y.dtype)
     e[0] = tx * ds[0] + tr * ds[1] + 0.5 * _dot(ds, ds)
     e[1] = -dh[2] + 0.5 * _dot(dh, dh)
     e[2] = tx * dh[0] + tr * dh[1] + _dot(ds, B)
@@ -260,8 +268,7 @@ def _point(x, ref, abd, offset, pressure, g, H):
     ri = 1 / r
     slope = pressure[1]
     p = pressure[0] + slope * (station + x[0])
-    y = _derivatives(x, ri)
-    A, B, ar, at, n, norm, m, e = _kinematics(y, tx, tr, k, ri)
+    A, B, ar, at, n, norm, m, e = _kinematics(x, tx, tr, k, ri, _workspace(x))
     G, D, J = _jacobian(A, B, n, norm, m)
     S = np.zeros(9, dtype=x.dtype)
     C = None if H is None else np.zeros((9, 9), dtype=x.dtype)

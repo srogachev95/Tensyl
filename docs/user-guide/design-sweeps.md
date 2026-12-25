@@ -207,12 +207,30 @@ Include every required case when ranking candidates. Removing failed rows
 before grouping can turn an incomplete design into an apparent winner.
 
 For a large study iterate over `trade.chunks(...)` with the same arguments.
-`size` limits the number of design and case pairs in a batch. `start` and
-`stop` select a half-open interval of design IDs, which makes a slice
-repeatable on another worker. A partial batch uses the same compiled shape.
-Keep `size` and the mesh fixed across optimizer calls to reuse compilation.
-No numerical factor crosses a design or Newton iteration. Load stepping
-and convergence limits are the same as for a single nonlinear equilibrium.
+`start` and `stop` select a half-open interval of design IDs, which makes
+a slice repeatable on another worker. In a plain shell sweep, `size`
+limits each output table to that many design and case pairs. It defaults
+to 1,024. The final table can be shorter. Changing the number of rows
+does not require recompiling the solver.
+
+Each worker takes one pair through the load steps, Newton corrections
+and requested Fourier orders. The worker keeps just that pair's bands.
+A larger chunk still takes more space for inputs, displacements, probe
+recovery and the table. No numerical factor crosses a design or Newton
+iteration. Load stepping and convergence limits are the same as for a
+single nonlinear equilibrium.
+
+Set `NUMBA_NUM_THREADS` before starting Python to limit the worker pool.
+The first call compiles the kernels if the cache is empty. Set
+`NUMBA_CACHE_DIR` to a writable directory to keep the compiled code
+between runs. A read-only installation can use the user cache.
+
+Two Python threads entering a parallel calculation in the same process
+take turns. This protects the Numba workqueue from concurrent calls.
+Separate processes can run in parallel. When distributing designs over
+processes, set `NUMBA_NUM_THREADS=1` per process and start workers with
+`multiprocessing.get_context("spawn")`. Forking after parallel work
+has started can abort the child on Linux.
 
 Run `uv run --extra solver python benchmarks/assembly.py` to reproduce
 the comparison. The benchmark sizes a pair of 2:1 ellipsoidal heads and

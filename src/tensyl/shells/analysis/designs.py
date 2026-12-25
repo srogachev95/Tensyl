@@ -15,8 +15,9 @@ from tensyl.shells.analysis._progressive import progressive
 from tensyl.shells.analysis._stage_sweep import chunks
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import Peak, Probe
-from tensyl.shells.solve.batch import StabilityScan, equilibrate, inputs
+from tensyl.shells.solve import sweep
 from tensyl.shells.solve.newton import controls
+from tensyl.shells.system.fourier import orders_tuple
 from tensyl.walls.population import (
     Population,
     Rows,
@@ -171,7 +172,7 @@ class DesignSweep:
         probes: Mapping[str, Peak | Probe] | None = None,
         orders: Iterable[int] | None = None,
         candidates: Iterable[int] | None = None,
-        size: int = 32,
+        size: int = 1024,
         start: int = 0,
         stop: int | None = None,
         steps: int = 1,
@@ -218,8 +219,8 @@ class DesignSweep:
         reserved.update(
             ("case", "iterations", "residual", "correction", "converged", "positive_definite")
         )
-        scan = None if orders is None else StabilityScan(self.model, items, orders)
-        if scan is not None:
+        orders = None if orders is None else orders_tuple(orders)
+        if orders is not None:
             reserved.update(("checked_orders", "nonpositive_orders", "orders_positive"))
         reserved.update(columns)
         if reserved.intersection(probes):
@@ -228,25 +229,20 @@ class DesignSweep:
             )
         limit = stop * len(items)
         for first in range(start * len(items), limit, size):
-            # Pad just the final chunk. One compiled shape per size and mesh.
-            count = min(size, limit - first)
-            index = np.minimum(first + np.arange(size), limit - 1)
+            index = np.arange(first, min(first + size, limit))
             ids = index // len(items)
             batch = self._batch(ids if chosen is None else chosen[ids])
             group = tuple(items[i] for i in index % len(items))
-            coefficients, axial, extension, error = inputs(self.model, batch, group)
-            error[count:] = "padding"
-            state = equilibrate(
+            inputs = sweep.inputs(self.model, batch, group)
+            state = sweep.run(
                 self.model,
-                coefficients,
-                axial,
-                extension,
-                error,
+                inputs,
+                orders,
                 steps=steps,
                 max_iterations=max_iterations,
                 tolerance=tolerance,
             )
-            results, missing = readings(self.model, locations, batch, group, coefficients, state)
+            results, missing = readings(self.model, locations, batch, inputs, state)
             ok = state.error == ""
             data = batch.columns()
             data.update(
@@ -264,11 +260,14 @@ class DesignSweep:
             )
             data.update(results)
             schema = {"positive_definite": pl.Boolean, **columns}
-            if scan is not None:
-                failed = scan.evaluate(coefficients, group, state)
-                data["checked_orders"] = [
-                    list(scan.orders) if bad is not None else None for bad in failed
+            if orders is not None:
+                known = ok & ~state.indeterminate
+                checked = np.array(orders)
+                failed = [
+                    checked[row].tolist() if valid else None
+                    for row, valid in zip(state.failed, known, strict=True)
                 ]
+                data["checked_orders"] = [list(orders) if valid else None for valid in known]
                 data["nonpositive_orders"] = failed
                 data["orders_positive"] = [not bad if bad is not None else None for bad in failed]
                 schema.update(
@@ -276,12 +275,11 @@ class DesignSweep:
                     nonpositive_orders=pl.List(pl.Int64),
                     orders_positive=pl.Boolean,
                 )
-                for j, bad in enumerate(failed):
-                    if ok[j] and bad is None:
-                        data["diagnostic"][j] = (
-                            data["diagnostic"][j] + " indeterminate_stability"
-                        ).strip()
-            yield pl.DataFrame(data, nan_to_null=True, schema_overrides=schema).head(count)
+                for j in np.flatnonzero(state.indeterminate):
+                    data["diagnostic"][j] = (
+                        data["diagnostic"][j] + " indeterminate_stability"
+                    ).strip()
+            yield pl.DataFrame(data, nan_to_null=True, schema_overrides=schema)
 
     def solve(
         self,
@@ -290,7 +288,7 @@ class DesignSweep:
         probes: Mapping[str, Peak | Probe] | None = None,
         orders: Iterable[int] | None = None,
         candidates: Iterable[int] | None = None,
-        size: int = 32,
+        size: int = 1024,
         start: int = 0,
         stop: int | None = None,
         steps: int = 1,

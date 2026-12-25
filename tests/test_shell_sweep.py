@@ -1,6 +1,9 @@
 """Physical design identity, batching and scalar replays for a common meridian."""
 
+import os
 import runpy
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,7 +12,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+numba = pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 EXAMPLES = Path(__file__).resolve().parents[1] / "docs" / "examples" / "scripts"
 GRID = runpy.run_path(str(EXAMPLES / "prepared_wall.py"))["wall"]
@@ -111,6 +114,11 @@ def test_empty_invalid_and_mismatched_populations():
         m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[])})
     with pytest.raises(TypeError, match="catalog"):
         ts.SectionSweep([GRID])
+    population = m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[np.inf, 0.005])})
+    with np.errstate(invalid="raise"):
+        table = population.solve(ts.Case(name="proof", pressure=40_000))
+    assert table["converged"].to_list() == [False, True]
+    assert table["diagnostic"][0].startswith("barrel.")
     assert (
         not m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[np.nan, -1.0, 0.0])})
         .candidates()["valid"]
@@ -247,21 +255,197 @@ def test_steps_and_frozen_component_and_axial_end_control(held):
             assert row[name] == pytest.approx(probe(check), rel=1e-10, abs=1e-12)
 
 
-def test_batched_lower_band_equals_independent_dense_residual_derivative():
-    from tensyl.shells.solve.batch import bands
+def test_compiled_assembly_matches_band():
+    from tensyl.shells.solve import sweep
 
     b = tank(n=4)._band
     rng = np.random.default_rng(29)
-    k = rng.normal(size=(3, len(b.indices), 12, 12))
+    k = rng.normal(size=(len(b.indices), 12, 12))
     k = k + k.swapaxes(-2, -1)
-    for local, band in zip(k, bands(k, b), strict=True):
-        dense = np.zeros((b.size, b.size))
-        for indices, block in zip(b.indices, local, strict=True):
-            dense[np.ix_(indices, indices)] += block
-        dense[:, b.fixed] = dense[b.fixed, :] = 0.0
-        dense[b.fixed, b.fixed] = 1.0
-        for d in range(b.width):
-            np.testing.assert_array_equal(band[d, : b.size - d], np.diag(dense, -d))
+    band = np.zeros((b.size, b.width))
+    force = np.ones(b.size)
+    for indices, block in zip(b.indices, k, strict=True):
+        sweep._scatter(band, indices, block)
+    sweep._pin(band, force, b.fixed)
+    np.testing.assert_array_equal(band.T, b.assemble(k))
+    np.testing.assert_array_equal(force[b.fixed], 0.0)
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf])
+def test_one_bad_design_leaves_neighbors_alone(monkeypatch, invalid):
+    from tensyl.shells.solve import sweep
+
+    model = tank()
+    case = ts.Case(name="cold", pressure=40_000, delta_temperature=-30)
+    sections = [ts.prepare(replace(SKIN, thickness=t)) for t in np.linspace(0.002, 0.004, 16)]
+    clean = model.designs({"barrel": ts.SectionSweep(sections)}).solve(case, orders=range(8))
+    sections[7] = ts.prepare(replace(SKIN, material=replace(SKIN.material, alpha=None)))
+    population = model.designs({"barrel": ts.SectionSweep(sections)})
+    prepare = sweep.inputs
+
+    def contaminate(model, batch, cases):
+        data = prepare(model, batch, cases)
+        assert data.abd.shape == (16, 3, 6, 6)
+        data.abd[3, 1, 0, 0] = invalid
+        return data
+
+    monkeypatch.setattr(sweep, "inputs", contaminate)
+    with np.errstate(invalid="raise"):
+        table = population.solve(case, orders=range(8))
+    assert table["diagnostic"][3] == "nonfinite_tangent"
+    assert table["diagnostic"][7] == "barrel.missing_expansion"
+    assert table["converged"].sum() == 14
+    assert table["checked_orders"].null_count() == 2
+    neighbors = ~pl.col("candidate").is_in([3, 7])
+    assert table.filter(neighbors).equals(clean.filter(neighbors))
+
+
+def test_iteration_limit_is_reported():
+    population = tank().designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.003, 0.004])})
+    table = population.solve(ts.Case(name="proof", pressure=40_000), max_iterations=1)
+    assert table["diagnostic"].to_list() == ["iteration_limit_step_1"] * 3
+    assert not table["converged"].any()
+
+
+def test_zero_load_scale_and_pivoted_corrections_are_local_to_one_pair():
+    from tensyl.shells.solve import sweep
+
+    model = tank()
+    population = model.designs({"barrel": ts.SkinSweep(SKIN, thickness=np.full(4, 0.003))})
+    data = sweep.inputs(model, population._batch(np.arange(4)), [ts.Case(name="zero")] * 4)
+    # A pure moment has no membrane load, so use its initial imbalance.
+    # The two artificial stiffnesses exercise singular and invertible pivots.
+    data.abd[0] = 0.0
+    data.thermal[1, :, 3] = 10.0
+    data.abd[2] *= -1.0
+    state = sweep.run(model, data, (0,), steps=2, max_iterations=24, tolerance=1e-8)
+    assert state.error.tolist() == ["singular_tangent", "", "", ""]
+    assert state.iterations[1] > 2 and np.max(abs(state.q[1])) > 0.0
+    assert state.positive.tolist() == [False, True, False, True]
+    assert state.failed[:, 0].tolist() == [False, False, True, False]
+
+
+def test_twisted_laminate_uses_the_complex_orders():
+    from tensyl.shells.system.fourier import FourierTangent, real_coefficients
+
+    ply = ts.OrthotropicPlyMaterial(130e9, 9e9, 4e9, 0.25, 5e9, 4e9)
+    layers = [ts.Ply(ply, 0.002, np.deg2rad(a)) for a in (45, 45, 0)]
+    section = ts.prepare(ts.laminate_plate(layers))
+    assert section.abd[3, 5] != 0
+    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), section=section, elements=8)
+    model = ts.Assembly({"left": part, "right": part}).prepare(
+        start=ts.Edge.clamped(), end=ts.Edge()
+    )
+    population = model.designs({"left": ts.SectionSweep([section])})
+    case = ts.Case(name="vacuum", pressure=-20_000, caps=True)
+    state = population.design(0).solve(case)
+    coefficients = FourierTangent(state).coefficients
+    assert len(coefficients) == 7
+    assert real_coefficients(coefficients, model._mesh.azimuthal) is None
+    check = state.stability(orders=range(13))
+    assert check.nonpositive
+    table = population.solve(case, orders=range(13))
+    assert table["nonpositive_orders"].to_list() == [list(check.nonpositive)]
+
+
+def test_twist_at_both_joints_preserves_the_full_pullback():
+    from tensyl.shells.solve import sweep
+
+    # Both ends of the middle element share their rotation with a neighbor.
+    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), section=ts.prepare(SKIN), elements=1)
+    model = ts.Assembly({"a": part, "b": part, "c": part}).prepare(
+        start=ts.Edge.clamped(), end=ts.Edge()
+    )
+    joints = model._mesh.joints
+    assert joints is not None
+    rng = np.random.default_rng(83)
+    raw = rng.normal(scale=0.03, size=(3, 12))
+    force = rng.normal(size=(3, 12))
+    blocks = rng.normal(size=(3, 5, 12, 12))
+    blocks[:, ::2] += blocks[:, ::2].swapaxes(-2, -1)
+    blocks[:, 1::2] -= blocks[:, 1::2].swapaxes(-2, -1)
+    mapped = joints.axis(raw)
+    expected_force, expected_tangent = mapped.pull(force, blocks[:, 0])
+    expected = mapped.polynomial(blocks, force)
+    assert expected.shape[1] == 7
+    work = sweep._workspace()
+    for i, e in enumerate(joints.elements):
+        work.raw[:] = work.local[:] = raw[e]
+        work.force[:] = force[e]
+        work.tangent[:] = blocks[e]
+        D, A = joints.D[i], joints.A[i]
+        slip = sweep._joint(work, D, A)
+        assert slip
+        np.testing.assert_allclose(work.local, mapped.local[e], rtol=1e-14, atol=1e-16)
+        assert sweep._pull(work, D, A, True, slip) == 7
+        np.testing.assert_allclose(work.pulled, expected[e], rtol=1e-14, atol=1e-15)
+        assert sweep._pull(work, D, A, False, slip) == 1
+        np.testing.assert_allclose(work.force, expected_force[e], rtol=1e-14, atol=1e-15)
+        np.testing.assert_allclose(work.pulled[0], expected_tangent[e], rtol=1e-14, atol=1e-15)
+
+
+def test_poles_need_orders_one_and_two():
+    population = tank(n=24).designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.005])})
+    case = ts.Case(name="vacuum", pressure=-40_000)
+    orders = (1, 2, 3)
+    table = population.solve(case, orders=orders)
+    for i, row in enumerate(table.iter_rows(named=True)):
+        check = population.design(i).solve(case).stability(orders=orders)
+        assert row["nonpositive_orders"] == list(check.nonpositive)
+        assert row["orders_positive"] == check.positive_definite
+
+
+@pytest.mark.parametrize("threads", [1, 4])
+def test_results_do_not_depend_on_threads_or_size(threads):
+    study = runpy.run_path(str(EXAMPLES.parents[2] / "benchmarks" / "assembly.py"))
+    population = study["population"](8, 35)
+
+    def solve(size):
+        return population.solve(study["cases"], probes=study["probes"], size=size, orders=range(8))
+
+    original = numba.get_num_threads()
+    try:
+        numba.set_num_threads(1)
+        expected = solve(1)
+        numba.set_num_threads(threads)
+        for size in (1, 7, 64):
+            table = solve(size)
+            assert table.equals(expected)
+            for name, dtype in table.schema.items():
+                if dtype.is_float():
+                    assert table[name].to_numpy().tobytes() == expected[name].to_numpy().tobytes()
+    finally:
+        numba.set_num_threads(original)
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="ru_maxrss units")
+def test_memory_does_not_grow_with_size():
+    # Warm the cache first. Both interpreters then solve the same 256 pairs.
+    study = runpy.run_path(str(EXAMPLES.parents[2] / "benchmarks" / "assembly.py"))
+    study["population"](40, 1).solve(study["cases"], orders=range(81))
+    script = """
+from assembly import cases, population, probes
+import resource, sys
+
+result = population(40, 128).solve(cases, orders=range(81), probes=probes, size=int(sys.argv[1]))
+assert result["converged"].all() and not result["orders_positive"].null_count()
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print(rss if sys.platform == 'darwin' else rss * 1024)
+"""
+
+    def peak(size):
+        return int(
+            subprocess.check_output(
+                [sys.executable, "-c", script, str(size)],
+                cwd=EXAMPLES.parents[2] / "benchmarks",
+                env=dict(os.environ, NUMBA_NUM_THREADS="4"),
+                timeout=180,
+            )
+        )
+
+    small = peak(32)
+    large = peak(256)
+    assert large - small < 60_000_000
 
 
 def test_population_fourier_screen_preserves_order_coverage_and_nonpositive_tangents():

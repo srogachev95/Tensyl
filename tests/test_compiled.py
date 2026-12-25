@@ -145,3 +145,35 @@ print(evaluate(4))
 
     assert evaluate(2) == "8"
     assert evaluate(3) == "12"
+
+
+def test_concurrent_tank_sweeps_match_serial():
+    pytest.importorskip("numba")
+    pytest.importorskip("polars")
+    script = """
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from assembly import cases, population, probes
+
+designs = population(4, 8)
+def solve():
+    return designs.solve(cases, probes=probes, size=7, orders=range(6))
+
+expected = solve()
+assert expected["converged"].all()
+ready = Barrier(4)
+def repeat(_):
+    ready.wait()
+    for _ in range(3):
+        assert solve().equals(expected)
+
+with ThreadPoolExecutor(4) as workers:
+    list(workers.map(repeat, range(4)))
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1] / "benchmarks",
+        env=dict(os.environ, NUMBA_NUM_THREADS="2", NUMBA_THREADING_LAYER="workqueue"),
+        check=True,
+        timeout=240,
+    )

@@ -189,23 +189,6 @@ def test_order_zero_and_modal_coefficients(rng, loaded):
     assert jax.config.x64_enabled == before
 
 
-def test_batched_elements(rng, loaded):
-    shape, ref, weights, abd, offset, pressure = loaded
-    q = rng.normal(scale=0.01, size=(3, 2, 12))
-    cases = [np.stack([a, 0.25 * a, 1.5 * a]) for a in (abd, offset, pressure)]
-    args = (q, shape, ref, weights, *cases)
-    f, K = kernel.batch_derivatives(*args)
-    residual = kernel.batch_residual(*args)
-    modal = kernel.batch_modal(*args)
-    for i, data in enumerate(zip(q, *cases, strict=True)):
-        element = (data[0], shape, ref, weights, *data[1:])
-        force, tangent = jax_reference.order_zero(*element)
-        check_operator(force, f[i])
-        check_operator(force, residual[i])
-        check_operator(tangent, K[i])
-        check_operator(jax_reference.modal(*element), modal[i])
-
-
 @pytest.mark.parametrize("rule", ["mean", "fixed", "variable"])
 def test_coupled_elements_and_initial_stress(rng, loaded, rule):
     shape, ref, weights, abd, offset, pressure = loaded

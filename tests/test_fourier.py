@@ -196,3 +196,64 @@ def test_real_rephasing_preserves_full_complex_work_and_rejects_arbitrary_coupli
         perturbed = op.coefficients.copy()
         perturbed[k, i, 0] = 1.0e-50
         assert real_coefficients(perturbed) is None
+
+
+def test_compiled_band_solves_and_failed_pivots():
+    from tensyl.shells.system import cholesky
+
+    rhs = np.array([2.0, 1.0, 4.0])
+    band = np.array([[3.0, 1.0], [4.0, -1.0], [3.0, 0.0]])
+    expected = np.linalg.solve([[3, 1, 0], [1, 4, -1], [0, -1, 3]], rhs)
+    solution = rhs.copy()
+    assert cholesky.factor(band) == 0
+    cholesky.solve(band, solution)
+    np.testing.assert_allclose(solution, expected)
+    band = np.array([[0.0, 1.0], [4.0, -1.0], [3.0, 0.0]])
+    assert cholesky.factor(band.copy()) == 1
+    assert cholesky.factor_complex(band.astype(complex)) == 1
+    solution = rhs.copy()
+    assert cholesky.pivoted(band, solution) == 0
+    np.testing.assert_allclose(solution, np.linalg.solve([[0, 1, 0], [1, 4, -1], [0, -1, 3]], rhs))
+    assert cholesky.pivoted(np.zeros_like(band), rhs.copy()) > 0
+    with pytest.raises(ValueError, match="contiguous band"):
+        cholesky.factor(band.astype(np.float32))
+    with pytest.raises(ValueError, match="contiguous band"):
+        cholesky.factor(np.asfortranarray(band))
+    with pytest.raises(ValueError, match="right-hand side"):
+        cholesky.solve(band, rhs[:2])
+
+
+@pytest.mark.parametrize("powers", [5, 7])
+@pytest.mark.parametrize("twist", [False, True])
+def test_compiled_scan_matches_constrained_polynomials(powers, twist):
+    from tensyl.shells.system import fourier, order_scan
+
+    model = sphere(4)
+    case = ts.Case(name="external", pressure=-100.0)
+    mesh = model._mesh
+    rng = np.random.default_rng(135)
+    n = mesh.size
+    width = model._band.width
+    orders = (0, 1, 2, 3, 4, 10)
+    restrictions = order_scan.constraints(model, (case,), orders)
+    band = rng.normal(size=(powers, width, n))
+    for k in range(powers):
+        band[k] /= 4**k
+        for d in range(width):
+            band[k, d, n - d :] = 0
+            if not twist:
+                same = mesh.azimuthal[d:] == mesh.azimuthal[: n - d]
+                band[k, d, : n - d][same == bool(k % 2)] = 0
+    band[0, 0] += 20
+    band[1::2, 0] = 0
+    checked = np.empty(len(orders), bool)
+    for scale in (0.0, 0.3, 0.6, 1.0, 2.0):
+        trial = band.copy()
+        trial[0, 0] -= 20 * scale
+        expected = fourier.nonpositive(
+            trial, orders, lambda i: fourier.restriction(model, case, i), mesh.azimuthal
+        )
+        assert not order_scan.scan(trial.transpose(0, 2, 1).copy(), restrictions, 0, checked)
+        assert tuple(np.array(orders)[checked]) == expected
+    band[0, 0, 10] = np.nan
+    assert order_scan.scan(band.transpose(0, 2, 1).copy(), restrictions, 0, checked)
