@@ -12,6 +12,8 @@ EXAMPLES = (
     "stage",
     "sleeve",
     "patterned",
+    "interstage",
+    "taper",
 )
 
 

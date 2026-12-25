@@ -608,17 +608,21 @@ class _Dumper(yaml.SafeDumper):
     yaml_implicit_resolvers = _Loader.yaml_implicit_resolvers
 
 
-def parse(data: str | Mapping, *, syntax: Literal["yaml", "json"] = "yaml") -> Study:
-    """Parse strict study data. The format identifier and unit declaration are required."""
+def _payload(data, syntax):
     if isinstance(data, Mapping):
-        return Study.model_validate(data)
+        return data
     if syntax == "json":
         payload = json.loads(data, object_pairs_hook=_unique)
     elif syntax == "yaml":
         payload = yaml.load(data, Loader=_Loader)
     else:
         raise ValueError("Choose syntax='json' or 'yaml'.")
-    return Study.model_validate(payload)
+    return payload
+
+
+def parse(data: str | Mapping, *, syntax: Literal["yaml", "json"] = "yaml") -> Study:
+    """Parse a legacy input without changing its original force measures."""
+    return Study.model_validate(_payload(data, syntax))
 
 
 def read(path: str | Path) -> Study:

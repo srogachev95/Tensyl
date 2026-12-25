@@ -1,0 +1,80 @@
+format: tensyl.study/v2
+id: cooled-taper
+units: SI
+angles: 8
+reference_temperature: 290
+materials:
+  alloy:
+    properties:
+      E: [[90, 74e9], [290, 70e9]]
+      nu: 0.3
+      density: 2700
+      alpha: [[90, 1.2e-5], [290, 2.2e-5]]
+    limits: {yield: [[90, 290e6], [290, 240e6]]}
+    conductivity: 120
+walls:
+  sheet: {kind: skin, material: alloy, dimensions: {thickness: 0.012}}
+  grid:
+    kind: orthogrid
+    material: alloy
+    side: outward
+    stringer_count: 48
+    dimensions:
+      skin_thickness: [[0, 0.009], [1, 0.011]]
+      total_height: 0.025
+      stringer_width: 0.004
+      ring_width: 0.004
+      ring_pitch: 0.1
+parts:
+  aft:
+    surface: {kind: head, radius: 1, depth: 0.6, end: start}
+    wall: sheet
+    elements: 3
+  barrel:
+    surface: {kind: cylinder, radius: 1, length: 2}
+    wall: sheet
+    elements: 4
+    features:
+      mount: {relative_to: end, value: -0.2}
+      left: {relative_to: mount, value: -0.05}
+      right: {relative_to: mount, value: 0.05}
+    bands:
+      reinforced: {start: left, end: right, wall: grid}
+  head:
+    surface: {kind: head, radius: 1, depth: 0.75, end: end, cut_radius: 0.8}
+    wall: sheet
+    elements: 3
+  adapter:
+    surface: {kind: cone, radius_start: 0.8, radius_end: 0.4, length: 0.4}
+    wall: grid
+    elements: 3
+  lid:
+    surface: {kind: head, radius: 0.4, depth: 0.3, end: end}
+    wall: sheet
+    elements: 3
+rings:
+  base: {sides: [aft.end, barrel.start]}
+  equator: {sides: [barrel.end, head.start]}
+  transition: {sides: [head.end, adapter.start], smooth: true}
+  thrust: {sides: [adapter.end, lid.start]}
+cavities:
+  tank: [aft, barrel, head, adapter, lid]
+supports:
+  barrel.mount: clamped
+probes:
+  interface: adapter.end
+actions:
+  engine: {at: thrust, measure: total, components: [-100000, 0, 0, 0]}
+temperatures:
+  cold:
+    boundaries:
+      bottom: {part: aft, value: 250}
+      middle: {part: barrel, value: [[0, 250], [1, 240]]}
+      shoulder: {part: head, value: 240}
+      taper: {part: adapter, value: 240}
+      end: {part: lid, value: 240}
+cases:
+  cooldown: {temperature: cold}
+  operating: {parent: cooldown, pressures: {tank: 300000}}
+  firing: {parent: operating, actions: {engine: 1}, buckling: true, stability: true}
+  alternative: {parent: operating, actions: {engine: 0.5}}

@@ -15,7 +15,7 @@ import yaml
 from pydantic import ValidationError
 
 from tensyl import __version__
-from tensyl.study import Study, example, parse, prepare, read, run, validate
+from tensyl.study import Drawing, Study, example, parse, prepare, read, run, validate
 from tensyl.study._examples import EXAMPLES
 from tensyl.study.runner import FORMAT
 
@@ -35,7 +35,8 @@ def _parser():
     select.add_argument("--sweep", required=True, help="sweep job name")
     select.add_argument("--candidate", type=int, required=True, help="global candidate ID")
     select.add_argument("--json", action="store_true", help="print normalized JSON")
-    sub.add_parser("schema", help="print the study JSON Schema")
+    schema = sub.add_parser("schema", help="print the study JSON Schema")
+    schema.add_argument("--version", choices=("v1", "v2"), default="v1")
     sub.add_parser("doctor", help="check the local installation")
     for name, explanation in [
         ("validate", "prepare the drawing and check references"),
@@ -124,6 +125,15 @@ def _summary(data):
     if "error" in data:
         return data["error"]["message"]
     lines = [f"{data['id']}    {data['units']}    {data['status']}"]
+    if data.get("format") == "tensyl.result/v2":
+        lines.append(f"{data['cells']} surface cells")
+        for name, row in data["jobs"].items():
+            lines.append(f"{name}    {row['status']}    {len(row.get('history', []))} samples")
+            if row.get("reason"):
+                lines.append(row["reason"])
+            for event in row.get("events", []):
+                lines.append(str(event))
+        return "\n".join(lines)
     a = data.get("assembly")
     if a:
         mass = a["mass"]
@@ -247,7 +257,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(parse(text).model_dump_json(indent=2) if args.json else text.rstrip())
             return 0
         if args.command == "schema":
-            print(json.dumps(Study.model_json_schema(), indent=2))
+            definition = Drawing if args.version == "v2" else Study
+            print(json.dumps(definition.model_json_schema(), indent=2))
             return 0
         if args.command == "doctor":
             print(json.dumps(_doctor(), indent=2))
@@ -261,6 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             spec = read(args.file)
         name = spec.id
         if args.command == "select":
+            if isinstance(spec, Drawing):
+                raise ValueError("Sweep selection is available on v1 studies.")
             try:
                 chosen = prepare(spec).candidate(args.sweep, args.candidate)
             except IndexError as exc:

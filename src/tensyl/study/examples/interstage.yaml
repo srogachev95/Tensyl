@@ -1,0 +1,77 @@
+format: tensyl.study/v2
+id: common-dome
+units: SI
+reference_temperature: 290
+angles: 8
+materials:
+  sheet:
+    properties: {E: 70e9, nu: 0.3, density: 2700, alpha: 2e-5}
+    limits: {yield: 250e6}
+    conductivity: 100
+walls:
+  skin: {kind: skin, material: sheet, dimensions: {thickness: 0.012}}
+parts:
+  skirt:
+    surface: {kind: cylinder, radius: 1, length: 1.2}
+    wall: skin
+    elements: 3
+  bottom:
+    surface: {kind: head, radius: 1, depth: 0.5, end: start}
+    wall: skin
+    elements: 3
+  lower:
+    surface: {kind: cylinder, radius: 1, length: 2}
+    wall: skin
+    elements: 3
+  common:
+    surface: {kind: head, radius: 1, depth: 0.6, end: start}
+    wall: skin
+    elements: 3
+  upper:
+    surface: {kind: cylinder, radius: 1, length: 2}
+    wall: skin
+    elements: 3
+  top:
+    surface: {kind: head, radius: 1, depth: 0.5, end: end}
+    wall: skin
+    elements: 3
+rings:
+  mount:
+    sides: [lower.start, bottom.end, skirt.end]
+    attachments:
+      skirt.end:
+        weld: {count: 4, angle: 0.7853981633974483, span: 1.3962634015954636}
+  middle: {sides: [lower.end, common.end, upper.start]}
+  cap: {sides: [upper.end, top.start]}
+supports: {skirt.start: clamped}
+cavities:
+  aft: [bottom, lower, common]
+  forward: [common, upper, top]
+thermal_joints:
+  contact:
+    sides: [lower.start, skirt.end]
+    arcs:
+      pad: {count: 4, angle: 0.7853981633974483, span: 1.3962634015954636, conductance: 3}
+temperatures:
+  cold:
+    conduct: true
+    boundaries:
+      base: {part: skirt, start: 0, end: 0, value: 290}
+      dome: {part: bottom, value: 270}
+      aft: {part: lower, value: 270}
+      wall: {part: common, value: 260}
+      forward: {part: upper, value: 260}
+      nose: {part: top, value: 260}
+actions:
+  payload: {at: cap, measure: total, components: [-1000, 0, 0, 0]}
+  eccentric: {at: cap, measure: per_radian, order: 1, components: [-127.323954, 0, 0, 0]}
+probes:
+  lowerLip: lower.start
+  skirtLip: skirt.end
+cases:
+  test: {actions: {payload: 1}, geometry: linear}
+  biased: {actions: {payload: 1, eccentric: 1}, geometry: linear}
+  chill: {temperature: cold}
+  aft_first: {parent: chill, pressures: {aft: 300000}}
+  both: {parent: aft_first, pressures: {forward: 300000}}
+  simultaneous: {parent: chill, pressures: {aft: 300000, forward: 300000}}

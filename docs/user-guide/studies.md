@@ -6,6 +6,10 @@ alone loses most of that information. Keep the questions beside the drawing in
 one local YAML or JSON file. The same file can contain several load cases and
 studies of nearby designs.
 
+For independent arc ties, holes, mapped temperatures or branches from a saved
+state, start with [the v2 surface drawing](drawings.md). This page describes
+the original v1 Fourier studies. Both formats use the same file reader.
+
 ```python
 from tensyl import study
 
