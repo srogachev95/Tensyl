@@ -156,6 +156,7 @@ def test_wider_mode_equation_is_a_separate_check():
     assert h["mode_residual"] >= 0
 
 
+@pytest.mark.slow
 def test_suction_first_loss_on_a_bonded_two_strip_shell():
     # The twofold equilibrium can lose stability in the odd family.
     material = ts.IsotropicMaterial(70e9, 0.33)
@@ -199,6 +200,7 @@ def test_suction_first_loss_on_a_bonded_two_strip_shell():
     assert ordinary.factor == pytest.approx(scan.factor, rel=0.006)
 
 
+@pytest.mark.slow
 def test_patterned_cap_refines_a_failed_load_step_before_a_turn():
     """A failed pressure increment must not masquerade as the first instability."""
     from dataclasses import replace

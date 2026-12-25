@@ -111,6 +111,7 @@ dev = [
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 testpaths = ["tests"]
+markers = ["slow: long-running nonlinear path checks included in the full suite"]
 
 [tool.ruff]
 line-length = 100

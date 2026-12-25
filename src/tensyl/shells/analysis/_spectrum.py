@@ -321,19 +321,26 @@ def screen(state, orders, accuracy):
 
         report = state.convergence
         controls = limits(accuracy or (report.limits if report else None))
-        history = []
-        for n in _cutoffs(controls, coupled=coupled):
+        from tensyl.shells.analysis._refinement import refine
+
+        def evaluate(n, previous, index):
             trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
             sample = state
             if coupled and trial != model.orders:
                 sample = model.fourier(trial).solve(state.case, loads=state.loads)
             result = screen(sample, trial, None)
+            return sample, result, trial
+
+        def compare(n, point, prior):
+            sample, result, trial = point
             status = {True: "positive", False: "nonpositive", None: "unresolved_follower"}[
                 result.positive_definite
             ]
-            row = _row(trial, None, history[-1] if history else None, status, False)
+            row = _row(trial, None, prior, status, False)
             row["equilibria"] = _state_check(sample, controls)
-            history.append(row)
+            return row
+
+        (_, result, _), history = refine(_cutoffs(controls, coupled=coupled), evaluate, compare)
         proof = _report(history, controls)
         if report and not report.resolved:
             proof = replace(proof, status=Status.UNRESOLVED_EQUILIBRIUM)

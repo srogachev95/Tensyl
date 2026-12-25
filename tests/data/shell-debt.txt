@@ -1,8 +1,5 @@
 # Existing exceptions only. Remove each entry with its owning change.
 complex analysis/_batch_probe.py `readings` is too complex (20 > 15)
-complex analysis/_refinement.py `_search_reason` is too complex (19 > 15)
-complex analysis/_stage_path.py `run` is too complex (28 > 15)
-complex analysis/_stage_path.py `search` is too complex (58 > 15)
 complex analysis/accuracy.py `automatic` is too complex (21 > 15)
 complex analysis/capability.py Path`__init__` is too complex (22 > 15)
 complex analysis/enrichment.py `enrich` is too complex (17 > 15)
@@ -60,7 +57,6 @@ private analysis.capability -> system._pressure
 private analysis.continuation -> element._kernel
 private analysis.continuation -> solve._newton
 private analysis.continuation -> system._band
-private analysis.continuation -> system._fourier
 private analysis.coupled -> solve._krylov
 private analysis.coupled -> solve._newton
 private analysis.coupled -> system._angular
@@ -124,6 +120,9 @@ private solve._batch -> system._band
 private solve._batch -> system._fourier
 private solve._krylov -> system._action
 private solve._newton -> system._band
+private solve.continuation -> system._band
+private solve.continuation -> system._fourier
+private solve.continuation -> system._spans
 private solve.metric -> element._harmonics
 private solve.metric -> system._band
 private solve.metric -> system._fourier

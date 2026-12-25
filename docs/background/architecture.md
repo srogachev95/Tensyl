@@ -45,6 +45,27 @@ can run without importing JAX or SciPy.
    repeats equilibrium along a path and tests more circumferential orders.
    Keep a tested bound, a bracketed loss and an unresolved search separate.
 
+## What the analyses share
+
+`shells/model.py` and `shells/solution.py` present the same calls for
+a shared node or an explicit ring. The Newton loop in `solve/_newton.py`
+compares dimensionless force and motion errors. The band and ring systems
+supply the constrained equations and the linear correction. The ring
+system also checks a backtracking step against a fixed residual norm.
+
+`solve/continuation.py` corrects an arc predictor in its original plane.
+The banded solver can use two right-hand sides and falls back to a pivoted
+border at a fold. Explicit ring equations retain the full sparse border.
+The common loss bisection in `analysis/loss.py` accepts signed evaluations
+in either load or arc coordinates. Each path controls its own load steps
+and retries. A rejected solve supplies no sign.
+
+`analysis/_refinement.py` compares successive angular windows, retaining
+the full result at the last level and the evidence for each earlier level.
+Prescribed search windows and adaptive equilibrium enrichment have different
+stopping rules. An unresolved preload can withhold a critical factor even
+when two successive mode calculations agree.
+
 The dependency checks in `tests/test_shell_architecture.py` include imports
 inside functions. The drawing, element and system layers must remain acyclic.
 The exceptions in `tests/data/shell-debt.txt` track existing dependencies and

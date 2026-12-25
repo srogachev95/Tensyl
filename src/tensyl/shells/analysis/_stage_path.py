@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import linalg
-from scipy.sparse import bmat, csc_matrix
 
 from tensyl.shells.analysis._spectrum import Spectrum, static_candidates
 from tensyl.shells.analysis.capability import Capability, Path, Point
+from tensyl.shells.analysis.loss import bisect
 from tensyl.shells.drawing.fluids import InventoryError
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.results.evidence import Evidence, Status
+from tensyl.shells.solve.continuation import correct, sparse_border
 from tensyl.shells.system._fourier import orders_tuple
 from tensyl.shells.system._spans import full_solve, reduce_field, symmetric
 
@@ -47,8 +48,8 @@ class Branch:
             raise ConvergenceError("Zero arc length.")
         normal = weight * delta / length
         target = y + ratio * delta
-        z = target.copy()
-        for i in range(18):
+
+        def evaluate(z, plane, i):
             q = (T @ z[:-1]).reshape(-1, model.width)
             case, loads = self.path.at(z[-1])
             e = model._evaluate(q, case, model._applied(case, loads), fill=self.fill)
@@ -56,23 +57,20 @@ class Branch:
             err = np.linalg.norm(r) / max(
                 np.linalg.norm(e.work.force), np.linalg.norm(e.applied), 1e-8
             )
-            plane = normal @ (z - target)
             if err < 1e-9 and abs(plane) < 1e-10:
-                return float(z[-1]), model.solution_type(
-                    model, case, loads, "nonlinear", q, i, float(err), None, evaluation=e
-                )
+                return (
+                    float(z[-1]),
+                    model.solution_type(
+                        model, case, loads, "nonlinear", q, i, float(err), None, evaluation=e
+                    ),
+                ), None
             c, other = self.path.at(z[-1] + 1.0)
             f = model._evaluate(q, c, model._applied(c, other), fill=self.fill)
             column = T.T @ (f.residual - e.residual)
-            B = bmat(
-                [
-                    [T.T @ e.tangent @ T, csc_matrix(column[:, None])],
-                    [csc_matrix(normal[None, :-1]), csc_matrix(normal[None, -1:])],
-                ],
-                format="csc",
-            )
-            z -= full_solve(B, np.r_[r, plane])
-        raise ConvergenceError("Arc corrector failed.")
+            delta = sparse_border(T.T @ e.tangent @ T, column, normal, np.r_[-r, plane])
+            return None, delta
+
+        return correct(target, normal, evaluate, 18)
 
 
 def _linearization(path, base):
@@ -281,9 +279,141 @@ def search(
     limit = target if audit and not continuation and method == "nonlinear" else 1.0
     result = Capability(test, method, requested, fixture=path.fixture, required=required)
     failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
-    previous_blocks = {}
+    try:
+        _run(Branch(path), result, scan, audit, steps, limit, continuation, tolerance)
+    except (*failures, InventoryError) as exc:
+        result.diagnostic = str(exc)
+        if result.event is None:
+            result.status = (
+                Status.INVALID_INVENTORY if isinstance(exc, InventoryError) else Status.UNRESOLVED
+            )
+        else:
+            result.findings.append("continuation_incomplete")
+    if any(m.order == max(requested) for m in result.modes):
+        result.findings.append("order_at_search_boundary")
+    if any(m.clustered for m in result.modes):
+        result.findings.append("unresolved_mode_cluster")
+    if any(
+        len(m.orders) > 1
+        and np.linalg.norm(m.amplitude[:, len(m.orders) - 1]) > 1.0e-3 * np.linalg.norm(m.amplitude)
+        for m in result.modes
+    ):
+        result.findings.append("coupled_basis_edge")
+    if len(result.modes) > 1:
+        result.findings.append("tied_orders")
+    return result
 
-    def inspect(factor, state, *, selected=scan, advance=False):
+
+def _bracket(branch, a, b, arc, inspect, result, tolerance):
+    def resolved(left, right):
+        return abs(left.factor - right.factor) <= min(tolerance, 1e-6) * max(
+            abs(right.factor), 1e-12
+        ) and (
+            not arc
+            or np.linalg.norm(right.state.q - left.state.q)
+            <= 1e-6 * max(np.linalg.norm(right.state.q), 1e-10)
+        )
+
+    def midpoint(left, right):
+        if arc:
+            f, state = branch.step(left, right, -0.5)
+        else:
+            f = (left.factor + right.factor) / 2
+            try:
+                state = branch.path.solve(f, left.state)
+            except ConvergenceError as exc:
+                result.rejected.append((f, str(exc)))
+                raise
+        point = inspect(f, state)
+        return point, point.losses
+
+    try:
+        a, b = bisect(a, b, midpoint, resolved, iterations=46)
+    except ConvergenceError:
+        if arc:
+            raise
+        return False
+    low = inspect(a.factor, a.state)
+    high = inspect(b.factor, b.state)
+    if low.losses:
+        raise ArithmeticError("Earlier loss detected in refinement. Reduce step size.")
+    _verify(result, low, high, fold=arc and 0 in high.losses)
+    return True
+
+
+def _advance(branch, result, a, b, limit, arc, step):
+    path = branch.path
+    failures = (ConvergenceError, ArithmeticError, np.linalg.LinAlgError)
+    ratio = 1.0
+    for attempt in range(18):
+        try:
+            if arc and a is not None:
+                f, s = branch.step(a, b, ratio)
+                if result.event is None and f > limit:
+                    f = limit
+                    s = path.solve(f, b.state)
+            else:
+                f = limit if b.factor + step >= limit * (1.0 - 1.0e-13) else b.factor + step
+                s = path.solve(f, b.state)
+            break
+        except failures as exc:
+            result.rejected.append((b.factor, str(exc)))
+            if arc:
+                ratio *= 0.5
+            else:
+                step *= 0.5
+                if a is not None and attempt >= 1:
+                    arc = True
+                    ratio = 0.5
+    else:
+        raise ConvergenceError("Load and arc refinements exhausted.")
+    return f, s, arc, step
+
+
+def _turn(branch, a, b, c, result, inspect):
+    path = branch.path
+    turn = b
+    # A secant bracket is well conditioned in path distance even
+    # when the load derivative vanishes.
+    left, right = a, c
+    for _ in range(20):
+        f1, s1 = branch.step(left, turn, -0.5)
+        f2, s2 = branch.step(turn, right, -0.5)
+        u = Point(f1, f1 * path.scale, s1, ())
+        v = Point(f2, f2 * path.scale, s2, ())
+        sign = np.sign(b.factor - a.factor)
+        if sign * (u.factor - turn.factor) > 0:
+            right, turn = turn, u
+        elif sign * (v.factor - turn.factor) > 0:
+            left, turn = turn, v
+        else:
+            left, right = u, v
+        if abs(left.factor - right.factor) < 1e-9 and np.linalg.norm(
+            right.state.q - left.state.q
+        ) < 1e-4 * np.linalg.norm(turn.state.q):
+            break
+    result.turns.append(inspect(turn.factor, turn.state))
+    if result.event is None and not c.losses:
+        raise ArithmeticError("Turning point has no verified stability crossing.")
+
+
+def _retry(c, b, result, arc, step, previous_blocks, inspect):
+    if not c.losses and result.history[-1]["static_candidates"]:
+        if "paired_static_candidate" not in result.findings:
+            result.findings.append("paired_static_candidate")
+        if arc or step < 1e-7:
+            raise ArithmeticError("Repeated static candidate needs a resolved bracket.")
+        # A chord can cut across a curved, nonsingular path. Rebuild
+        # both halves before accepting the interval or a signed bound.
+        previous_blocks.clear()
+        inspect(b.factor, b.state, advance=True)
+        return True
+    return False
+
+
+def _inspector(path, result, scan, audit, previous_blocks):
+    def inspect(factor, state, *, advance=False):
+        selected = scan
         if audit and result.event is None:
             audit(factor, state)
         spectrum = Spectrum(state)
@@ -317,165 +447,61 @@ def search(
         )
         return Point(factor, factor * path.scale, state, tuple(losses))
 
-    def bracket(branch, a, b, arc=False):
-        for _ in range(46):
-            width = abs(a.factor - b.factor)
-            if width <= min(tolerance, 1e-6) * max(abs(b.factor), 1e-12) and (
-                not arc
-                or np.linalg.norm(b.state.q - a.state.q)
-                <= 1e-6 * max(np.linalg.norm(b.state.q), 1e-10)
-            ):
-                break
-            if arc:
-                f, state = branch.step(a, b, -0.5)
-            else:
-                f = (a.factor + b.factor) / 2
-                try:
-                    state = path.solve(f, a.state)
-                except ConvergenceError as exc:
-                    # The high-load solution may lie on another branch.
-                    # Return to the last stable secant. A failed Newton
-                    # step supplies neither a negative mode nor a bound.
-                    result.rejected.append((f, str(exc)))
-                    return False
-            # A mode can restabilize before the upper sample, or Newton
-            # can switch branches. Never prune the other orders here.
-            mid = inspect(f, state)
-            if mid.losses:
-                b = mid
-            else:
-                a = mid
-        else:
-            raise ArithmeticError("Could not refine the first event.")
-        # Recheck all orders including those that were positive at the upper sample.
-        low = inspect(a.factor, a.state)
-        high = inspect(b.factor, b.state)
-        if low.losses:
-            raise ArithmeticError("Earlier loss detected in refinement. Reduce step size.")
-        _verify(result, low, high, fold=arc and 0 in high.losses)
-        return True
+    return inspect
 
-    def run(branch):
-        start = inspect(0.0, path.solve(0.0), advance=True)
-        if start.losses:
-            result.status = Status.UNSTABLE_PRELOAD
-            result.diagnostic = f"Preload is unstable or singular in {start.losses}."
+
+def _run(branch, result, scan, audit, steps, limit, continuation, tolerance):
+    path = branch.path
+    previous_blocks = {}
+    inspect = _inspector(path, result, scan, audit, previous_blocks)
+    start = inspect(0.0, path.solve(0.0), advance=True)
+    if start.losses:
+        result.status = Status.UNSTABLE_PRELOAD
+        result.diagnostic = f"Preload is unstable or singular in {start.losses}."
+        return
+    result.last_stable = start
+    if result.method == "linear":
+        _linear(path, start.state, scan, result)
+        return
+    _follow(start, branch, result, steps, limit, continuation, tolerance, inspect, previous_blocks)
+
+
+def _follow(start, branch, result, steps, limit, continuation, tolerance, inspect, previous_blocks):
+    a = None
+    b = start
+    step = min(1 / (steps * 2), limit / 2)
+    remaining = continuation
+    arc = False
+    interrupted = False
+    for _ in range(steps * 8 + continuation + 80):
+        if result.event is None and b.factor >= limit * (1.0 - 1e-13):
+            if interrupted:
+                raise ConvergenceError("A rejected event bracket remains unverified.")
+            result.status = Status.TESTED_BOUND
             return
-        result.last_stable = start
-        if method == "linear":
-            _linear(path, start.state, scan, result)
-            return
-        a = None
-        b = start
-        step = min(1 / (steps * 2), limit / 2)
-        remaining = continuation
-        arc = False
-        interrupted = False
-        for _ in range(steps * 8 + continuation + 80):
-            if result.event is None and b.factor >= limit * (1.0 - 1e-13):
-                if interrupted:
-                    raise ConvergenceError("A rejected event bracket remains unverified.")
-                result.status = Status.TESTED_BOUND
+        if result.event is not None:
+            if remaining <= 0:
                 return
-            if result.event is not None:
-                if remaining <= 0:
-                    return
-                remaining -= 1
-                arc = True
-            ratio = 1.0
-            for attempt in range(18):
-                try:
-                    if arc and a is not None:
-                        f, s = branch.step(a, b, ratio)
-                        if result.event is None and f > limit:
-                            f = limit
-                            s = path.solve(f, b.state)
-                    else:
-                        f = limit if b.factor + step >= limit * (1.0 - 1.0e-13) else b.factor + step
-                        s = path.solve(f, b.state)
-                    break
-                except failures as exc:
-                    result.rejected.append((b.factor, str(exc)))
-                    if arc:
-                        ratio *= 0.5
-                    else:
-                        step *= 0.5
-                        if a is not None and attempt >= 1:
-                            arc = True
-                            ratio = 0.5
-            else:
-                raise ConvergenceError("Load and arc refinements exhausted.")
-            c = inspect(f, s, advance=True)
-            if not c.losses and result.history[-1]["static_candidates"]:
-                if "paired_static_candidate" not in result.findings:
-                    result.findings.append("paired_static_candidate")
-                if arc or step < 1e-7:
-                    raise ArithmeticError("Repeated static candidate needs a resolved bracket.")
-                # A chord can cut across a curved, nonsingular path. Rebuild
-                # both halves before accepting the interval or a signed bound.
-                previous_blocks.clear()
-                inspect(b.factor, b.state, advance=True)
-                step *= 0.5
-                continue
-            if a is not None and (c.factor - b.factor) * (b.factor - a.factor) < 0:
-                turn = b
-                # A secant bracket is well conditioned in path distance even
-                # when the load derivative vanishes.
-                left, right = a, c
-                for _ in range(20):
-                    f1, s1 = branch.step(left, turn, -0.5)
-                    f2, s2 = branch.step(turn, right, -0.5)
-                    u = Point(f1, f1 * path.scale, s1, ())
-                    v = Point(f2, f2 * path.scale, s2, ())
-                    sign = np.sign(b.factor - a.factor)
-                    if sign * (u.factor - turn.factor) > 0:
-                        right, turn = turn, u
-                    elif sign * (v.factor - turn.factor) > 0:
-                        left, turn = turn, v
-                    else:
-                        left, right = u, v
-                    if abs(left.factor - right.factor) < 1e-9 and np.linalg.norm(
-                        right.state.q - left.state.q
-                    ) < 1e-4 * np.linalg.norm(turn.state.q):
-                        break
-                result.turns.append(inspect(turn.factor, turn.state))
-                if result.event is None and not c.losses:
-                    raise ArithmeticError("Turning point has no verified stability crossing.")
-            if result.event is None:
-                if c.losses:
-                    if not bracket(branch, b, c, arc):
-                        interrupted = True
-                        step *= 0.5
-                        if step < 1.0e-12:
-                            raise ConvergenceError("Event subdivision exhausted.")
-                        continue
-                else:
-                    result.last_stable = c
-            elif set(c.losses) != set(b.losses):
-                result.later.append(c)
-            a, b = b, c
-        raise ConvergenceError("Search step budget exhausted.")
-
-    try:
-        run(Branch(path))
-    except (*failures, InventoryError) as exc:
-        result.diagnostic = str(exc)
+            remaining -= 1
+            arc = True
+        f, s, arc, step = _advance(branch, result, a, b, limit, arc, step)
+        c = inspect(f, s, advance=True)
+        if _retry(c, b, result, arc, step, previous_blocks, inspect):
+            step *= 0.5
+            continue
+        if a is not None and (c.factor - b.factor) * (b.factor - a.factor) < 0:
+            _turn(branch, a, b, c, result, inspect)
         if result.event is None:
-            result.status = (
-                Status.INVALID_INVENTORY if isinstance(exc, InventoryError) else Status.UNRESOLVED
-            )
-        else:
-            result.findings.append("continuation_incomplete")
-    if any(m.order == max(requested) for m in result.modes):
-        result.findings.append("order_at_search_boundary")
-    if any(m.clustered for m in result.modes):
-        result.findings.append("unresolved_mode_cluster")
-    if any(
-        len(m.orders) > 1
-        and np.linalg.norm(m.amplitude[:, len(m.orders) - 1]) > 1.0e-3 * np.linalg.norm(m.amplitude)
-        for m in result.modes
-    ):
-        result.findings.append("coupled_basis_edge")
-    if len(result.modes) > 1:
-        result.findings.append("tied_orders")
-    return result
+            if c.losses:
+                if not _bracket(branch, b, c, arc, inspect, result, tolerance):
+                    interrupted = True
+                    step *= 0.5
+                    if step < 1.0e-12:
+                        raise ConvergenceError("Event subdivision exhausted.")
+                    continue
+            else:
+                result.last_stable = c
+        elif set(c.losses) != set(b.losses):
+            result.later.append(c)
+        a, b = b, c
+    raise ConvergenceError("Search step budget exhausted.")

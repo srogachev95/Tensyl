@@ -9,6 +9,7 @@ from tensyl.core._validation import positive_number
 from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
+from tensyl.shells.analysis.loss import bisect
 from tensyl.shells.analysis.stability import Mode, _mode
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.system._fourier import FourierTangent, orders_tuple
@@ -171,17 +172,21 @@ def first_loss(
     origin = left.point
     end = right.point
     branch = origin._branch
-    a, b = 0.0, end.step
-    while b - a > tol * max(abs(left.point.factor), abs(right.point.factor), 1.0e-10):
+
+    def midpoint(low, high):
+        a, b = low[0], high[0]
         mid = a + 0.5 * (b - a)
         if not a < mid < b:
             raise ArithmeticError("Cannot refine the stability interval at this precision.")
         p = branch.correct(origin, mid, path.tolerance, path.max_iterations)
         check = evaluate(p, distance + mid)
-        if check.sample.failed:
-            right, b = check, mid
-        else:
-            left, a = check, mid
+        return (mid, check), check.sample.failed
+
+    def resolved(low, high):
+        scale = max(abs(low[1].point.factor), abs(high[1].point.factor), 1e-10)
+        return high[0] - low[0] <= tol * scale
+
+    (_, left), (_, right) = bisect((0.0, left), (end.step, right), midpoint, resolved)
     turn = None
     if left.point.load_rate * right.point.load_rate <= 0.0:
         turn = branch.turn(origin, end, path.tolerance, path.max_iterations)

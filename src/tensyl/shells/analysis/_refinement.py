@@ -13,6 +13,25 @@ from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, label, pair_reason
 
 
+def refine(windows, solve, compare, *, stop=None):
+    """Solve each prescribed window and compare it with its immediate predecessor.
+
+    Keep only the latest full result and compact evidence for every level.
+    Some path tests must stop on an invalid inventory or unresolved solve.
+    """
+    history: list[Evidence] = []
+    current = None
+    for index, window in enumerate(windows):
+        current = solve(window, current, index)
+        row = compare(window, current, history[-1] if history else None)
+        history.append(row)
+        if stop is not None and stop(row):
+            break
+    if current is None:
+        raise ValueError("Choose at least one refinement window.")
+    return current, history
+
+
 def _audit(rows, control):
     """Retain the angular checks, releasing each assembled tangent after use."""
 
@@ -72,6 +91,29 @@ def _row(orders, value, prior, status, edge):
     )
 
 
+def _bound_reason(row, prior, coupled):
+    # A coupled stage records losses, not a measure of proximity to a loss.
+    # The signed endpoint remains a useful observation on the tested windows.
+    if coupled and "families" not in row:
+        return "tested_limit"
+    if coupled:
+        # The normalized tangent ratios already come from the chain search.
+        # A positive sign alone is weak evidence near a change of stability.
+        minima = [
+            min(
+                (r["ratio"] for point in h.get("families", []) for r in point["ratios"]),
+                default=np.nan,
+            )
+            for h in (prior, row)
+        ]
+        if any(not np.isfinite(v) or v <= 0 for v in minima):
+            return "tested_limit"
+        if min(minima) <= abs(minima[1] - minima[0]):
+            return "tested_limit"
+    if row.get("rejected") or prior.get("rejected"):
+        return "incomplete_path"
+
+
 def _search_reason(row, prior, control, screened):
     """Do not let a wider mode search certify the unchanged prestress field."""
     if not screened or prior is None:
@@ -88,26 +130,9 @@ def _search_reason(row, prior, control, screened):
     if coupled and not set(prior.get("equilibrium_orders", ())) < set(eq):
         return "fixed_prestress"
     if row.get("bound") is not None:
-        # A coupled stage records losses, not a measure of proximity to a loss.
-        # The signed endpoint remains a useful observation on the tested windows.
-        if coupled and "families" not in row:
-            return "tested_limit"
-        if coupled:
-            # The normalized tangent ratios already come from the chain search.
-            # A positive sign alone is weak evidence near a change of stability.
-            minima = [
-                min(
-                    (r["ratio"] for point in h.get("families", []) for r in point["ratios"]),
-                    default=np.nan,
-                )
-                for h in (prior, row)
-            ]
-            if any(not np.isfinite(v) or v <= 0 for v in minima):
-                return "tested_limit"
-            if min(minima) <= abs(minima[1] - minima[0]):
-                return "tested_limit"
-        if row.get("rejected") or prior.get("rejected"):
-            return "incomplete_path"
+        why = _bound_reason(row, prior, coupled)
+        if why:
+            return why
     if (
         coupled
         and row.get("repeat", 1) > 1
@@ -251,19 +276,24 @@ def mode_check(state, control, solve):
     report = getattr(state, "convergence", None)
     control = limits(control or (report.limits if report else None))
     retained = getattr(state.model, "orders", (0,))
-    history = []
-    for n in _cutoffs(control):
+
+    def evaluate(n, previous, index):
         orders = tuple(sorted(set(range(n + 1)) | set(retained)))
-        result = solve(orders)
+        return orders, solve(orders)
+
+    def compare(n, current, prior):
+        orders, result = current
         value = result.reciprocal if hasattr(result, "reciprocal") else result.ratio
         edge = (
             sum(v for k, v in zip(result.orders, result.energy_fractions, strict=True) if k >= n)
             > control.work
         )
-        row = _row(orders, value, history[-1] if history else None, "spectrum", edge)
+        row = _row(orders, value, prior, "spectrum", edge)
         row["equilibrium_orders"] = list(retained)
         row["quantity"] = "reciprocal" if hasattr(result, "reciprocal") else "stability_ratio"
-        history.append(row)
+        return row
+
+    (_, result), history = refine(_cutoffs(control), evaluate, compare)
     checks = (
         [report.history[-1]]
         if report and report.limits.guard >= control.guard
@@ -365,8 +395,8 @@ def capability(model, test, control, options):
         or any(getattr(a, "order", 0) or getattr(a, "pattern", None) for a in actions)
     )
     required = max(model.orders[-1], *(getattr(a, "order", 0) for a in actions))
-    history = []
-    for n in _cutoffs(control, required, coupled=coupled):
+
+    def evaluate(n, previous, index):
         orders = tuple(range(n + 1))
         checks = []
         current = (
@@ -375,12 +405,16 @@ def capability(model, test, control, options):
             else model
         )
         settings = options.copy()
-        if history and settings["method"] == "nonlinear":
+        if index and settings["method"] == "nonlinear":
             settings["steps"] *= 2
         result = search(current, test, orders=orders, audit=_audit(checks, control), **settings)
+        return orders, current, result, checks
+
+    def compare(n, sample, prior):
+        orders, current, result, checks = sample
         edge = bool({"order_at_search_boundary", "coupled_basis_edge"} & set(result.findings))
         estimate = result.prediction if result.method == "linear" else result.critical
-        row = _row(orders, estimate, history[-1] if history else None, result.status, edge)
+        row = _row(orders, estimate, prior, result.status, edge)
         row.update(
             bracket=result.bracket,
             bound=result.bound,
@@ -398,16 +432,15 @@ def capability(model, test, control, options):
             mode_residual=max((m.residual for m in result.modes), default=0.0),
             mode_unique=len(result.modes) == 1 and not result.modes[0].clustered,
         )
-        history.append(row)
         point = result.event or result.last_stable
         if point is not None:
             state = point.state
             row["equilibrium_orders"] = list(state.model.orders)
             if coupled:
                 row["equilibria"] = checks
-                if current.space.knots and len(history) > 1:
+                if current.space.knots and prior is not None:
                     stride = symmetry(model, actions)[0] or 1
-                    added = orders[len(history[-2]["orders"]) :]
+                    added = orders[len(prior["orders"]) :]
                     families = {min(n % stride, (-n) % stride) for n in added}
                     row["growth"] = len(families) == stride // 2 + 1
                     if result.modes:
@@ -422,8 +455,14 @@ def capability(model, test, control, options):
                     case, applied = path.at(1.0)
                     trial = state.model.solve(case, loads=applied, geometry="linear")
                     row["equilibria"].extend(_state_check(trial, control))
-        if result.status in ("unresolved", "invalid_inventory"):
-            break
+        return row
+
+    (_, _, result, _), history = refine(
+        _cutoffs(control, required, coupled=coupled),
+        evaluate,
+        compare,
+        stop=lambda row: row.outcome in ("unresolved", "invalid_inventory"),
+    )
     result.convergence = _report(history, control)
     if not result.convergence.resolved and result.status not in (
         "invalid_inventory",
@@ -452,56 +491,91 @@ def _basis(base, loads, control, maximum):
 
 
 def path_check(base, increment, control, options, orders, required_factor=None):
-    from tensyl.shells.analysis.stability import search
-
     control = limits(control)
     loads = (*options["loads"], *options["preload_loads"])
     stride, _, required = symmetry(base, loads)
-    history = []
-    progress(required_factor, options["max_factor"])
-    if required_factor is not None and orders is None:
-        options["max_factor"] = required_factor
     if orders is not None:
         requested = tuple(sorted(orders))
         if not requested:
             raise ValueError("Choose at least one trial order.")
-        windows = [requested]
+        windows = [(max(requested), requested)]
     else:
         minimum = max(stride, *required) if required else stride
-        windows = [tuple(range(n + 1)) for n in _cutoffs(control, minimum)]
-    for trial in windows:
-        model = _basis(base, loads, control, max(trial))
-        if history:
-            options["intervals"] *= 2
+        windows = [(n, tuple(range(n + 1))) for n in _cutoffs(control, minimum)]
+    return _paths(
+        lambda n: _basis(base, loads, control, n),
+        increment,
+        control,
+        options,
+        required_factor,
+        windows,
+        explicit=orders is not None,
+    )
+
+
+def fixed_path(model, increment, accuracy, options, required_factor=None):
+    """Enlarge all perturbation families on a prescribed equilibrium basis."""
+    control = limits(accuracy)
+    windows = [(n, tuple(sorted(set(range(n + 1)) | set(model.orders)))) for n in _cutoffs(control)]
+    return _paths(
+        lambda n: model, increment, control, options, required_factor, windows, fixed=True
+    )
+
+
+def _paths(prepare, increment, control, options, required, windows, *, fixed=False, explicit=False):
+    from tensyl.shells.analysis._coupled_path import scan
+    from tensyl.shells.analysis.stability import search
+
+    progress(required, options["max_factor"])
+
+    def evaluate(window, previous, index):
+        n, orders = window
+        model = prepare(n)
+        settings = dict(options, intervals=options["intervals"] * 2**index)
+        if required is not None and not explicit:
+            settings["max_factor"] = required
         checks = []
-        if model is base:
-            args = {k: v for k, v in options.items() if k not in ("loads", "preload_loads")}
-            result = search(base, increment, orders=trial, **args)
-            edge = any(m.order == max(trial) for m in result.modes)
-        else:
-            result = model.buckling(
+        if model.coupled:
+            if not fixed:
+                settings.update(
+                    cyclic=model.repeats > 1,
+                    equilibrium_tolerance=control.force,
+                    angles=None,
+                    solver="direct",
+                )
+            result = scan(
+                model,
                 increment,
-                orders=trial,
-                cyclic=model.repeats > 1,
-                equilibrium_tolerance=control.force,
-                _audit=_audit(checks, control) if orders is None else None,
-                **options,
+                orders=orders,
+                audit=None if explicit else _audit(checks, control),
+                **settings,
             )
-            check = result.upper_check or result.lower_check
-            edge = bool(result.upper_check) and check.dominant_order == max(trial)
-        if orders is not None:
-            return replace(result, required_factor=required_factor)
-        row = _row(trial, result.factor, history[-1] if history else None, result.status, edge)
+            edge = bool(result.upper_check) and result.upper_check.dominant_order >= n
+        else:
+            settings.pop("loads")
+            settings.pop("preload_loads")
+            result = search(model, increment, orders=orders, **settings)
+            edge = any(m.order == n for m in result.modes)
+        return result, model, checks, edge
+
+    if explicit:
+        result, _, _, _ = evaluate(windows[0], None, 0)
+        return replace(result, required_factor=required)
+
+    def compare(window, current, prior):
+        _, trial = window
+        result, model, checks, edge = current
+        row = _row(trial, result.factor, prior, result.status, edge)
         _record_path(row, result, checks)
-        space = getattr(model, "space", None)
-        if history and space and space.knots:
+        if prior and model.space and model.space.knots:
             if (witness := getattr(result, "upper_check", None)) is not None:
                 _mode_guard(row, result.upper_state, witness, control)
-            stride = space.repeat
-            row["growth"] = len(trial) - len(history[-1]["orders"]) >= stride
-        row["equilibrium_orders"] = list(getattr(model, "orders", (0,)))
-        history.append(row)
-    return replace(result, convergence=_report(history, control), required_factor=required_factor)
+            row["growth"] = len(trial) - len(prior["orders"]) >= model.space.repeat
+        row["equilibrium_orders"] = list(model.orders)
+        return row
+
+    (result, _, _, _), history = refine(windows, evaluate, compare)
+    return replace(result, convergence=_report(history, control), required_factor=required)
 
 
 def trace_check(base, increment, control, options):
@@ -514,16 +588,20 @@ def trace_check(base, increment, control, options):
         return trace(base, increment, **options)
     stride = stride or 1
     cap = min(control.max_order // stride, control.max_pairs)
-    prior = None
-    history = []
-    for count in sorted({max(1, cap // 2, max(required, default=0) // stride), cap}):
+    windows = sorted({max(1, cap // 2, max(required, default=0) // stride), cap})
+
+    def evaluate(count, previous, index):
         model = _basis(base, loads, control, count * stride)
-        path = replace(model.trace(increment, **options), _prior=prior)
-        prior = path
+        return model, replace(
+            model.trace(increment, **options), _prior=previous[1] if previous else None
+        )
+
+    def compare(count, current, prior):
+        model, path = current
         row = _row(
             model.orders,
             path.turns[0].factor if path.turns else path.points[-1].factor,
-            history[-1] if history else None,
+            prior,
             path.status,
             path.status == "step_too_small",
         )
@@ -533,51 +611,17 @@ def trace_check(base, increment, control, options):
             for p in (*path.points, *path.turns)
             for check in _state_check(p.solution(), control)
         ]
-        history.append(row)
+        return row
+
+    (_, path), history = refine(windows, evaluate, compare)
     return replace(path, convergence=_report(history, control))
-
-
-def fixed_path(model, increment, accuracy, options, required_factor=None):
-    """Enlarge all perturbation families on a prescribed equilibrium basis."""
-    from tensyl.shells.analysis._coupled_path import scan
-
-    control = limits(accuracy)
-    progress(required_factor, options["max_factor"])
-    if required_factor is not None:
-        options["max_factor"] = required_factor
-    history = []
-    for n in _cutoffs(control):
-        trial = tuple(sorted(set(range(n + 1)) | set(model.orders)))
-        checks = []
-        if history:
-            options["intervals"] *= 2
-        result = scan(model, increment, orders=trial, audit=_audit(checks, control), **options)
-        check = result.upper_check or result.lower_check
-        row = _row(
-            trial,
-            result.factor,
-            history[-1] if history else None,
-            result.status,
-            bool(result.upper_check) and check.dominant_order >= n,
-        )
-        _record_path(row, result, checks)
-        space = getattr(model, "space", None)
-        if history and space and space.knots:
-            if (witness := getattr(result, "upper_check", None)) is not None:
-                _mode_guard(row, result.upper_state, witness, control)
-            stride = space.repeat
-            row["growth"] = len(trial) - len(history[-1]["orders"]) >= stride
-        row["equilibrium_orders"] = list(model.orders)
-        history.append(row)
-    return replace(result, convergence=_report(history, control), required_factor=required_factor)
 
 
 def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
     """Independently enlarge perturbations and recheck all accepted points and subdivisions."""
     from tensyl.shells.analysis.path_stability import first_loss
 
-    history = []
-    for n in _cutoffs(control):
+    def evaluate(n, previous, index):
         current = path._prior if n != control.max_order and path._prior else path
         model = current.points[0]._branch.model
         retained = getattr(model, "orders", (0,))
@@ -592,10 +636,14 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             cyclic,
             audit=_audit(checks, control),
         )
+        return result, model, trial, checks, retained
+
+    def compare(n, point, prior):
+        result, model, trial, checks, retained = point
         row = _row(
             trial,
             result.factor,
-            history[-1] if history else None,
+            prior,
             result.status,
             any(getattr(m, "order", getattr(m, "dominant_order", None)) == n for m in result.modes),
         )
@@ -607,7 +655,7 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
             mode_order=result.order,
             mode_unique=result.order is not None,
         )
-        if history and getattr(model, "space", None) and model.space.knots:
+        if prior and getattr(model, "space", None) and model.space.knots:
             if result.after:
                 errors = []
                 for mode in result.modes:
@@ -615,8 +663,10 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
                     errors.append(row["mode_residual"])
                 if errors:
                     row.update(mode_errors=errors, mode_residual=max(errors))
-            row["growth"] = len(trial) - len(history[-1]["orders"]) >= model.repeats
-        history.append(row)
+            row["growth"] = len(trial) - len(prior["orders"]) >= model.repeats
+        return row
+
+    (result, _, _, _, _), history = refine(_cutoffs(control), evaluate, compare)
     proof = _report(history, control)
     if path.convergence and not path.convergence.resolved:
         # A strict warning beyond the first crossing still belongs to the

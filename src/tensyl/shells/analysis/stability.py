@@ -16,6 +16,7 @@ from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
 from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.analysis.accuracy import Convergence
+from tensyl.shells.analysis.loss import bisect
 from tensyl.shells.drawing.loads import Case, ConvergenceError
 from tensyl.shells.element._mesh import Mesh
 from tensyl.shells.results.evidence import Status
@@ -379,15 +380,22 @@ def _bracket(test, max_factor, intervals, rtol, *, start=0.0):
             break
     else:
         return lo, None, positive, None, (), tuple(rejected)
-    while hi - lo > tolerance * hi:
-        mid = lo + (hi - lo) / 2.0
-        if mid in (lo, hi):
+
+    def midpoint(a, b):
+        nonlocal positive, lo
+        lo, positive, _ = a
+        mid = lo + (b[0] - lo) / 2
+        if mid in (lo, b[0]):
             raise ArithmeticError("Load bracket cannot be refined in double precision.")
-        mid, trial, bad = advance(mid)
-        if bad:
-            hi, negative, failed = mid, trial, bad
-        else:
-            lo, positive = mid, trial
+        point = advance(mid)
+        return point, point[2]
+
+    (lo, positive, _), (hi, negative, failed) = bisect(
+        (lo, positive, ()),
+        (hi, negative, failed),
+        midpoint,
+        lambda a, b: b[0] - a[0] <= tolerance * b[0],
+    )
     return lo, hi, positive, negative, failed, tuple(rejected)
 
 

@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.sparse import bmat, csc_matrix, diags
-from scipy.sparse.linalg import splu
 
 from tensyl.core._validation import positive_number
 from tensyl.shells.analysis._coupled_path import _scale
@@ -23,8 +21,9 @@ from tensyl.shells.drawing.loads import Case, ConvergenceError, RingAction
 from tensyl.shells.element import _kernel
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.solve._newton import Equilibrium, controls
+from tensyl.shells.solve.continuation import border as _border
+from tensyl.shells.solve.continuation import correct
 from tensyl.shells.system._band import solve
-from tensyl.shells.system._fourier import positive
 from tensyl.walls.state import _readonly
 
 if TYPE_CHECKING:
@@ -148,48 +147,6 @@ class EquilibriumPath[S: Solution]:
                     for field_name in ("u", "theta", "side", "fiber", "member"):
                         data[f"{name}.{field_name}"].append(getattr(probe, field_name))
         return pl.DataFrame(data)
-
-
-def _sparse_border(K, column, row, rhs):
-    """Pivot the whole border if the structural block is singular at a fold."""
-    diagonals = range(1 - len(K), len(K))
-    A = diags([K[abs(i)] for i in diagonals], diagonals, shape=(len(column),) * 2, format="csc")
-    matrix = bmat(
-        [
-            [A, csc_matrix(column[:, None])],
-            [csc_matrix(row[None, :-1]), csc_matrix(row[-1:].reshape(1, 1))],
-        ],
-        format="csc",
-    )
-    # Natural ordering keeps the two dense borders last in an otherwise
-    # narrow meridian matrix. Sparse LU can pivot the force equations.
-    try:
-        return splu(matrix, permc_spec="NATURAL").solve(rhs)
-    except RuntimeError as exc:
-        raise ConvergenceError(
-            "Singular continuation equations. Check for a branch point."
-        ) from exc
-
-
-def _border(K, column, row, force, plane):
-    """Solve the augmented equilibrium using one band factor and two right sides."""
-    try:
-        both, pd = solve(K, np.column_stack((force, column)))
-        u, v = both.T
-        denominator = row[-1] - row[:-1] @ v
-        if denominator != 0 and np.all(np.isfinite(both)):
-            rate = (plane - row[:-1] @ u) / denominator
-            dq = u - rate * v
-            # At a simple fold the two large particular solutions can
-            # cancel. Switch to a pivoted border before losing accuracy.
-            size = max(np.linalg.norm(u), abs(rate) * np.linalg.norm(v))
-            if np.all(np.isfinite(dq)) and size <= 1e5 * max(
-                np.linalg.norm(dq), np.finfo(float).tiny
-            ):
-                return np.r_[dq, rate], pd
-    except np.linalg.LinAlgError:
-        pass
-    return _sparse_border(K, column, row, np.r_[force, plane]), positive(K)
 
 
 class _Branch:
@@ -368,15 +325,15 @@ class _Branch:
 
     def correct(self, origin, step, tolerance, max_iterations):
         predicted = origin._x + step * origin._t
-        x = predicted.copy()
         row = self.weights * origin._t
-        for i in range(1, max_iterations + 1):
+
+        def evaluate(x, plane, iteration):
             _, q, F, K = self._system(x)
             F[self.band.fixed] = 0.0
             residual = float(np.max(abs(F / self.scale)) / (self.force_scale or 1.0))
             column = self._column(q, K)
             band = self.band.assemble(K)
-            delta, pd = _border(band, column, row, -F, float(row @ (predicted - x)))
+            delta, pd = _border(band, column, row, -F, plane)
             correction = max(
                 abs(delta[-1]), float(np.max(abs(delta[:-1] * self.scale))) / self.base._length
             )
@@ -389,18 +346,19 @@ class _Branch:
                     float(x[-1]),
                     float(tangent[-1]),
                     step,
-                    i,
+                    iteration + 1,
                     residual,
                     float(correction),
                     pd,
                     _readonly(x),
                     _readonly(tangent),
                     self,
-                )
-            x += delta
-            if not self.norm(x - predicted) <= 0.5 * step:
-                raise ConvergenceError("Correction exceeded half a predictor step.")
-        raise ConvergenceError("Continuation correction did not converge.")
+                ), None
+            return None, delta
+
+        return correct(
+            predicted, row, evaluate, max_iterations, radius=lambda dx: self.norm(dx) <= 0.5 * step
+        )
 
     def turn(self, left, right, tolerance, max_iterations):
         points = {0.0: left, right.step: right}
