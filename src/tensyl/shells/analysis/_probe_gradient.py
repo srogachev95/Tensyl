@@ -92,27 +92,24 @@ def _direct(probe, state, keys, derivatives, temperature, dz):
     return result
 
 
-def _pullback(location, system, gradient):
+def _nodal(location, q, phi, linear, gradient):
     """Pull a physical reading through the metric, Fourier pair and one-sided shape."""
     p = location.probe
     shape = location.shape
     ref = location.reference
-    waves = system.model.orders if system.coupled else (0,)
-    phi = system.model.space.at(p.theta) if system.coupled else _harmonics.basis(waves, p.theta)
-    q = system.physical[location.element].reshape(12, -1)
     local = _harmonics.fields(np.einsum("ijk,kw->ijw", shape, q), phi, np)
     if ref[0] == 0.0:
         # Smooth axisymmetric limit used by solution._strain. General
         # Fourier values at the axis have already been rejected by at().
         g = np.zeros((6, 3))
-        du = local[1] if not system.linear else np.zeros(3)
+        du = local[1] if not linear else np.zeros(3)
         g[1] = (gradient[0] + gradient[1]) * (du + np.array([0.0, ref[2], 0.0]))
         g[2, 0] = (gradient[3] + gradient[4]) * ref[2]
     else:
         # Complex step only on the smooth 18-component physical map.
         # No differencing of large nonlinear solutions or iterative traces.
         step = 1.0e-24
-        point = np.zeros_like(local) if system.linear else local
+        point = np.zeros_like(local) if linear else local
         field = point + 1j * step * np.eye(18).reshape(18, 6, 3)
         eta, _ = measures(field, ref)
         g = (eta.imag @ gradient / step).reshape(6, 3)
@@ -121,8 +118,22 @@ def _pullback(location, system, gradient):
     nodal = np.einsum("ijk,ij,w->kw", shape, g[:3], phi[0])
     nodal += np.einsum("ijk,ij,w->kw", shape[:2], g[3:5], phi[1])
     nodal += np.einsum("ijk,ij,w->kw", shape[:1], g[5:], phi[2])
+    return nodal
+
+
+def _pullback(location, system, gradient, state):
+    model = system.model
+    p = location.probe
+    if system.coupled:
+        t = system.state._station_angles(
+            model.assembly.parts[p.part], state.radius, p.theta, state.region
+        )
+        phi = model.space.at(t)
+    else:
+        phi = _harmonics.basis((0,), p.theta)
+    q = system.physical[location.element].reshape(12, -1)
     force = np.zeros_like(system.physical)
-    force[location.element] = nodal.ravel()
+    force[location.element] = _nodal(location, q, phi, system.linear, gradient).ravel()
     return system.scatter(force)
 
 
@@ -145,7 +156,23 @@ def reading(location, system, keys, derivatives):
     value = float(p._read(state))
     g, dz = _section(p, state, value)
     direct = _direct(p, state, keys, derivatives, g[6], dz)
-    row = _pullback(location, system, g[:6])
+    row = _pullback(location, system, g[:6], state)
     if "extension" in keys:
         direct[keys.index("extension")] = row[-6 * system.width]
     return value, direct, row
+
+
+def ring_reading(location, solution, mapping):
+    """Differentiate the probe at fixed drawing through the installed ring map."""
+    p = location.probe
+    model = solution.model
+    state = solution.at(p.part, u=p.u, theta=p.theta, side=p.side, region=p.region)
+    value = float(p._read(state))
+    gradient, _ = _section(p, state, value)
+    t = solution._station_angles(model.assembly.parts[p.part], state.radius, p.theta, state.region)
+    phi = model.space.at(t)
+    q = mapping.local[location.element]
+    nodal = _nodal(location, q, phi, solution.geometry == "linear", gradient[:6])
+    raw = np.zeros_like(mapping.raw)
+    raw[model._mesh.indices[location.element]] = nodal
+    return value, raw.ravel()

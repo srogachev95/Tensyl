@@ -94,6 +94,11 @@ class Solution(FieldQueries):
                 return mesh.joints.harmonic(raw, model._phi, model.space.project).local
         return raw[..., 0] if model.width == 1 else raw
 
+    def _station_angles(self, shell, radius, angles, region):
+        if self.model.width > 1 and self.model.space.knots:
+            return _angular.side_angles(shell.regions, radius, angles, region)
+        return angles
+
     def at(
         self,
         part: str,
@@ -124,11 +129,7 @@ class Solution(FieldQueries):
         else:
             if np.any(ref[:, 0, 0] == 0):
                 raise ValueError("Sample coupled strains away from the exact pole.")
-            t = (
-                _angular.side_angles(shell.regions, pos.radius, angles, region)
-                if model.space.knots
-                else angles
-            )
+            t = self._station_angles(shell, pos.radius, angles, region)
             v = np.einsum("aijk,akm->aijm", shape[:, 0], q)
             eta, value = _harmonics.response(v, ref[:, 0], model.space, t.ravel(), self.geometry)
         disp = value[:, 0, :].reshape(coords.shape + (3,))
@@ -469,9 +470,7 @@ class Solution(FieldQueries):
         if self.model.is_graph:
             from tensyl.shells.analysis._stage_gradient import linearize as graph_linearize
 
-            if method not in ("auto", "direct"):
-                raise ValueError("Use direct sensitivity solves for a stage.")
-            return graph_linearize(self, probes, wrt, step)
+            return graph_linearize(self, probes, wrt, step, method)
         from tensyl.shells.analysis.sensitivity import linearize
 
         return linearize(self, probes, wrt=wrt, method=method)

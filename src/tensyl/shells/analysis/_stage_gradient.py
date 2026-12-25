@@ -7,7 +7,9 @@ from dataclasses import replace
 import numpy as np
 from scipy.sparse.linalg import splu
 
-from tensyl.shells.analysis.sensitivity import Linearization
+from tensyl.shells.analysis._batch_probe import locate
+from tensyl.shells.analysis._probe_gradient import ring_reading
+from tensyl.shells.analysis.sensitivity import Linearization, direction
 from tensyl.shells.drawing.fluids import Pressure
 from tensyl.shells.results.probe import Probe
 from tensyl.walls.state import _readonly
@@ -75,7 +77,29 @@ def _perturb(state, key, delta):
     return replace(state, case=replace(case, cavities=fluids))
 
 
-def linearize(state, probes, wrt, step):
+def _probe_rows(state, probes, T):
+    mapping = state.evaluation.mapping
+    points = locate(state.model, probes, lands=state.model.assembly.parts)
+    rows = [ring_reading(point, state, mapping) for point in points.values()]
+    values, gradients = zip(*rows, strict=True)
+    J = mapping.derivative() @ T
+    return np.array(values), np.array(gradients) @ J
+
+
+def _redistribution(tangent, G, R, method):
+    """The derivative of follower pressure need not be symmetric."""
+    adjoint = method == "adjoint"
+    rhs = G.T if adjoint else -R
+    lu = splu(tangent)
+    x = lu.solve(rhs, trans="T" if adjoint else "N")
+    error = (tangent.T if adjoint else tangent) @ x - rhs
+    norm = np.linalg.norm(rhs, axis=0)
+    residual = float(np.max(np.linalg.norm(error, axis=0) / np.where(norm > 0, norm, 1.0)))
+    correction = -x.T @ R if adjoint else G @ x
+    return correction, residual
+
+
+def linearize(state, probes, wrt, step, method):
     """Solve R_q dq/dx = -R_x with the installed tangent and fixed constraints.
 
     Center the partial derivatives of the full assembled residual and
@@ -99,11 +123,10 @@ def linearize(state, probes, wrt, step):
         raise ValueError("Use a relative derivative step between zero and one.")
     T, _ = model.coordinates.restriction(model.space.constraints, model.boundary.check(state.case))
     tangent = (T.T @ state.evaluation.tangent @ T).tocsc()
-    lu = splu(tangent)
-    values = np.array([p(state) for p in probes.values()])
-    jac = np.empty((len(values), len(keys)))
-    direct = np.empty_like(jac)
-    error = 0.0
+    method = direction(method, len(probes), len(keys))
+    values, G = _probe_rows(state, probes, T)
+    direct = np.empty((len(values), len(keys)))
+    R = np.empty((T.shape[1], len(keys)))
 
     def read(s):
         return np.array([p(s) for p in probes.values()])
@@ -141,31 +164,21 @@ def linearize(state, probes, wrt, step):
                 raise ValueError(f"A moving region edge crosses {p!r}.")
         a, b = _trial(left, minus, state.q), _trial(right, plus, state.q)
         direct[:, j] = (read(b) - read(a)) / (2 * h)
-        rhs = T.T @ (a.evaluation.residual - b.evaluation.residual) / 2
-        delta = lu.solve(rhs)
-        error = max(
-            error,
-            float(
-                np.linalg.norm(tangent @ delta - rhs)
-                / max(np.linalg.norm(rhs), np.finfo(float).tiny)
-            ),
-        )
-        dq = (T @ delta).reshape(state.q.shape)
-        jac[:, j] = (
-            read(_trial(right, plus, state.q + dq)) - read(_trial(left, minus, state.q - dq))
-        ) / (2 * h)
-    if not np.isfinite(jac).all() or error > 1.0e-6:
+        R[:, j] = T.T @ (b.evaluation.residual - a.evaluation.residual) / (2 * h)
+    correction, error = _redistribution(tangent, G, R, method)
+    jac = direct + correction
+    if not np.isfinite(jac).all() or not np.isfinite(error) or error > 1.0e-6:
         raise ArithmeticError("Unresolved sensitivity solve.")
     return Linearization(
         state.case.name,
         tuple(probes),
         keys,
-        "direct",
+        method,
         error,
         state.positive_definite,
         _readonly(np.array([parameters[k] for k in keys])),
         _readonly(values),
         _readonly(direct),
-        _readonly(jac - direct),
+        _readonly(correction),
         _readonly(jac),
     )

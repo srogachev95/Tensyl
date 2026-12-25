@@ -20,6 +20,9 @@ def test_stage_gradients_match_independent_resolves(geometry):
     variables = ("wall.doubler.span", "wall.doubler.thickness", "wall.thickness")
     report = state.linearize({"n": p}, wrt=variables)
     assert report.residual < 1e-8
+    assert report.method == "adjoint"
+    direct = state.linearize({"n": p}, wrt=variables, method="direct")
+    np.testing.assert_allclose(report.jacobian, direct.jacobian, rtol=1e-8)
     for k in variables:
         x = base.dimensions[k]
         h = x * 1e-4
@@ -86,3 +89,40 @@ def test_stage_load_and_cavity_partials_replay_independently():
         values = [probe(solve(p + sign * h * dp, f + sign * h * df)) for sign in (-1, 1)]
         expected = (values[1] - values[0]) / (2 * h * (dp or 1.0))
         assert report.gradient("force")[name] == pytest.approx(expected, rel=1e-5)
+
+
+def test_adjoint_uses_transposed_wall_pressure_tangent():
+    from tests.test_stage_fluids import tank
+
+    shell = ts.Shell(
+        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), section=tank().parts["first"].section, elements=6
+    )
+    model = ts.Assembly({"cone": shell}, rings={}).prepare(
+        supports={"cone.start": ts.Edge.clamped(), "cone.end": ts.Edge()}
+    )
+    ends = {"cone.start": "wall_only", "cone.end": "wall_only"}
+
+    def solve(scale):
+        return model.solve(
+            ts.Case(
+                "open",
+                walls={"cone": 2e5},
+                ends=ends,
+                loads=(ts.Action("cone.end", axial=50000 * scale),),
+            )
+        )
+
+    state = solve(1.0)
+    K = state.evaluation.tangent
+    assert np.linalg.norm((K - K.T).data) > 1e3
+    probes = {"x": ts.Probe("cone", "axial", u=1.0), "hoop": ts.Probe("cone", "N22", u=0.9)}
+    direct = state.linearize(probes, wrt="load.0.scale")
+    assert direct.method == "direct"
+    adjoint = state.linearize(probes, wrt="load.0.scale", method="adjoint")
+    assert adjoint.method == "adjoint"
+    assert adjoint.residual < 1e-7
+    np.testing.assert_allclose(adjoint.jacobian, direct.jacobian, rtol=1e-8)
+    h = 1e-4
+    minus, plus = solve(1 - h), solve(1 + h)
+    expected = [(p(plus) - p(minus)) / (2 * h) for p in probes.values()]
+    np.testing.assert_allclose(adjoint.jacobian[:, 0], expected, rtol=2e-5)

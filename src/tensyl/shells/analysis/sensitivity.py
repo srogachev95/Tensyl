@@ -96,6 +96,15 @@ def _perturb(system, variable, locations):
     return (b.balance() - a.balance()) / (2 * variable.step), np.array(direct) / (2 * variable.step)
 
 
+def direction(method: str, responses: int, variables: int) -> str:
+    """Choose the smaller set of right hand sides on either tangent layout."""
+    if method == "auto":
+        return "adjoint" if responses <= variables else "direct"
+    if method not in ("adjoint", "direct"):
+        raise ValueError("Choose method='auto', 'adjoint' or 'direct'.")
+    return method
+
+
 def linearize(state, probes, *, wrt, method):
     """Discrete tangent and adjoint identities for R(q,x)=0.
 
@@ -106,13 +115,12 @@ def linearize(state, probes, *, wrt, method):
     report = getattr(state, "convergence", None)
     if report and not report.resolved:
         raise ValueError("Resolve the equilibrium harmonics before computing sensitivities.")
-    if method not in ("auto", "adjoint", "direct"):
-        raise ValueError("Choose method='auto', 'adjoint' or 'direct'.")
     system = System(state)
     keys = system.keys()
     variables, variations = bind(wrt, keys, system.dimensions, state.model)
     if not probes:
         raise ValueError("Choose at least one named Probe.")
+    method = direction(method, len(probes), len(variables))
     locations = locate(system.base, probes, lands={name for name, _ in system.lands})
     sections = {part: shell.section for part, shell in system.base.assembly.parts.items()}
     sections.update({f"{part}.{name}": land.section for (part, name), land in system.lands.items()})
@@ -155,8 +163,6 @@ def linearize(state, probes, *, wrt, method):
             R[:, j] = system.partial(k, derivatives.get(k))
     G[:, system.band.fixed] = 0.0
     R[system.band.fixed] = 0.0
-    if method == "auto":
-        method = "adjoint" if len(locations) <= len(variables) else "direct"
     rhs = G.T if method == "adjoint" else -R
     if state._tangent is None:
         from tensyl.shells.solve._krylov import Krylov

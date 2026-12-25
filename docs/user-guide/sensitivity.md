@@ -344,10 +344,16 @@ fixed motion from elastic redistribution.
 Keep the harmonic list fixed for the derivative and verify both neighboring
 drawings with independent solves. A probe crossing an edge, a change in
 connectivity or an unresolved automatic solve invalidates the derivative.
-Use the full installed model for these queries. The stage implementation
-supports the direct method and independent spring coefficients. It does
-not differentiate a coupled matrix entry, a critical mode or a discrete count.
+Use the full installed model for these queries. The default `method="auto"`
+chooses an adjoint solve when the number of probes is at most the number
+of variables. Otherwise it uses a direct solve. To check the two, request
+`method="direct"` and `method="adjoint"` on the same solution. The adjoint
+uses the **transpose** of the constrained tangent. An open face under
+follower pressure can make this distinction measurable. See
+[pressure work](../theory/branched-shells.md).
 
+You can vary an independent spring coefficient. A coupled matrix entry,
+a critical mode and a discrete count have no stage derivative here.
 
 For explicit rings the same call also accepts `load.0.scale` for the
 dimensionless multiplier on the first resolved action, `delta_temperature`
