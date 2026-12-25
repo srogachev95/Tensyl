@@ -17,7 +17,7 @@ import tensyl as ts
 from tensyl import study
 
 
-def run(variant, order, repeat, capability, enrichment="off"):
+def specimen(variant, order, enrichment):
     """The same two fluid inventories and integrated axial load in every variant."""
     spec = study.parse(study.example("patterned"))
     stage = spec.stage
@@ -32,6 +32,12 @@ def run(variant, order, repeat, capability, enrichment="off"):
     stage.orders = (
         [0] if variant == "uniform" else list(range(0, order + 1, 6 if variant == "seams" else 1))
     )
+    return spec
+
+
+def run(variant, order, repeat, capability, enrichment="off"):
+    spec = specimen(variant, order, enrichment)
+    load = spec.stage.cases["ascent"].loads[0]
     start = perf_counter()
     bound = study.prepare(spec)
     model = bound.model
