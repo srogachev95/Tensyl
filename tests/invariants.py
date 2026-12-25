@@ -6,12 +6,12 @@ from typing import Any
 
 import numpy as np
 
-from tensyl.core.constitutive import HyperelasticModel
+from tensyl.core.constitutive import ABDStiffness
 from tensyl.core.typing import FloatArray, generalized_strain
 
 
 def finite_difference_gradient(
-    stiffness: HyperelasticModel,
+    stiffness: ABDStiffness,
     eta: Any,
     *,
     step: float = 1.0e-6,
@@ -44,7 +44,7 @@ def finite_difference_gradient(
 
 
 def finite_difference_hessian(
-    stiffness: HyperelasticModel,
+    stiffness: ABDStiffness,
     eta: Any,
     *,
     step: float = 1.0e-5,
@@ -77,7 +77,7 @@ def finite_difference_hessian(
 
 
 def assert_hyperelastic_consistency(
-    stiffness: HyperelasticModel,
+    stiffness: ABDStiffness,
     eta: Any,
     *,
     gradient_rtol: float = 1.0e-5,

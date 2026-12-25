@@ -11,7 +11,6 @@
         - ValidityThresholds
         - ValidityReport
         - HomogenizationResult
-        - Homogenizer
         - EnergyHomogenizer
         - MemberLoads
         - member_loads

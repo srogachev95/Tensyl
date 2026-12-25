@@ -224,14 +224,10 @@ class StrainConventionSchema(_SchemaModel):
         )
 
     def to_tensyl(self) -> StrainConvention:
-        return StrainConvention(
-            membrane_order=self.membrane_order,
-            bending_order=self.bending_order,
-            shear_order=self.shear_order,
-            engineering_shear=self.engineering_shear,
-            reference_surface=self.reference_surface,
-            normal_positive=self.normal_positive,
-        )
+        convention = StrainConvention(reference_surface=self.reference_surface)
+        if self != self.from_tensyl(convention):
+            raise ValueError("Unsupported ordering, engineering shear or normal direction.")
+        return convention
 
 
 class ValidityReportSchema(_SchemaModel):
@@ -383,12 +379,17 @@ class HomogenizationResultSchema(_SchemaModel):
     def to_tensyl(self) -> HomogenizationResult:
         validity = self.validity.to_tensyl()
         stiffness = self.stiffness.to_tensyl()
+        diagnostics = self.diagnostics.copy()
+        source = self.source
+        if source == "direct_ec" or source == "rve":
+            diagnostics["legacy_source"] = source
+            source = "imported"
         return HomogenizationResult(
             stiffness=stiffness.with_validity(validity),
             validity=validity,
-            diagnostics=self.diagnostics,
+            diagnostics=diagnostics,
             assumptions=self.assumptions,
-            source=self.source,
+            source=source,
         )
 
 

@@ -33,9 +33,13 @@ def test_frame_rotation_is_right_handed() -> None:
     np.testing.assert_allclose(np.cross(frame.e1, frame.e2), frame.n, atol=1.0e-15)
 
 
-def test_phase1_rejects_tensor_shear_convention() -> None:
-    with pytest.raises(ValueError, match="engineering shear"):
-        StrainConvention(engineering_shear=False)
+def test_only_the_reference_is_a_drawing_choice() -> None:
+    from dataclasses import fields
+
+    assert [f.name for f in fields(StrainConvention)] == ["reference_surface"]
+    assert StrainConvention("outer").engineering_shear
+    with pytest.raises(ValueError, match="reference_surface"):
+        StrainConvention(" ")
 
 
 def _nearly_canonical_frame(*, label: str = "nudged") -> Frame2D:

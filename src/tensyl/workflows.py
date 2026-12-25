@@ -9,14 +9,14 @@ from typing import Any
 
 from tensyl.cells import CanonicalUnitCell
 from tensyl.core.constitutive import ABDStiffnessCoefficients
-from tensyl.homogenizers import EnergyHomogenizer, Homogenizer
+from tensyl.homogenizers import EnergyHomogenizer
 
 
 def sweep(
     builder: Callable[..., CanonicalUnitCell],
     grid: Mapping[str, Iterable[Any]],
     *,
-    homogenizer: Homogenizer | None = None,
+    homogenizer: EnergyHomogenizer | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate every parameter combination in mapping/iterable order.
 

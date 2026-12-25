@@ -19,7 +19,7 @@ from tensyl import (
     isotropic_plate,
     laminate_plate,
 )
-from tensyl.verification import assert_hyperelastic_consistency
+from tests.invariants import assert_hyperelastic_consistency
 
 
 def _stiffness() -> ABDStiffness:

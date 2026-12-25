@@ -134,3 +134,14 @@ def test_grid_is_an_archive_of_samples():
     assert data.metadata["tensyl_version"] == "0.3.1"
     assert data.stiffnesses[0][0].C8.shape == (8, 8)
     assert not hasattr(data, "stiffness_at")
+
+
+@pytest.mark.parametrize("source", ["rve", "direct_ec"])
+def test_retired_methods_are_read_as_imports(source):
+    from tensyl import HomogenizationResult
+
+    data = to_schema(EnergyHomogenizer().compute(_cell()))
+    data["payload"]["source"] = source
+    value = from_schema(data)
+    assert isinstance(value, HomogenizationResult)
+    assert value.source == "imported" and value.diagnostics["legacy_source"] == source

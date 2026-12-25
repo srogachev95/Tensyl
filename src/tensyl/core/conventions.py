@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -180,32 +181,16 @@ class StrainConvention:
             ``"+n"``.
     """
 
-    membrane_order: tuple[str, str, str] = ("e11", "e22", "g12")
-    bending_order: tuple[str, str, str] = ("k11", "k22", "k12")
-    shear_order: tuple[str, str] = ("g13", "g23")
-    engineering_shear: bool = True
     reference_surface: str = "mid_surface"
-    normal_positive: str = "+n"
+    membrane_order: ClassVar = ("e11", "e22", "g12")
+    bending_order: ClassVar = ("k11", "k22", "k12")
+    shear_order: ClassVar = ("g13", "g23")
+    engineering_shear: ClassVar = True
+    normal_positive: ClassVar = "+n"
 
     def __post_init__(self) -> None:
-        if self.membrane_order != ("e11", "e22", "g12"):
-            msg = "Phase 1 supports membrane_order ('e11', 'e22', 'g12') only."
-            raise ValueError(msg)
-        if self.bending_order != ("k11", "k22", "k12"):
-            msg = "Phase 1 supports bending_order ('k11', 'k22', 'k12') only."
-            raise ValueError(msg)
-        if self.shear_order != ("g13", "g23"):
-            msg = "Phase 1 supports shear_order ('g13', 'g23') only."
-            raise ValueError(msg)
-        if not self.engineering_shear:
-            msg = "Phase 1 supports engineering shear strains only."
-            raise ValueError(msg)
-        if not self.reference_surface:
-            msg = "reference_surface must be non-empty."
-            raise ValueError(msg)
-        if self.normal_positive != "+n":
-            msg = "Phase 1 supports normal_positive '+n' only."
-            raise ValueError(msg)
+        if not isinstance(self.reference_surface, str) or not self.reference_surface.strip():
+            raise ValueError("reference_surface must be non-empty.")
 
 
 DEFAULT_FRAME = Frame2D.canonical()

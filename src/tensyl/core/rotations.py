@@ -1,4 +1,4 @@
-"""Rotation utilities for Phase 1 generalized stiffness operators."""
+"""Rotation utilities for generalized stiffness operators."""
 
 from __future__ import annotations
 

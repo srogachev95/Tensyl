@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings as warnings_module
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -146,74 +146,6 @@ def _readonly_tangent(values: FloatArray, *, name: str) -> FloatArray:
 
 def _hash_array(values: FloatArray) -> int:
     return hash(frozen_value(values))
-
-
-@runtime_checkable
-class HyperelasticModel(Protocol):
-    """Public mechanics contract for a generalized hyperelastic model.
-
-    Attributes:
-        frame: Local right-handed frame for the model components.
-        convention: Generalized strain/resultant ordering.
-        metadata: Provenance metadata.
-        validity: Optional validity report attached by builders.
-    """
-
-    @property
-    def frame(self) -> Frame2D:
-        """Return the local right-handed frame."""
-
-    @property
-    def convention(self) -> StrainConvention:
-        """Return the generalized strain/resultant convention."""
-
-    @property
-    def metadata(self) -> Mapping[str, Any]:
-        """Return provenance metadata."""
-
-    @property
-    def validity(self) -> ValidityReport | None:
-        """Return the attached validity report, if any."""
-
-    def energy(self, eta: GeneralizedStrain) -> float:
-        """Return strain energy density for a generalized strain.
-
-        Args:
-            eta: Generalized strain vector in the model convention.
-
-        Returns:
-            Stored strain energy density in the active unit system.
-        """
-
-    def resultants(self, eta: GeneralizedStrain) -> GeneralizedResultant:
-        """Return generalized resultants for a generalized strain.
-
-        Args:
-            eta: Generalized strain vector in the model convention.
-
-        Returns:
-            Generalized force and moment resultants in the conjugate ordering.
-        """
-
-    def tangent(self, eta: GeneralizedStrain) -> FloatArray:
-        """Return the constitutive tangent at a generalized strain.
-
-        Args:
-            eta: Generalized strain vector in the model convention.
-
-        Returns:
-            Tangent matrix mapping generalized strain increments to resultants.
-        """
-
-    def rotate(self, angle_rad: float) -> HyperelasticModel:
-        """Return an equivalent model in a rotated local frame.
-
-        Args:
-            angle_rad: Counterclockwise rotation angle about the local normal.
-
-        Returns:
-            Model representing the same physical law in the rotated frame.
-        """
 
 
 @dataclass(frozen=True, slots=True)
@@ -1211,7 +1143,6 @@ def superpose_abd_stiffnesses(
 __all__ = [
     "StiffnessSymmetryError",
     "ABDStiffnessCoefficients",
-    "HyperelasticModel",
     "ABDStiffness",
     "OrthotropicStiffnessCoefficients",
     "ReducedOrthotropicProperties",

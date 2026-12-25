@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 import numpy as np
 
@@ -76,9 +76,11 @@ class HomogenizationResult:
     validity: ValidityReport
     diagnostics: dict[str, Any] | MappingProxyType[str, Any]
     assumptions: tuple[str, ...]
-    source: Literal["energy", "direct_ec", "rve", "imported"]
+    source: Literal["energy", "imported"]
 
     def __post_init__(self) -> None:
+        if self.source not in ("energy", "imported"):
+            raise ValueError("Choose energy or imported as the result source.")
         stiffness = self.stiffness
         if getattr(stiffness, "validity", None) != self.validity:
             stiffness = stiffness.with_validity(self.validity)
@@ -187,36 +189,6 @@ class HomogenizationResult:
             tolerance=tolerance,
             relative_tolerance=relative_tolerance,
         )
-
-
-class Homogenizer(Protocol):
-    """Protocol for tangent-plane homogenizers.
-
-    Attributes:
-        compute: Method that returns an equivalent ABD stiffness result.
-    """
-
-    def compute(
-        self,
-        cell: CanonicalUnitCell,
-        *,
-        validity_context: ValidityContext | None = None,
-    ) -> HomogenizationResult:
-        """Compute an equivalent ABD stiffness for a canonical unit cell.
-
-        Args:
-            cell: Canonical tangent-plane unit cell to homogenize.
-            validity_context: Optional scale data used to form validity
-                warnings on the result.
-
-        Returns:
-            Homogenized stiffness, diagnostics, assumptions, and validity
-            report.
-
-        Raises:
-            HomogenizationInputError: If the cell is malformed or uses an
-                unsupported convention.
-        """
 
 
 def _beam_strain_map(axial_eccentricity: float, shear_eccentricity: float) -> FloatArray:
@@ -599,7 +571,6 @@ __all__ = [
     "HomogenizationInputError",
     "HomogenizationNumericalError",
     "HomogenizationResult",
-    "Homogenizer",
     "ValidityContext",
     "ValidityReport",
     "ValidityThresholds",

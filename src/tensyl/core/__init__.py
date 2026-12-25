@@ -3,7 +3,6 @@
 from tensyl.core.constitutive import (
     ABDStiffness,
     ABDStiffnessCoefficients,
-    HyperelasticModel,
     OrthotropicStiffnessCoefficients,
     ReducedOrthotropicProperties,
     StiffnessSymmetryError,
@@ -48,7 +47,6 @@ __all__ = [
     "Frame2D",
     "GeneralizedResultant",
     "GeneralizedStrain",
-    "HyperelasticModel",
     "ABDStiffness",
     "ABDStiffnessCoefficients",
     "OrthotropicStiffnessCoefficients",

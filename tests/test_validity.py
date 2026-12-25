@@ -177,9 +177,11 @@ def test_independent_pitch_survives_changed_provenance_and_grid_handoff():
     cell = ts.stiffener_family_cell(skin=zero_skin(), families=(family,))
     payload = to_schema(cell)
     assert payload["payload"].pop("family_pitches") == [0.25]
-    assert from_schema(payload).pitch == 0.25
+    legacy = from_schema(payload)
+    assert isinstance(legacy, ts.CanonicalUnitCell) and legacy.pitch == 0.25
     misleading = replace(cell, metadata={"source": "changed", "spacings": [0.01]})
     for value in [misleading, from_schema(to_schema(misleading))]:
+        assert isinstance(value, ts.CanonicalUnitCell)
         assert value.families == (family,)
         wall = ts.prepare(value, context=ts.ValidityContext(min_radius=5))
         assert wall.validity.p_over_R == pytest.approx(0.05)

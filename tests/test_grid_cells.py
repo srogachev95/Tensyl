@@ -47,8 +47,8 @@ from tests._helpers import (
 )
 
 
-def test_phase3_reference_inventory_is_present() -> None:
-    path = Path(__file__).parent / "data" / "nemeth_phase3_cases.json"
+def test_grid_reference_inventory_is_present() -> None:
+    path = Path(__file__).parent / "data" / "nemeth_grid_cases.json"
     cases = json.loads(path.read_text(encoding="utf-8"))
 
     assert {case["id"] for case in cases} == {
@@ -667,7 +667,7 @@ def test_canonical_cell_reconstruction_is_idempotent() -> None:
         ),
     ],
 )
-def test_phase3_cells_are_energy_consistent(cell) -> None:
+def test_grid_cells_are_energy_consistent(cell) -> None:
     _assert_energy_consistent(cell)
 
 

@@ -398,5 +398,6 @@ def test_cell_reports_the_member_mass_basis():
     result = ts.EnergyHomogenizer().compute(GRID.unit_cell())
     assert any("mass is additive" in message for message in result.assumptions)
     section = ts.prepare(GRID)
+    assert result.stiffness.areal_mass is not None and section.areal_mass is not None
     assert result.stiffness.areal_mass > section.areal_mass
     assert not any("mass is additive" in message for message in section.assumptions)

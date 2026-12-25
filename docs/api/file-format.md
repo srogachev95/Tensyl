@@ -31,6 +31,12 @@ mandatory. Mechanics numbers must be finite numbers, not booleans or numeric
 strings. If an atlas carries a `sample_digest`, it must match the restored
 samples. This is a numeric consistency check, not a digital signature.
 
+Older results marked `rve` or `direct_ec` load as `imported`. The original
+method remains in `diagnostics["legacy_source"]`. The reader checks every
+strain component, the engineering shear flag and the positive normal against
+the [fixed conventions](../theory/conventions.md). Only the name of the
+reference surface varies.
+
 ## Migration from Version 2
 
 The readers still accept version 2 stiffness and homogenization-result
