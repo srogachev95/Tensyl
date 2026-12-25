@@ -9,9 +9,9 @@ from typing import Any
 
 import numpy as np
 
-from tensyl.shells.analysis._sizing import ALLOWANCE
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.drawing.topology import Action
+from tensyl.shells.results.sizing import ALLOWANCE
 
 
 @dataclass(frozen=True, kw_only=True)

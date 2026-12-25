@@ -1,5 +1,8 @@
 """Fourier shells of revolution with smeared elastic walls and feature stress recovery."""
 
+from typing import TYPE_CHECKING
+
+from tensyl import shells as shells
 from tensyl._version import tensyl_version
 from tensyl.cells import (
     BeamMember,
@@ -133,6 +136,17 @@ from tensyl.walls.sweep import OrthogridSweep, SweepResponse
 from tensyl.workflows import sweep
 
 __version__ = tensyl_version()
+
+if TYPE_CHECKING:
+    from tensyl.shells import Model as Model
+    from tensyl.shells import Solution as Solution
+
+
+def __getattr__(name: str):
+    if name in {"Model", "Solution"}:
+        return getattr(shells, name)
+    raise AttributeError(name)
+
 
 __all__ = [
     "DesignVariable",

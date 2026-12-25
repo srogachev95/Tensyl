@@ -11,9 +11,9 @@ from tensyl.core._validation import finite_number
 from tensyl.walls.state import SectionState, von_mises
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.coupled import HarmonicSolution
     from tensyl.shells.drawing.lands import Region
-    from tensyl.shells.results.solution import ShellState, Solution
+    from tensyl.shells.results.solution import ShellState
+    from tensyl.shells.solution import Solution
 
 _DISPLACEMENT = ("axial", "radial", "circumferential")
 _STRAIN = ("strain11", "strain22", "shear12", "curvature11", "curvature22", "twist12")
@@ -76,7 +76,7 @@ class Probe:
             elif self.fiber is not None:
                 raise ValueError("Only feature stresses take a fiber.")
 
-    def __call__(self, solution: Solution | HarmonicSolution) -> float:
+    def __call__(self, solution: Solution) -> float:
         """Read this quantity directly from one equilibrium."""
         state = solution.at(
             self.part, u=self.u, theta=self.theta, side=self.side, region=self.region
@@ -161,7 +161,7 @@ class Peak:
             return np.argmin(values, axis=-1)
         return np.argmax(np.abs(values) if self.criterion == "magnitude" else values, axis=-1)
 
-    def find(self, solution: Solution | HarmonicSolution) -> tuple[float, Probe]:
+    def find(self, solution: Solution) -> tuple[float, Probe]:
         """Return the signed value and its replayable fixed-station probe.
 
         On a zoned wall select land or acreage explicitly. Differentiate
@@ -192,7 +192,7 @@ class Peak:
         )
         return float(values.flat[j]), probe
 
-    def __call__(self, solution: Solution | HarmonicSolution) -> float:
+    def __call__(self, solution: Solution) -> float:
         """Read the signed governing sample from one equilibrium."""
         return self.find(solution)[0]
 

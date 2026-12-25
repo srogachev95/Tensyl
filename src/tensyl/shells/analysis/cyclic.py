@@ -23,11 +23,11 @@ from tensyl.shells.analysis._matrix_free import (
     CoupledStability,
     CoupledTangent,
     ModalCoordinates,
-    _Metric,
     minimum,
 )
 from tensyl.shells.element import _harmonics
 from tensyl.shells.element._kernel import _density
+from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import _action
 from tensyl.shells.system._fourier import orders_tuple, restriction
 
@@ -170,7 +170,7 @@ class _Block(ModalCoordinates, LinearOperator):
             else None
         )
         self.metric = (
-            _Metric(base, state.case, self.orders, omit_constant=True, space=self.space)
+            Metric(base, state.case, self.orders, omit_constant=True, space=self.space)
             if metric is None
             else metric
         )

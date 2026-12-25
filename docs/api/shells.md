@@ -22,11 +22,11 @@ Call `assembly.prepare(...)` to make the reusable model. You can
         - RingReaction
         - ConvergenceError
 
-## Axisymmetric equilibrium
+## Equilibrium
 
-::: tensyl.shells.analysis.equilibrium.PreparedAssembly
+::: tensyl.shells.model.Model
 
-::: tensyl.shells.results.solution.Solution
+::: tensyl.shells.solution.Solution
 
 ::: tensyl.shells.results.solution.ShellState
 
@@ -43,10 +43,6 @@ force imbalance in a wider space when using `fourier`.
 ::: tensyl.shells.drawing.lands.Pattern
 
 ::: tensyl.shells.drawing.lands.Land
-
-::: tensyl.shells.analysis.coupled.HarmonicModel
-
-::: tensyl.shells.analysis.coupled.HarmonicSolution
 
 ::: tensyl.shells.analysis.enrichment.Enrichment
 

@@ -48,6 +48,8 @@ def edges():
 
 def layer(name):
     head = name.split(".")[0]
+    if head in ("assembly", "solution", "model"):
+        return LAYERS.index("model")
     return len(LAYERS) if head == "__init__" else LAYERS.index(head)
 
 

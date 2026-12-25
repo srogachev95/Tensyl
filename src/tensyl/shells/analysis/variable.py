@@ -11,17 +11,19 @@ from tensyl.core._validation import finite_number, positive_number
 
 
 def _base(model):
-    return getattr(model, "base", model)
+    return model.base
 
 
 def _topology(model):
     """Check correspondence of every free coordinate and physical feature."""
-    from tensyl.shells.analysis.coupled import HarmonicModel
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
-
-    if not isinstance(model, (PreparedAssembly, HarmonicModel)):
+    try:
+        base = model.base
+        graph = model.is_graph
+        mesh = base._mesh
+    except AttributeError as exc:
+        raise TypeError("build must return a prepared assembly or its Fourier model.") from exc
+    if graph:
         raise TypeError("build must return a prepared assembly or its Fourier model.")
-    base = _base(model)
     lands = getattr(model, "regions", {})
 
     def features(section):
@@ -38,7 +40,7 @@ def _topology(model):
         base.start,
         base.end,
         base.supports,
-        base._mesh.quadrature,
+        mesh.quadrature,
         tuple(
             (name, type(p.surface), p.elements, p.cluster, features(p.section))
             for name, p in base.assembly.parts.items()

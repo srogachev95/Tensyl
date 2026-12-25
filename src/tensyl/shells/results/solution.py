@@ -2,25 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
-from tensyl.shells.drawing.loads import Case
 from tensyl.shells.element._mesh import interpolate
 from tensyl.shells.element.kinematics import measures
-from tensyl.shells.results.sampling import FieldQueries, _pressure
 from tensyl.walls.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
-    from tensyl.shells.analysis.stability import StabilityCheck
     from tensyl.shells.drawing.lands import Region
-    from tensyl.shells.drawing.loads import Joint, RingReaction
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -109,90 +102,3 @@ def station(model, part, *, u, side):
     ref, shape, _ = interpolate(shell, i, local[:, None])
     m = model._mesh
     return coords, positions, shell, ref, shape, m.spans[part].start + i
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class Solution(FieldQueries):
-    """One equilibrated case. The reported tangent check covers order zero only."""
-
-    model: PreparedAssembly = field(repr=False)
-    case: Case
-    geometry: Literal["linear", "nonlinear"]
-    iterations: int
-    residual: float
-    correction: float
-    positive_definite: bool
-    reactions: FloatArray
-    support_reactions: Mapping[Joint, RingReaction] = field(repr=False)
-    _q: FloatArray = field(repr=False)
-    _tangent: FloatArray = field(repr=False)
-
-    @property
-    def displacements(self) -> FloatArray:
-        """Node by component array in axial, radial, positive azimuthal order."""
-        return _readonly(self._q[self.model._mesh.translations])
-
-    def _local(self):
-        mesh = self.model._mesh
-        raw = self._q[mesh.indices]
-        if mesh.joints and self.geometry == "nonlinear":
-            return mesh.joints.axis(raw).local
-        return raw
-
-    def at(
-        self,
-        part: str,
-        *,
-        u: ArrayLike,
-        theta: ArrayLike = 0.0,
-        side: Literal["left", "right"] = "right",
-        region: Region | None = None,
-    ) -> ShellState:
-        """Evaluate the solution at part fractions u, retaining the supplied shape.
-
-        The response is independent of theta in radians. Supply angles
-        for replay with the same query as a harmonic solution. Their shape
-        broadcasts with u. Choose a part to select the side of a joint. Within a part, curvature
-        can have two values at an element boundary. Pick the left or right
-        element. At the two ends only the incident element is used.
-        """
-        if region is not None:
-            raise ValueError("Choose a region only on a part with longitudinal lands.")
-        coordinates, angles = np.broadcast_arrays(_real(u, "u"), _real(theta, "theta"))
-        coords, positions, shell, ref, shape, elements = station(
-            self.model, part, u=coordinates, side=side
-        )
-        q = self._local()[elements]
-        value = np.einsum("aijk,ak->aij", shape[:, 0], q)
-        eta = _strain(value, ref[:, 0], self.geometry == "linear").reshape(coords.shape + (6,))
-        state = shell.section.evaluate(
-            strain=eta[..., :3],
-            curvature=eta[..., 3:],
-            delta_temperature=self.case.delta_temperature,
-        )
-        return ShellState(
-            state.section,
-            state.strain,
-            state.curvature,
-            state.membrane_force,
-            state.moment,
-            state.delta_temperature,
-            part,
-            _readonly(coords),
-            _readonly(np.asarray(positions.x)),
-            _readonly(np.asarray(positions.radius)),
-            _readonly(value[:, 0, :].reshape(coords.shape + (3,))),
-            _readonly(angles.copy()),
-            _readonly(
-                _pressure(self, np.ravel(positions.x), ref[:, 0], value).reshape(coords.shape)
-            ),
-        )
-
-    def stability(self, *, orders: Iterable[int] | None = None, accuracy=None) -> StabilityCheck:
-        """Check the updated tangent at selected nonnegative circumferential orders."""
-        from tensyl.shells.analysis.accuracy import limits
-        from tensyl.shells.analysis.stability import StabilityCheck
-        from tensyl.shells.system._fourier import FourierTangent, orders_tuple
-
-        scan = orders_tuple(range(limits(accuracy).max_order + 1) if orders is None else orders)
-        return StabilityCheck(scan, FourierTangent(self).unstable(scan))

@@ -7,9 +7,9 @@ from math import gcd
 
 import numpy as np
 
-from tensyl.shells.analysis._sizing import balanced, label, pair_reason
 from tensyl.shells.analysis.accuracy import Convergence, evidence, limits, passed, symmetry
 from tensyl.shells.analysis.capability import progress
+from tensyl.shells.results.sizing import balanced, label, pair_reason
 
 
 def _audit(rows, control):
@@ -290,9 +290,9 @@ def mode_check(state, control, solve):
 
 
 def _state_check(state, control):
-    if state is None or not hasattr(state.model, "orders") or state.model.orders == (0,):
+    if state is None or state.model.orders == (0,):
         return []
-    base = getattr(state.model, "base", state.model)
+    base = state.model.base
     stride, counts, _ = symmetry(base, state.loads)
     repeat = gcd(*state.model.orders, stride)
     upper = state.model.orders[-1] + max(control.guard, (len(state.model.orders) - 1) // 2) * repeat

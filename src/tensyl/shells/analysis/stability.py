@@ -19,15 +19,15 @@ from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.drawing.loads import Case, ConvergenceError
 from tensyl.shells.element._mesh import Mesh
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
-from tensyl.shells.results.solution import Solution
 from tensyl.shells.system._band import multiply
 from tensyl.shells.system._fourier import FourierTangent, orders_tuple
 from tensyl.walls.state import _real
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis.critical import CriticalSensitivity
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
     from tensyl.shells.analysis.variable import Parameter
+    from tensyl.shells.model import Model
+    from tensyl.shells.solution import Solution
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,7 +418,7 @@ def _recenter(test, lo, hi, positive, max_factor, rtol, *, start=0.0):
 
 
 def search(
-    model: PreparedAssembly,
+    model: Model,
     increment: Case,
     *,
     preload: Case | None,

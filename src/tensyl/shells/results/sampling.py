@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -14,18 +13,14 @@ from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution
 if TYPE_CHECKING:
     import polars as pl
 
-    from tensyl.shells.analysis.prestress import LinearBuckling
-    from tensyl.shells.analysis.sensitivity import Linearization
-    from tensyl.shells.analysis.variable import Parameter
     from tensyl.shells.drawing.lands import Region
     from tensyl.shells.drawing.loads import Case
-    from tensyl.shells.results.probe import Probe
     from tensyl.shells.results.solution import ShellState
 
 
 def base_model(solution):
     model = solution.model
-    return getattr(model, "base", model)
+    return model.base
 
 
 def _sampling(solution, part, samples_per_element, angles):
@@ -140,56 +135,6 @@ class FieldQueries:
             total += np.sum(mesh.weights * (dv @ weights[i : i + block]))
         return float(total * 2 * np.pi)
 
-    def linear_buckling(
-        self,
-        *,
-        orders: Iterable[int] | None = None,
-        accuracy=None,
-        angles: int | None = None,
-        tolerance: float = 1.0e-5,
-        max_iterations: int = 1200,
-        equilibrium_tolerance: float = 1.0e-5,
-    ) -> LinearBuckling:
-        """Scale the frozen resultants from a geometry="linear" solution.
-
-        Include order zero and all retained harmonics. The elastic
-        stiffness and pressure variation are evaluated at the reference
-        geometry. Scale every action together. For fixed preload or
-        evolving geometry use the prepared model's buckling() path.
-        """
-        from tensyl.shells.analysis.prestress import predict
-
-        if orders is None:
-            from tensyl.shells.analysis._refinement import mode_check
-
-            return mode_check(
-                self,
-                accuracy,
-                lambda trial: predict(
-                    self, trial, angles, tolerance, max_iterations, equilibrium_tolerance
-                ),
-            )
-        return predict(self, orders, angles, tolerance, max_iterations, equilibrium_tolerance)
-
-    def linearize(
-        self,
-        probes: Mapping[str, Probe],
-        *,
-        wrt: Iterable[Parameter] | Parameter | None = None,
-        method: Literal["auto", "adjoint", "direct"] = "auto",
-    ) -> Linearization:
-        """Return the fixed-station response Jacobian, one row per named probe.
-
-        Defaults to all drawing dimensions. Add pressure, pressure_gradient, axial_force,
-        extension, delta_temperature or load.i.scale when admissible.
-        Pass DesignVariable instances to change the meridian or couple
-        dimensions at fixed supports, orders and part fractions.
-        Use on a regular branch. Check stability and scaling separately.
-        """
-        from tensyl.shells.analysis.sensitivity import linearize
-
-        return linearize(self, probes, wrt=wrt, method=method)
-
     def joints(self, *, angles: int | None = None) -> pl.DataFrame:
         """Measure the angle in radians between the two physical normals at each joint.
 
@@ -212,7 +157,7 @@ class FieldQueries:
         if type(angles) is not int or angles < minimum:
             raise ValueError(f"Use at least {minimum} angles per retained sector.")
         theta = np.arange(angles) * (2 * np.pi / (angles * repeats))
-        phi = self.model.space.at(theta) if hasattr(self.model, "space") else basis(orders, theta)
+        phi = self.model.space.at(theta) if self.model.space is not None else basis(orders, theta)
         local = self._local().reshape(len(m.indices), 12, -1)
         rows = []
         names = list(m.spans)
@@ -388,22 +333,3 @@ class FieldQueries:
         from tensyl.shells.results.resolution import strain_resolution
 
         return strain_resolution(self, samples_per_element, angles, thresholds)
-
-    def strength(
-        self,
-        *,
-        samples_per_element: int = 4,
-        angles: int | None = None,
-        axes: Literal["wall", "material"] = "wall",
-        thresholds: ValidityThresholds = DEFAULT_THRESHOLDS,
-    ) -> pl.DataFrame:
-        """Sample member, skin and resultant extremes in one equilibrated case."""
-        from tensyl.shells.results.strength import strength
-
-        return strength(
-            self,
-            samples_per_element=samples_per_element,
-            angles=angles,
-            axes=axes,
-            thresholds=thresholds,
-        )

@@ -15,9 +15,9 @@ from typing import Any
 import numpy as np
 
 from tensyl import __version__
-from tensyl.shells.analysis._sizing import label
 from tensyl.shells.analysis.capability import search_reading
 from tensyl.shells.results.probe import readings
+from tensyl.shells.results.sizing import label
 from tensyl.study import schema as spec
 from tensyl.study.model import PreparedStudy, orders, prepare
 
@@ -172,7 +172,7 @@ def _solution(bound, job, objects, checks, key, data):
     solution = bound.model.solve(bound.cases[job.case], **controls)
     objects[key] = solution
     report = getattr(solution, "convergence", None)
-    if hasattr(solution.model, "space"):
+    if solution.model.space is not None:
         data["basis"] = solution.model.space.record()
     data.update(equilibrium_orders=getattr(solution.model, "orders", (0,)), convergence=report)
     if report and not report.complete:
@@ -266,10 +266,10 @@ def _solution(bound, job, objects, checks, key, data):
         check = solution.stability(orders=orders(job.stability))
         data["stability"] = (
             _coupled(check)
-            if hasattr(solution.model, "base")
+            if solution.model.coupled
             else (_values(check, "orders", "nonpositive", "positive_definite"))
         )
-    if job.stability is not None and hasattr(solution.model, "base"):
+    if job.stability is not None and solution.model.coupled:
         evidence = data["stability"]
         evidence["equilibrium_tolerance"] = job.equilibrium_tolerance
         evidence["equilibrium_resolved"] = (

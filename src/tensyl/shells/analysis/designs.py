@@ -26,7 +26,7 @@ from tensyl.walls.sweep import OrthogridSweep
 if TYPE_CHECKING:
     import polars as pl
 
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
+    from tensyl.shells.model import Model
 
 
 @dataclass(slots=True)
@@ -53,11 +53,11 @@ class _Batch:
 class DesignSweep:
     """One global candidate index across independently sized parts.
 
-    Use PreparedAssembly.designs to construct a sweep. A sweep owns only
+    Use Model.designs to construct a sweep. A sweep owns only
     the input axes and section catalogs. Materialize results in chunks.
     """
 
-    def __init__(self, model: PreparedAssembly, parts: Mapping[str, Population]):
+    def __init__(self, model: Model, parts: Mapping[str, Population]):
         self.model = model
         if not parts:
             raise ValueError("Choose at least one part to vary.")
@@ -82,7 +82,7 @@ class DesignSweep:
     def __repr__(self):
         return f"DesignSweep(parts={tuple(self.parts)}, shape={self.shape}, designs={len(self)})"
 
-    def design(self, candidate: int) -> PreparedAssembly:
+    def design(self, candidate: int) -> Model:
         """Reconstruct one complete model, including the original physical drawings."""
         _check_index(candidate, len(self))
         return self.model.with_sections(
@@ -190,7 +190,7 @@ class DesignSweep:
         stop = len(self) if stop is None else stop
         self._interval(start, stop)
         probes = {} if probes is None else probes
-        if self.model.assembly.patterned or loads:
+        if self.model.assembly.patterned or loads or any(c.loads for c in items):
             from tensyl.shells.analysis._stage_sweep import StageDesigns
 
             yield from StageDesigns(self.model, self.parts).chunks(

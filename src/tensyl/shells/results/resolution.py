@@ -313,9 +313,7 @@ def _strain_rates(mesh, state, period, copies):
 
 def strain_resolution(solution, samples, angles, thresholds, *, on_sample=None):
     """Consume one part at a time, optionally sharing samples with strength reporting."""
-    from tensyl.shells.results.sampling import base_model
-
-    mesh = base_model(solution)._mesh
+    mesh = solution.model.base._mesh
     rates = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:

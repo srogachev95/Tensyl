@@ -11,10 +11,8 @@ from tensyl.study.model import _ACTIONS, _SURFACES, prepare
 from tensyl.study.schema import Study, parse
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.coupled import HarmonicModel
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
-    from tensyl.shells.analysis.stage import PreparedStage
     from tensyl.shells.drawing.loads import RingAction
+    from tensyl.shells.model import Model
 
 
 def _tag(values, collection, prefix):
@@ -99,7 +97,7 @@ _ACTIONS_INVERSE = {value: key for key, value in _ACTIONS.items()}
 
 
 def capture(
-    model: PreparedAssembly | HarmonicModel | PreparedStage,
+    model: Model,
     *,
     id: str,
     units: Literal["SI", "in-lbf"],
@@ -116,13 +114,11 @@ def capture(
     The snapshot stores dimensions and actions, never Python code, callbacks,
     optimizer settings, warm starts or the states of a previous solution.
     """
-    from tensyl.shells.analysis.coupled import HarmonicModel
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
-    from tensyl.shells.analysis.stage import PreparedStage
+    from tensyl.shells.model import Model
 
-    if not isinstance(model, (HarmonicModel, PreparedAssembly, PreparedStage)):
+    if not isinstance(model, Model):
         raise TypeError("Capture a prepared assembly or its Fourier model.")
-    base = model.base if isinstance(model, HarmonicModel) else model
+    base = model.base if model.coupled else model
     materials, walls = {}, {}
 
     def key(section):
@@ -151,7 +147,7 @@ def capture(
         )
         for name, shell in base.assembly.parts.items()
     ]
-    if isinstance(base, PreparedStage):
+    if base.is_graph:
         from tensyl.study.stage import capture_stage
 
         return capture_stage(model, id, units, materials, walls, parts, cases, loads, probes, jobs)
@@ -161,7 +157,7 @@ def capture(
         if edge is not None
     ]
     harmonics = None
-    if isinstance(model, HarmonicModel):
+    if model.coupled:
         harmonics = dict(
             orders=list(model.orders),
             angles=model.angles,
@@ -172,6 +168,7 @@ def capture(
     for case in cases:
         if not isinstance(case, ts.Case):
             raise TypeError("Supply an iterable of Case objects.")
+        case, forces = model.resolve(case, actions.pop(case.name, ()))
         if case.stage_inputs:
             raise ValueError("Use the stage study format for stage loads.")
         params = {
@@ -191,7 +188,7 @@ def capture(
         name = params.pop("name")
         if name in states:
             raise ValueError(f"Duplicate case name {name!r}.")
-        states[name] = dict(**params, loads=[_action(a) for a in actions.pop(name, ())])
+        states[name] = dict(**params, loads=[_action(a) for a in forces])
     if actions:
         raise ValueError(f"Loads refer to unknown cases {tuple(actions)}.")
     if jobs is None:

@@ -12,12 +12,11 @@ import numpy as np
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis._coupled_path import CoupledBuckling
-    from tensyl.shells.analysis.coupled import HarmonicSolution
     from tensyl.shells.analysis.cyclic import CyclicStability
     from tensyl.shells.analysis.path_stability import PathBuckling
     from tensyl.shells.analysis.prestress import LinearBuckling
     from tensyl.shells.analysis.stability import BucklingResult
-    from tensyl.shells.results.solution import Solution
+    from tensyl.shells.solution import Solution
 
 
 def _pack(a):
@@ -473,7 +472,6 @@ def _study(path, run):
 def write_html(
     path: str | Path,
     *results: Solution
-    | HarmonicSolution
     | BucklingResult
     | CoupledBuckling
     | PathBuckling

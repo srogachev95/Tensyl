@@ -14,7 +14,7 @@ from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.results.probe import Peak, Probe, readings
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.coupled import HarmonicSolution
+    from tensyl.shells.solution import Solution
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -27,7 +27,7 @@ class Enrichment:
     """
 
     status: str
-    solution: HarmonicSolution = field(repr=False)
+    solution: Solution = field(repr=False)
     history: pl.DataFrame = field(repr=False)
     spectrum: pl.DataFrame = field(repr=False)
     responses: pl.DataFrame = field(repr=False)

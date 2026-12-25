@@ -29,14 +29,13 @@ from tensyl.walls.state import _readonly
 if TYPE_CHECKING:
     import polars as pl
 
-    from tensyl.shells.analysis.coupled import HarmonicSolution
     from tensyl.shells.analysis.path_stability import PathBuckling
     from tensyl.shells.results.probe import Peak, Probe
-    from tensyl.shells.results.solution import Solution
+    from tensyl.shells.solution import Solution
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class PathPoint[S: (Solution, HarmonicSolution)]:
+class PathPoint[S: Solution]:
     """One equilibrium on the path. load_rate is d(factor)/d(arclength).
 
     The branch stores the independent coordinates. Materialize the tangent
@@ -61,7 +60,7 @@ class PathPoint[S: (Solution, HarmonicSolution)]:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class EquilibriumPath[S: (Solution, HarmonicSolution)]:
+class EquilibriumPath[S: Solution]:
     """Ordered equilibria, refined load extrema and rejected predictors."""
 
     preload: Case
@@ -194,12 +193,11 @@ def _border(K, column, row, force, plane):
 
 class _Branch:
     def __init__(self, model, increment, preload, loads, preload_loads):
-        from tensyl.shells.analysis.coupled import HarmonicModel
 
         self.model = model
         self.preload = preload
         self.increment = increment
-        self.coupled = isinstance(model, HarmonicModel)
+        self.coupled = model.coupled
         self.base = model.base if self.coupled else model
         self.width = model.width if self.coupled else 1
         start = _combine(preload, increment, 0.0)

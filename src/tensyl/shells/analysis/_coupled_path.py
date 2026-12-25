@@ -16,7 +16,7 @@ from tensyl.shells.drawing.loads import Case, RingAction, RingLoad
 from tensyl.shells.system._fourier import orders_tuple
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.coupled import HarmonicSolution
+    from tensyl.shells.solution import Solution
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,8 +46,8 @@ class CoupledBuckling:
     loads: tuple[RingAction, ...]
     lower: float
     upper: float | None
-    lower_state: HarmonicSolution = field(repr=False)
-    upper_state: HarmonicSolution | None = field(repr=False)
+    lower_state: Solution = field(repr=False)
+    upper_state: Solution | None = field(repr=False)
     lower_check: CoupledStability = field(repr=False)
     upper_check: CoupledStability | None = field(repr=False)
     lower_work: float | None
@@ -107,7 +107,7 @@ class CoupledBuckling:
 
 @dataclass(frozen=True, slots=True)
 class _Point:
-    solution: HarmonicSolution
+    solution: Solution
     check: CoupledStability
     tangent: CoupledTangent | CyclicTangent
 

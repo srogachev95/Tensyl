@@ -119,3 +119,69 @@ def test_computational_frame_cannot_react_a_dead_load():
     )
     with pytest.raises(ValueError, match="tilt restraint"):
         state.stability(orders=[0, 1])
+
+
+def test_shared_ring_compilation_and_case_pressure(tank):
+    base = tank["tank"]
+    parts = base.assembly.parts
+    drawing = ts.Assembly(
+        parts,
+        rings={
+            "base": ts.Ring("aft.end", "barrel.start"),
+            "top": ts.Ring("barrel.end", "forward.start"),
+        },
+        cavities={"fluid": ts.Cavity(*parts)},
+    )
+    graph = drawing.prepare()
+    fast = drawing.prepare(shared_nodes=True)
+    case = ts.Case("fill", pressure=80000)
+    states = (
+        base.solve(case),
+        graph.solve(case),
+        fast.solve(ts.Case("fill", cavities={"fluid": 80000})),
+    )
+    for state in states:
+        assert type(state.model) is ts.Model
+        assert type(state) is ts.Solution
+        compare(state.at("barrel", u=0.42), states[0].at("barrel", u=0.42))
+    assert fast.refine().ring_names == fast.ring_names
+    assert fast.free_dofs == base.free_dofs
+    assert fast.ring_names["base"] == ts.Joint("aft", "barrel")
+    trial = ts.Case("vacuum", pressure=-80000)
+    assert graph.solve().buckling(trial, orders=range(9), intervals=4).critical == pytest.approx(
+        -80000 * fast.solve().buckling(trial, orders=range(9), intervals=4, tolerance=1e-8).factor,
+        rel=1e-4,
+    )
+    with pytest.raises(ValueError, match="explicit cavity"):
+        graph.solve(ts.Case("ambiguous", pressure=10, cavities={"fluid": 10}))
+
+
+def test_named_loads_and_supports():
+    parts = {"one": barrel(), "two": barrel()}
+    chain = ts.Assembly(parts).prepare(supports={"start": ts.Edge.clamped(), "end": ts.Edge()})
+    rings = {"one/two": ts.Ring("one.end", "two.start")}
+    drawing = ts.Assembly(parts, rings=rings)
+    supports = {"one.start": ts.Edge.clamped(), "two.end": ts.Edge()}
+    graph = drawing.prepare(supports=supports)
+    fast = drawing.prepare(supports=supports, shared_nodes=True)
+    cases = [
+        ts.Case("phase", loads=(ts.Action("one/two", axial=700, phase=0.8, order=1),)),
+        ts.Case("moment", loads=(ts.BendingMoment(at="one/two", moment=350, angle=0.8),)),
+        ts.Case("sine", loads=(ts.RingLoad(at="one/two", order=1, sine=(15, 0, 0)),)),
+        ts.Case("torque", loads=(ts.Torque(at="one/two", torque=230),)),
+    ]
+    values = []
+    for model in (chain, graph, fast):
+        state = model.fourier([0, 1])
+        assert type(state) is ts.Model
+        rows = [state.solve(c).at("two", u=0.35, theta=0.25).displacement for c in cases]
+        np.testing.assert_allclose(rows[0], rows[1], rtol=1e-7, atol=1e-12)
+        values.append(rows)
+    np.testing.assert_allclose(values[0], values[1], rtol=1e-6, atol=1e-12)
+    np.testing.assert_allclose(values[0], values[2], rtol=1e-6, atol=1e-12)
+    with pytest.raises(ValueError, match="once"):
+        chain.solve(cases[0], loads=cases[0].loads)
+    with pytest.raises(ValueError, match="without offsets"):
+        ts.Assembly(parts, rings={"join": ts.Ring("one.end", "two.start", radius=1.1)}).prepare(
+            supports=supports, shared_nodes=True
+        )

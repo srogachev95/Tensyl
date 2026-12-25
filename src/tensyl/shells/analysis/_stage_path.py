@@ -8,7 +8,6 @@ from scipy.sparse import bmat, csc_matrix
 
 from tensyl.shells.analysis._spectrum import Spectrum, static_candidates
 from tensyl.shells.analysis.capability import Capability, Path, Point
-from tensyl.shells.analysis.stage import StageSolution
 from tensyl.shells.drawing.fluids import InventoryError
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.system._fourier import orders_tuple
@@ -58,8 +57,8 @@ class Branch:
             )
             plane = normal @ (z - target)
             if err < 1e-9 and abs(plane) < 1e-10:
-                return float(z[-1]), StageSolution(
-                    model, case, loads, "nonlinear", q, e, i, float(err), None
+                return float(z[-1]), model.solution_type(
+                    model, case, loads, "nonlinear", q, i, float(err), None, evaluation=e
                 )
             c, other = self.path.at(z[-1] + 1.0)
             f = model._evaluate(q, c, model._applied(c, other), fill=self.fill)

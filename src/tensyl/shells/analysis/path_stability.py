@@ -10,7 +10,6 @@ from tensyl.shells.analysis._matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.stability import Mode, _mode
-from tensyl.shells.results.solution import Solution
 from tensyl.shells.system._fourier import FourierTangent, orders_tuple
 
 if TYPE_CHECKING:
@@ -120,7 +119,7 @@ def first_loss(
         nonlocal metric
         state = point.solution()
         balance = audit(point.factor, state) if audit else None
-        if isinstance(state, Solution):
+        if not state.model.coupled:
             if cyclic:
                 raise ValueError("Cyclic families need a repeated Fourier equilibrium.")
             if angles is not None:

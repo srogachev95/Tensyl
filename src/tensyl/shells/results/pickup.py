@@ -35,9 +35,7 @@ def pickup(state, part, u, side, by_land, quadrature):
     coords = np.atleast_1d(_real(u, "u"))
     if coords.ndim != 1 or not len(coords):
         raise ValueError("Supply one station or a nonempty vector of stations.")
-    u, pos, shell, ref, shape, elements = station(
-        getattr(model, "base", model), part, u=coords, side=side
-    )
+    u, pos, shell, ref, shape, elements = station(model.base, part, u=coords, side=side)
     if np.any(pos.radius == 0.0):
         raise ValueError("Measure land load sharing away from the exact pole.")
     from tensyl.shells.drawing.lands import arcs

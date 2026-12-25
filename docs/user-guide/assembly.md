@@ -143,3 +143,46 @@ rim on the same end plane. The rim can translate axially. Use
 `caps=True` to apply pressure on a sealed cut. The thrust already uses
 the pressure radius. The offset does not change the section reference,
 areal mass, cap stiffness or the moment arm of an applied ring action.
+
+## Use named rings for restraints and actions
+
+Every drawing prepares a `ts.Model`. Every equilibrium returns a
+`ts.Solution`. The ordered tank above has two shared circles,
+`aft/barrel` and `barrel/forward`. An open chain also accepts `start`
+and `end` for its cuts. At a pole, omit the restraint. Use
+`model.ring_names` to inspect the mapping.
+
+```python
+model = tank.prepare(supports={"aft/barrel": ts.Edge.clamped()})
+load = ts.Action("barrel/forward", axial=1_000)
+case = ts.Case("service", pressure=30_000, loads=(load,))
+state = model.fourier(orders=(0, 1)).solve(case)
+print(state.at("barrel", u=0.5).membrane_force)
+```
+
+An unpatterned `Action` specifies the total amplitude over a full circle.
+For order (n) and phase (phi) its density per radian is
+(F\cos(n\theta-\phi)/(2\pi)). The cosine and sine entries on
+`RingLoad` already specify force per radian. Patterned loads use either
+the total over the arcs or the intensity per unit length. Supply loads
+on the case or as the separate `loads` argument once. The returned
+state stores the resolved actions in `state.loads`. An unbalanced axial
+ring action needs an axial support.
+
+The same case and field queries work with [explicit rings](stage.md).
+For one cavity, `pressure` is the signed difference from ambient.
+With several cavities, specify each pressure by name. Use
+`state.buckling(increment, orders=...)` to hold the state's case and
+actions fixed while scaling the increment. This recomputes the preload
+on the selected path. On an explicit drawing a uniform pressure increment
+requires a single cavity with outward-facing parts. The result gives the
+signed critical pressure or tested bound in pressure units. A chain reports
+a load factor. Use `model.capability` for a general hardware test.
+
+For a drawing with named rings, `prepare(shared_nodes=True)` requests the
+banded chain calculation. The parts must form a single tangent chain in
+mapping order, with direct rigid attachments, coincident radii, and at most
+one complete cavity. The compiler checks these conditions and retains
+aliases for the original ring names. Keep the default explicit coordinates
+for individual branch actions, offsets, slip, finite supports, liquid fill,
+or extraction. Shared nodes cannot report separate branch actions.

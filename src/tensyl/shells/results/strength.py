@@ -9,7 +9,7 @@ import numpy as np
 
 from tensyl.core.validity import ValidityThresholds
 from tensyl.materials import IsotropicMaterial
-from tensyl.shells.analysis._sizing import compare, in_transition
+from tensyl.shells.results.sizing import compare, in_transition
 from tensyl.walls.state import principal_stresses, von_mises
 
 if TYPE_CHECKING:
@@ -113,7 +113,7 @@ def _rows(state, axes, nodes, solution, samples, angles):
                 sites.extend([old_theta, dense.theta[k]])
                 sampling = abs(value - float(fine[k]))
                 cross = max(abs(old - float(values[j])), abs(value - float(coarse[index])))
-            edge = hasattr(solution.model, "space") and any(
+            edge = solution.model.space is not None and any(
                 in_transition(solution.model.space, t) for t in sites
             )
             result = compare(

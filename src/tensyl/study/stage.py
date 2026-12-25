@@ -370,12 +370,15 @@ def capture_stage(model, id, units, materials, walls, parts, cases, loads, probe
     for c in cases:
         if c.name in inputs:
             raise ValueError("Duplicate case name.")
+        c, forces = model.resolve(c, actions.pop(c.name, ()))
         if c.pressure or c.pressure_gradient or c.axial_force or c.extension or c.caps:
             raise ValueError("Use stage load definitions.")
-        row = {k: v for k, v in asdict(c).items() if k in spec.StageCase.model_fields}
+        row = {
+            k: v for k, v in asdict(c).items() if k != "loads" and k in spec.StageCase.model_fields
+        }
         if units == "in-lbf":
             row["acceleration"] *= _GC
-        inputs[c.name] = dict(**row, loads=[asdict(a) for a in actions.pop(c.name, ())])
+        inputs[c.name] = dict(**row, loads=[asdict(a) for a in forces])
     if actions:
         raise ValueError("Unknown stage loads.")
     if jobs is None:

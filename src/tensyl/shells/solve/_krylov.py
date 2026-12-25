@@ -10,8 +10,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.sparse.linalg import LinearOperator, cg, minres
 
-from tensyl.shells.analysis._matrix_free import _Metric
 from tensyl.shells.drawing.loads import ConvergenceError
+from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import _action
 
 
@@ -26,7 +26,7 @@ class Krylov(LinearOperator):
         self.linear = geometry == "linear"
         self.projection = model._projection
         if layout.metric is None:
-            layout.metric = _Metric(model.base, case, model.orders, space=model.space)
+            layout.metric = Metric(model.base, case, model.orders, space=model.space)
         self.metric = layout.metric
         self.products = 0
         self._cache = None

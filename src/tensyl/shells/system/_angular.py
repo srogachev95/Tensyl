@@ -68,7 +68,7 @@ def edges(base, repeat, loads=(), *, owners=None):
             continue
         u = np.linspace(band.start, band.end, 3)
         add(band, base.assembly.at(part, u=u).radius, "wall", f"{part}/{name}")
-    stage = hasattr(base, "coordinates")
+    stage = base.is_graph
     if stage:
         for owner, (_, radius, law) in zip(
             base.coordinates.pad_names, base.coordinates.pads, strict=True

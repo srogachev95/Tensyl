@@ -7,7 +7,6 @@ from math import gcd
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.linalg import cholesky_banded, get_blas_funcs
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
 from tensyl.core.validity import ValidityThresholds
@@ -15,20 +14,16 @@ from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.element import _harmonics
 from tensyl.shells.element._mesh import Mesh
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
+from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import _action
 from tensyl.shells.system._angular import Angular
-from tensyl.shells.system._band import Band
-from tensyl.shells.system._fourier import evaluate, orders_tuple, polynomial, restriction
+from tensyl.shells.system._fourier import orders_tuple, restriction
 from tensyl.shells.system._projection import Projection
 from tensyl.walls.state import _readonly, _real
 
-dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
-ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
-
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.coupled import HarmonicSolution
     from tensyl.shells.element._joint import HarmonicMap
-    from tensyl.shells.results.solution import Solution
+    from tensyl.shells.solution import Solution
 
 
 def pair_peak(array, core):
@@ -118,110 +113,11 @@ class CoupledStability(HarmonicShape):
     _space: Angular | None = field(default=None, repr=False)
 
 
-class _Metric:
-    """Per-order Cholesky map T such that Tᵀ K(reference) T = I.
-
-    The physical field uses real coefficients (cos, sin) while each
-    12-wide elastic band acts on the complex coefficient cos - i sin.
-    Nonconstant waves have mean square one half.
-    """
-
-    def __init__(self, base, case, orders, *, omit_constant=False, space=None):
-        m = base._mesh
-        coefficients = polynomial(base, np.zeros(m.size), case, 0.0)
-        self.core = 2 * len(orders) - 1
-        self.columns = self.core if space is None else space.width
-        self.raw = (m.size, self.columns)
-        self.blocks = []
-        free = np.ones(self.raw, dtype=bool)
-        for j, n in enumerate(orders):
-            conditions = restriction(base, case, n)
-            band = evaluate(coefficients, n, conditions)
-            L = cholesky_banded(band, lower=True, check_finite=True)
-            c = 2 * j - 1 if j else 0
-            free[conditions.fixed, c : c + (2 if j else 1)] = False
-            self.blocks.append((conditions, np.asfortranarray(L)))
-        self.extra = None
-        if space is not None and space.knots:
-            # Every added function is L2-orthogonal to the retained waves.
-            # By periodic integration by parts this also decouples every
-            # derivative product in the uniform reference energy.
-            free[restriction(base, case, 3).fixed, self.core :] = False
-            count = space.width - self.core
-            ids = (m.indices[:, :, None] * count + np.arange(count)).reshape(len(m.indices), -1)
-            blocked = np.flatnonzero(~free[:, self.core :].ravel())
-            band = Band(ids, m.size * count, blocked)
-            zeros = np.zeros_like(ids, dtype=float)
-            args = space.args(base._args(case, 0.0))
-            _, K = _harmonics.derivatives(zeros, *args, phi=space.phi[:, :, self.core :])
-            self.extra = np.asfortranarray(cholesky_banded(band.assemble(K), lower=True))
-        if omit_constant:
-            free[:, 0] = False
-        self.free = free
-        self.size = int(free.sum())
-
-    def expand(self, v):
-        q = np.zeros(self.raw)
-        q[self.free] = v
-        for j, (bc, L) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                x = ztbsv(len(L) - 1, L, q[:, c] - 1j * q[:, c + 1], lower=1, trans=2)
-                x = bc.expand(x) * np.sqrt(2.0)
-                q[:, c] = x.real
-                q[:, c + 1] = -x.imag
-            else:
-                q[:, 0] = dtbsv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
-        self._tail(q, 1)
-        return q
-
-    def _tail(self, q, trans):
-        L = self.extra
-        if L is not None:
-            z = q[:, self.core :]
-            z[:] = dtbsv(len(L) - 1, L, z.ravel(), lower=1, trans=trans).reshape(z.shape)
-
-    def constrain(self, w, *, keep_fixed=False):
-        w = w.copy()
-        for j, (bc, _) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                for a, b, ratio in bc.ties:
-                    w[a, c + 1] += ratio.imag * w[b, c]
-                    w[a, c] -= ratio.imag * w[b, c + 1]
-        if not keep_fixed:
-            w[~self.free] = 0.0
-        return w
-
-    def adjoint(self, w):
-        y = self.constrain(w)
-        for j, (_, L) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                x = np.sqrt(2.0) * ztbsv(len(L) - 1, L, y[:, c] - 1j * y[:, c + 1], lower=1)
-                y[:, c] = x.real
-                y[:, c + 1] = -x.imag
-            else:
-                y[:, 0] = dtbsv(len(L) - 1, L, y[:, 0], lower=1)
-        self._tail(y, 0)
-        return y[self.free]
-
-    def squares(self, v):
-        weights = np.zeros(self.raw)
-        weights[self.free] = v**2
-        weights = weights.sum(axis=0)
-        return np.r_[weights[0], weights[1 : self.core : 2] + weights[2 : self.core : 2]]
-
-    def fractions(self, v):
-        weights = self.squares(v)
-        return weights / np.dot(v, v)
-
-
 class ModalCoordinates:
     """Assembly and reconstruction shared by full and cyclic perturbations."""
 
     if TYPE_CHECKING:
-        metric: _Metric
+        metric: Metric
         _mesh: Mesh
         _indices: np.ndarray
         joint: HarmonicMap | None
@@ -249,14 +145,11 @@ class ModalCoordinates:
 class TrialSpace(ModalCoordinates):
     """Embed the solution in the perturbation space and test its imbalance."""
 
-    def __init__(
-        self, state: HarmonicSolution | Solution, orders, angles=None, *, metric=None, cutoff=None
-    ):
-        from tensyl.shells.results.solution import Solution
+    def __init__(self, state: Solution, orders, angles=None, *, metric=None, cutoff=None):
 
         self.orders = tuple(sorted(orders_tuple(orders)))
         repeat = gcd(*self.orders) or 1
-        if isinstance(state, Solution):
+        if not state.model.coupled:
             base = state.model
             retained = (0,)
             sectors = 0
@@ -282,17 +175,17 @@ class TrialSpace(ModalCoordinates):
             restriction(base, state.case, 1)
         self.space = (
             Angular(self.orders, repeat, angles)
-            if isinstance(state, Solution)
+            if not state.model.coupled
             else state.model.space.extend(self.orders, angles, repeat, cutoff)
         )
         if self.space.knots:
             self._copies = sectors or 1
         self.metric = (
-            _Metric(base, state.case, self.orders, space=self.space) if metric is None else metric
+            Metric(base, state.case, self.orders, space=self.space) if metric is None else metric
         )
         self.products = 0
         q = np.zeros(self.metric.raw)
-        if isinstance(state, Solution):
+        if not state.model.coupled:
             q[:, indices] = state._q.reshape(m.size, len(indices))
         else:
             q = self.space.transfer(state.model.space, state._q.reshape(m.size, -1))
@@ -311,7 +204,7 @@ class TrialSpace(ModalCoordinates):
         # Re-evaluate equilibrium against additional test functions.
         # Dead loads have no second variation.
         applied = np.zeros_like(q)
-        if isinstance(state, Solution):
+        if not state.model.coupled:
             applied[0, 0] = -state.case.axial_force / (2 * np.pi)
             applied[-6, 0] = state.case.axial_force / (2 * np.pi)
         elif any(getattr(a, "pattern", None) for a in state.loads):
@@ -433,7 +326,7 @@ def extremal_vector(operator, *, largest, scale, start, tolerance, max_iteration
 class CoupledTangent(TrialSpace, LinearOperator):
     """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
 
-    def __init__(self, state: HarmonicSolution, orders, angles=None, *, metric=None, cutoff=None):
+    def __init__(self, state: Solution, orders, angles=None, *, metric=None, cutoff=None):
         if state.geometry != "nonlinear":
             raise ValueError("Use a nonlinear equilibrium before testing stability.")
         super().__init__(state, orders, angles, metric=metric, cutoff=cutoff)

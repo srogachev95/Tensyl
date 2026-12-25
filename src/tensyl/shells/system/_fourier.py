@@ -13,9 +13,9 @@ from tensyl.shells.element import _kernel
 from tensyl.shells.system._band import Band
 
 if TYPE_CHECKING:
-    from tensyl.shells.analysis.equilibrium import PreparedAssembly
     from tensyl.shells.drawing.loads import Case
-    from tensyl.shells.results.solution import Solution
+    from tensyl.shells.model import Model
+    from tensyl.shells.solution import Solution
 
 
 def orders_tuple(orders: Iterable[int]) -> tuple[int, ...]:
@@ -64,7 +64,7 @@ class Restriction:
         return out
 
 
-def restriction(model: PreparedAssembly, case: Case, n: int) -> Restriction:
+def restriction(model: Model, case: Case, n: int) -> Restriction:
     """Regularity in cylindrical components of Re(q exp(i n theta)).
 
     The Cartesian transverse components contain orders n-1 and n+1.

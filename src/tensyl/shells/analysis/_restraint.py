@@ -14,7 +14,6 @@ from scipy.sparse import csc_matrix
 from scipy.sparse.linalg import splu
 
 from tensyl.shells.analysis._spectrum import Spectrum
-from tensyl.shells.analysis.stage import PreparedStage, StageSolution
 from tensyl.shells.drawing.fluids import Fill, Pressure, Profile
 from tensyl.shells.drawing.loads import Edge
 from tensyl.shells.system._fourier import orders_tuple
@@ -109,8 +108,8 @@ class Restraint:
         self.case = _transfer(full, local, state)
         self.loads = tuple(a for a in state.loads if a.at in local.layout.rings)
         e = local._evaluate(self.q, self.case, local._applied(self.case, self.loads))
-        self.local = StageSolution(
-            local, self.case, self.loads, "nonlinear", self.q, e, 0, 0.0, None
+        self.local = type(state)(
+            local, self.case, self.loads, "nonlinear", self.q, 0, 0.0, None, evaluation=e
         )
         self.source = Spectrum(state)
         self.kept = Spectrum(self.local)
@@ -195,10 +194,10 @@ def extract(model, *parts, state=None, orders=()):
     for k in kept.layout.cuts:
         supports.setdefault(k, Edge())
     options = dict(space=model.space, enrichment=model.enrichment, loads=model.pattern_loads)
-    local = PreparedStage(kept, supports, model.quadrature, model.orders, **options)
+    local = type(model)(kept, supports, model.quadrature, model.orders, **options)
     # The omitted structure supplies the cut restraint, including the frame.
     local.coordinates.frozen = True
-    result = PreparedStage(
+    result = type(model)(
         kept, supports, model.quadrature, model.orders, local.coordinates, **options
     )
     r = Restraint(state, local, cuts)

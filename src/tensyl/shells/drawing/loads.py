@@ -14,6 +14,7 @@ from tensyl.core._validation import finite_number
 from tensyl.core.typing import FloatArray
 from tensyl.shells.drawing.fluids import Fill, Pressure, Profile
 from tensyl.shells.drawing.lands import Pattern
+from tensyl.shells.drawing.topology import Action
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,9 @@ class Edge:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Case:
-    """One axisymmetric load state on the shell reference surface.
+    """One load state. Supply ring actions in loads, or pass them to solve.
+
+    On a drawing with a single cavity, pressure specifies its differential.
 
     Pressure is internal minus external at x=0. pressure_gradient is
     its signed slope per length in the current axial coordinate. See
@@ -98,7 +101,8 @@ class Case:
     delta_temperature is a uniform change over the entire assembly.
     """
 
-    name: str
+    name: str = field(kw_only=False)
+    loads: tuple[RingAction | Action, ...] = ()
     pressure: float = 0.0
     pressure_gradient: float = 0.0
     caps: bool = False
@@ -132,6 +136,7 @@ class Case:
         )
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "loads", tuple(self.loads))
         if self.fill_control not in ("fixed_mass", "fixed_level"):
             raise ValueError("Choose fixed_mass or fixed_level.")
         if self.masses and not self.dry_inertia:
@@ -180,12 +185,12 @@ class ConvergenceError(RuntimeError):
     """A failed numerical equilibrium solve. No buckling conclusion follows."""
 
 
-type Location = Literal["start", "end"] | Joint
+type Location = str | Joint
 type Triple = tuple[float, float, float]
 
 
 def _location(value):
-    if not isinstance(value, Joint) and value not in ("start", "end"):
+    if not isinstance(value, Joint) and (not isinstance(value, str) or not value.strip()):
         raise ValueError("Choose an open cut at 'start' or 'end', or a Joint.")
 
 
@@ -219,11 +224,8 @@ class RingLoad:
             self.pattern is None and self.measure != "total"
         ):
             raise ValueError("Use total or per_length on patterned actions only.")
-        if self.pattern is not None:
-            if not isinstance(self.pattern, Pattern) or self.order:
-                raise ValueError("Use a Pattern or a single harmonic separately.")
-        elif self.order == 0 and self.cosine[0]:
-            raise ValueError("Use Case.axial_force for uniform axial action.")
+        if self.pattern is not None and (not isinstance(self.pattern, Pattern) or self.order):
+            raise ValueError("Use a Pattern or a single harmonic separately.")
 
     def _ring(self, radius: float) -> RingLoad:
         return self

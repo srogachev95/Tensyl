@@ -8,7 +8,7 @@ from math import gcd
 import numpy as np
 
 from tensyl.core._validation import positive_number
-from tensyl.shells.analysis._sizing import balanced, compare, in_transition, label, pair_reason
+from tensyl.shells.results.sizing import balanced, compare, in_transition, label, pair_reason
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -107,7 +107,7 @@ def limits(value):
 
 def symmetry(base, loads):
     counts = {b.count for b in base.assembly.region_map.values()}
-    if hasattr(base, "coordinates"):
+    if base.is_graph:
         counts.update(law.pattern.count for _, _, law in base.coordinates.pads)
     required = set()
     for action in loads:
@@ -121,7 +121,7 @@ def symmetry(base, loads):
 
 
 def _lift(state, space):
-    a = state.q if hasattr(state, "q") else state._q.reshape(-1, state.model.width)
+    a = state.q if state.model.is_graph else state._q.reshape(-1, state.model.width)
     return space.transfer(state.model.space, a)
 
 
@@ -189,9 +189,9 @@ def _stage(state, model, q):
 
 def _site(model, index):
     """Identify a coefficient row in the original drawing, including a shared ring."""
-    base = getattr(model, "base", model)
+    base = model.base
     mesh = base._mesh
-    if hasattr(model, "coordinates"):
+    if model.is_graph:
         coordinates = model.coordinates
         if index >= coordinates.boundary:
             i, slot = np.argwhere(coordinates.rows == index)[0]
@@ -270,7 +270,7 @@ def evidence(state, orders, previous=None):
     """
     from tensyl.shells.analysis._matrix_free import TrialSpace
 
-    stage = hasattr(state, "q")
+    stage = state.model.is_graph
     trial = state.model.fourier(orders) if stage else TrialSpace(state, orders)
     space = trial.space
     q = _lift(state, space)
@@ -451,11 +451,11 @@ def automatic(base, case, loads, accuracy, **options):
     repeat = repeat or 1
     if max(required, default=0) > control.max_order or len(required) > control.max_pairs:
         raise ValueError("Raise max_order and max_pairs to include the specified harmonic loads.")
-    stage = hasattr(base, "coordinates")
+    stage = base.is_graph
     seed = options.pop("initial", None)
     if (
         seed is not None
-        and getattr(seed.model, "base", seed.model) is not base
+        and seed.model.base is not base
         and not (stage and seed.model.coordinates is base.coordinates)
     ):
         raise ValueError("Warm starts need the same prepared model.")

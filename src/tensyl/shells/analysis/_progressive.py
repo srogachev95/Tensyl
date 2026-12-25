@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from tensyl.shells.analysis._sizing import ALLOWANCE, separation, service_decision
 from tensyl.shells.analysis.accuracy import Accuracy
 from tensyl.shells.analysis.capability import (
     bracket_change,
@@ -19,6 +18,7 @@ from tensyl.shells.analysis.capability import (
     verdict,
 )
 from tensyl.shells.drawing.loads import Case
+from tensyl.shells.results.sizing import ALLOWANCE, separation, service_decision
 
 if TYPE_CHECKING:
     import polars as pl
