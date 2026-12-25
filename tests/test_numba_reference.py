@@ -9,7 +9,7 @@ pytest.importorskip("jax")
 import jax
 
 from tensyl.shells.analysis import _modal_gradient, prestress
-from tensyl.shells.element import harmonics, kernel
+from tensyl.shells.element import energy, harmonics, kernel
 from tensyl.shells.system import action, junction
 from tensyl.study.drawing import junctions
 from tests import jax_reference
@@ -47,6 +47,99 @@ def elements(rng):
 def compare(reference, current):
     assert isinstance(reference, np.ndarray)
     assert_allclose(reference, np.asarray(current), rtol=1e-14, equal_nan=False, strict=True)
+
+
+def states(count, offset_surface, slope):
+    """Curved, coupled walls with angular derivatives, thermal stress and signed pressure."""
+    rng = np.random.default_rng(2165)
+    for _ in range(count):
+        angle = rng.uniform(0, 2 * np.pi)
+        ref = [rng.uniform(0.4, 2), np.cos(angle), np.sin(angle), rng.normal()]
+        if offset_surface:
+            ref.append(offset_surface)
+        p = rng.normal()
+        if slope:
+            ref.append(rng.uniform(-2, 2))
+            p = np.array([p, slope])
+        matrix = rng.normal(size=(6, 6))
+        abd = matrix @ matrix.T + np.eye(6)
+        yield rng.uniform(-0.2, 0.2, 18), np.array(ref), abd, rng.normal(size=6), p
+
+
+def evaluate(x, ref, abd, load, p):
+    ref, p = energy.normalize(ref, p)
+    g = np.full_like(x, np.nan)
+    H = np.full((18, 18), np.nan, dtype=x.dtype)
+    energy.hessian(x, ref, abd, load, p, g, H)
+    return g, H
+
+
+@pytest.mark.parametrize("offset_surface", [0.0, 0.013])
+@pytest.mark.parametrize("slope", [0.0, 0.7])
+def test_energy_matches_jax(offset_surface, slope):
+    for x, ref, abd, load, p in states(40, offset_surface, slope):
+        g, H = evaluate(x, ref, abd, load, p)
+        force = np.full_like(g, np.nan)
+        point, pressure = energy.normalize(ref, p)
+        energy.gradient(x, point, abd, load, pressure, force)
+        expected = jax_reference.energy_gradient(x, ref, abd, load, p)
+        tangent = jax_reference.energy_hessian(x, ref, abd, load, p)
+        assert_allclose(g, expected, rtol=0, atol=1e-13 * abs(g).max())
+        assert_allclose(force, expected, rtol=0, atol=1e-13 * abs(g).max())
+        assert_allclose(H, tangent, rtol=0, atol=1e-13 * abs(H).max())
+
+
+def test_normalize_two_elements(elements):
+    # Five columns can mean an offset or an axial station. Two elements
+    # with one pressure each can also look like a pair of coefficients.
+    _, ref, _, _, _, pressure = elements
+    surface, uniform = energy.normalize(ref[..., :5], pressure[:, 0])
+    np.testing.assert_array_equal(surface[..., :5], ref[..., :5])
+    np.testing.assert_array_equal(surface[..., 5], 0)
+    np.testing.assert_array_equal(uniform[:, 0], pressure[:, 0])
+    np.testing.assert_array_equal(uniform[:, 1], 0)
+    station, graded = energy.normalize(ref[..., [0, 1, 2, 3, 5]], pressure)
+    np.testing.assert_array_equal(station[..., 4], 0)
+    np.testing.assert_array_equal(station[..., 5], ref[..., 5])
+    np.testing.assert_array_equal(graded, pressure)
+
+
+def test_unloaded_sphere_has_no_false_moment():
+    # Unit sphere at r = 0.8. At this scale, subtracting the two unit
+    # normals directly leaves almost no significant digits in curvature.
+    args = np.array([0.8, 0.8, 0.6, -1.0]), np.eye(6), np.zeros(6), 0.0
+    _, H = evaluate(np.zeros(18), *args)
+    g, _ = evaluate(np.full(18, 1e-14), *args)
+    assert_allclose(g / 1e-14, H @ np.ones(18), rtol=1e-6, atol=1e-6)
+
+
+def test_complex_step_gives_third_derivative(rng):
+    x, *args = next(states(1, 0.013, 0.7))
+    v = rng.normal(size=18)
+    third = np.empty(18)
+    for i in range(18):
+        trial = x.astype(complex)
+        trial[i] += 1e-30j
+        _, H = evaluate(trial, *args)
+        third[i] = (v @ H @ v).imag / 1e-30
+    expected = jax_reference.energy_third(x, v, *args)
+    assert_allclose(third, expected, rtol=0, atol=1e-13 * abs(expected).max())
+
+
+def test_complex_step_in_stiffness_thermal_load_and_pressure(rng):
+    # Force and tangent are linear in these inputs at fixed displacement.
+    x, ref, abd, load, p = next(states(1, 0.013, 0.7))
+    matrix = rng.normal(size=(6, 6))
+    changes = matrix + matrix.T, rng.normal(size=6), rng.normal(size=2)
+    trial = [a + 1e-30j * da for a, da in zip((abd, load, p), changes, strict=True)]
+    g, H = evaluate(x.astype(complex), ref, *trial)
+    force = np.full_like(g, np.nan)
+    energy.gradient(x.astype(complex), ref, *trial, force)
+    expected = jax_reference.energy_gradient(x, ref, *changes)
+    tangent = jax_reference.energy_hessian(x, ref, *changes)
+    assert_allclose(g.imag / 1e-30, expected, rtol=0, atol=1e-13 * abs(expected).max())
+    assert_allclose(force.imag / 1e-30, expected, rtol=0, atol=1e-13 * abs(expected).max())
+    assert_allclose(H.imag / 1e-30, tangent, rtol=0, atol=1e-13 * abs(tangent).max())
 
 
 def test_energy_derivatives(rng, elements):

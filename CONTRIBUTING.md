@@ -30,8 +30,18 @@ UV_PROJECT_ENVIRONMENT=/tmp/tensyl-base uv sync --dev --locked
 /tmp/tensyl-base/bin/python -m pytest -q
 ```
 
-Tests that use JAX, SciPy or Polars must declare that requirement.
+Tests that use Numba, JAX, SciPy or Polars must declare that requirement.
 The section calculator and its CLI remain usable in the base installation.
+
+Numba checks the file defining each compiled function. If you change
+the energy in one module, an existing compiled sweep in another module
+can still contain the old calculation. Before importing Tensyl, pytest
+sets `NUMBA_CACHE_DIR` to a private temporary directory keyed by a
+SHA-256 digest of the Python sources under `src/tensyl`. A source edit
+therefore gives every test process a fresh cache. Repeated tests on
+the same source share it. For benchmarks on an edited checkout, set
+`NUMBA_CACHE_DIR` to a new directory before the first run and reuse
+that directory to measure startup with compiled kernels.
 
 Documentation is part of the product. Changes that alter behavior, public APIs,
 mechanics assumptions, examples, or release workflows should update the relevant
