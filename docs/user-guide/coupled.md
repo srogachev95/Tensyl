@@ -242,24 +242,31 @@ inward ribs, 24 elements, −1,000 kip axial load and no pressure. Keep
 multiples of six. The table gives the median of three nonlinear solves
 after the first at each size, using a relative tolerance of \(10^{-9}\).
 The two methods use separate model instances. Results are from an
-Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1 and JAX 0.12.2.
+Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1 and
+Numba 0.68.1 with ten threads.
 
 | Highest order | Free coordinates | Direct (s) | Krylov (s) | Direct band (MB) | Midspan pickup | Wider imbalance |
 |---:|---:|---:|---:|---:|---:|---:|
-| 24 | 1,279 | 0.0268 | 0.0332 | 1.17 | 2.31642 | 0.0208 |
-| 96 | 4,687 | 0.1677 | 0.1062 | 15.68 | 2.30511 | 0.0149 |
-| 192 | 9,231 | 0.8148 | 0.2047 | 60.84 | 2.30596 | 0.0220 |
-| 384 | 18,319 | — | 0.4368 | 239.63 | 2.30517 | 0.0230 |
-| 768 | 36,495 | — | 0.9324 | 951.11 | 2.30489 | 0.0316 |
-| 1,152 | 54,671 | — | 1.6220 | 2,134.44 | 2.30484 | 0.0415 |
-| 1,536 | 72,847 | — | 2.4173 | 3,789.63 | 2.30480 | 0.0239 |
+| 24 | 1,279 | 0.0121 | 0.0179 | 1.17 | 2.31642 | 0.0208 |
+| 96 | 4,687 | 0.1253 | 0.0525 | 15.68 | 2.30511 | 0.0149 |
+| 192 | 9,231 | 0.8074 | 0.1092 | 60.84 | 2.30596 | 0.0220 |
+| 384 | 18,319 | — | 0.2896 | 239.63 | 2.30517 | 0.0230 |
+| 768 | 36,495 | — | 3.2406 | 951.11 | 2.30489 | 0.0316 |
+| 1,152 | 54,671 | — | 6.0104 | 2,134.44 | 2.30484 | 0.0415 |
+| 1,536 | 72,847 | — | 9.7057 | 3,789.63 | 2.30480 | 0.0239 |
 
 The band size is calculated for one array in float64. The benchmark
 skips the large direct jobs. Cumulative high-water resident memory for
-the entire process, including earlier direct solves and compilation, was
-3.00 GB. First Krylov solves ranged from 0.88 to 3.20 s. The largest
-relative difference in the full solution vector across the three pairs
-was \(4.82\times10^{-12}\).
+the entire process, including earlier direct solves, was
+1.27 GB. First Krylov solves ranged from 0.023 to 9.716 s
+with compiled kernels on disk. The largest relative difference in the
+full solution vector across the three pairs was 4.82 × 10⁻¹².
+
+The jump at order 768 comes where the physical blocks need 137 MiB,
+up from 70 MiB at order 384. Above the 128 MiB cache limit, every
+Krylov product evaluates the tangent again. The last three rows
+therefore trade time for bounded storage. At order 1,536 the earlier
+JAX solver took 2.42 s on this problem.
 
 At the last two levels, pickup differs by less than 0.002%, but the
 inward land-edge hoop stress moves from 301 to 293 psi. The check adds
@@ -443,23 +450,26 @@ and a mode that breaks the equilibrium symmetry.
 
 Run `uv run --locked --extra solver python benchmarks/cyclic.py --study`.
 These are warm median seconds for three searches on the same state on
-an Apple M5 Pro, Python 3.12.13, JAX 0.12.2 and SciPy 1.18.1. Both
-methods use [Design 1 with six weld lands](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands)
+an Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1 and
+Numba 0.68.1 with ten threads. Both methods use
+[Design 1 with six weld lands](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands)
 and the same physical angular quadrature. Force is compressive in kip.
 
 | Elements | Ribs | Force | Highest order | Full size | Largest family | Full (s) | All families (s) |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 12 | Inward | 2000 | 24 | 3431 | 1120 | 0.089 | 0.056 |
-| 24 | Inward | 2000 | 48 | 13775 | 4544 | 0.277 | 0.162 |
-| 24 | Outward | 3700 | 96 | 27407 | 9088 | 0.581 | 0.371 |
-| 24 | Outward | 3700 | 144 | 41039 | 13632 | 1.091 | 0.550 |
+| 12 | Inward | 2000 | 24 | 3431 | 1120 | 0.1333 | 0.0275 |
+| 24 | Inward | 2000 | 48 | 13775 | 4544 | 1.4062 | 0.1875 |
+| 24 | Outward | 3700 | 96 | 27407 | 9088 | 1.3018 | 0.7729 |
+| 24 | Outward | 3700 | 144 | 41039 | 13632 | 3.3822 | 2.0199 |
 
-The largest absolute difference in governing work ratio was
-\(2.5\times10^{-15}\). In the last case the four minima were 0.070591
-(order 12), 0.069619 (11), 0.069512 (10) and **0.065987 (9)**.
-A sector-periodic check alone misses the last three. The cyclic
-iteration starts with a smaller restart space after separating the
-families. The timing advantage depends on clustering and problem size.
+The largest absolute difference in governing work ratio was 2.4 × 10⁻¹⁵.
+In the last case the four minima were 0.070591 (order 12), 0.069619
+(11), 0.069512 (10) and **0.065987 (9)**. A sector-periodic check
+alone misses the last three. The storage limit applies separately to
+each family. A family can fit even when the full calculation requires
+iteration. The timing advantage depends on clustering and problem size.
+For example, at order 144 the earlier iterative family search took
+0.55 s. Factoring and bounding the minima costs more on that problem.
 
 Agreement checks the symmetry reduction. Extending the equilibrium
 test by two further multiples of six still exposes a relative imbalance
@@ -541,15 +551,16 @@ Run `uv run --extra solver python benchmarks/tangent.py`. The test uses
 axial lands under 1,500 kip compression. The equilibrium retains multiples
 of six. The perturbations include every order up to the listed maximum.
 
-| Highest order | Direct derivative (ms) | Reused stiffness (ms) | Setup (ms) | Stored blocks (MB) |
+| Highest order | Streamed tangent (ms) | Reused stiffness (ms) | Setup (ms) | Stored blocks (MB) |
 |---:|---:|---:|---:|---:|
-| 12 | 2.97 | 0.61 | 4.57 | 4.48 |
-| 24 | 3.99 | 0.94 | 5.04 | 6.72 |
-| 48 | 5.43 | 1.51 | 7.86 | 11.20 |
-| 72 | 7.23 | 2.24 | 10.21 | 15.68 |
+| 12 | 2.84 | 0.454 | 0.947 | 4.48 |
+| 24 | 5.086 | 0.729 | 1.292 | 6.72 |
+| 48 | 9.79 | 1.679 | 1.859 | 11.2 |
+| 72 | 16.754 | 3.248 | 2.793 | 15.68 |
 
 These are separate warm medians for 30 applications and five setup
-runs on an Apple M5 Pro, Python 3.12.13 and JAX 0.12.2. The largest
-relative vector difference was \(2.2\times10^{-15}\). A full search
+runs on an Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1
+and Numba 0.68.1 with ten threads. The largest relative vector
+difference was 1.94 × 10⁻¹⁵. A full search
 also pays for compilation, equilibration, construction of the metric and
 eigensolver iterations.

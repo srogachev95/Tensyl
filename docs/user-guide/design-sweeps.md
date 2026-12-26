@@ -228,7 +228,9 @@ For a large study iterate over `trade.chunks(...)` with the same arguments.
 a slice repeatable on another worker. In a plain shell sweep, `size`
 limits each output table to that many design and case pairs. It defaults
 to 1,024. The final table can be shorter. Changing the number of rows
-does not require recompiling the solver.
+does not require recompiling the solver. With explicit rings, patterned
+walls or harmonic loads, `size` counts designs. Each design keeps
+all its cases together.
 
 Each worker takes one pair through the load steps, Newton corrections
 and requested Fourier orders. The worker keeps just that pair's bands.
@@ -249,24 +251,33 @@ processes, set `NUMBA_NUM_THREADS=1` per process and start workers with
 `multiprocessing.get_context("spawn")`. Forking after parallel work
 has started can abort the child on Linux.
 
-Run `uv run --extra solver python benchmarks/assembly.py` to reproduce
-the comparison. The benchmark sizes a pair of 2:1 ellipsoidal heads and
-the barrel together at two pressures. It compares 24 designs from each
-study to individual solutions at the same three probes.
+Run `uv run --extra solver python benchmarks/numba_core.py sweep32 sweep160 orders160 memory160`.
+The tank has two ellipsoidal heads with a 2:1 axis ratio and a barrel.
+Each drawing sees two pressures, so 128 designs give 256 design and
+load pairs. The last two runs change only the row limit. In a separate
+check, `benchmarks/assembly.py` replayed 24 drawings on each mesh
+at both pressures. The largest relative difference at the three
+probes was 5.23 × 10⁻¹⁴.
 
-| Meridional elements | Designs | Batch size | First batch | Warm pairs/s | Individual pairs/s | Process peak |
-|---:|---:|---:|---:|---:|---:|---:|
-| 32 | 256 | 64 | 0.821 s | 2,376 | 357 | 450 MiB |
-| 160 | 64 | 32 | 0.493 s | 450 | 166 | 587 MiB |
+| Elements | Designs | Rows per chunk | Orders | First chunk (s) | Warm pairs/s | Peak (MB) |
+|---|---:|---:|---:|---:|---:|---:|
+| 32 | 512 | 128 | — | 0.088 | 12,500 | 205 |
+| 160 | 256 | 64 | — | 0.107 | 2,736 | 210 |
+| 160 | 128 | 32 | 0–80 | 0.117 | 924 | 226 |
+| 160 | 128 | 256 | 0–80 | 0.311 | 1,105 | 228 |
 
-Measured on Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1
-and JAX 0.12.2 on CPU. Warm rates use the median of five full evaluations.
-First calls include compilation. Individual timing includes reconstructing
-each candidate on the shared mesh and reading both cases. Process peaks
-include the runtime and prior compilations. All 640 pairs converged, with
-maximum relative probe difference below 5 × 10⁻¹⁴ on the replay subset.
-The two meshes measure cost at different resolutions. The coarse timing
-does not establish resolution at a head junction.
+These runs used ten Numba threads on an Apple M5 Pro with Python
+3.12.13, NumPy 2.5.1, SciPy 1.18.1, Polars 2.2.0, Numba 0.68.1 and
+llvmlite 0.50.0. Each row starts in a new process with compiled code
+on disk. The first call covers one chunk after model preparation. The
+warm rate uses the median of five full runs. Peak resident memory
+includes imports, tables and all six calls. MB means a million bytes.
+
+On the 32-element problem the first chunk took 16.97 s with
+an empty cache and 0.100 s on repeating the same command in a
+new process. Different field types can require another compilation.
+The coarse mesh measures cost. Check resolution at the head junction
+on the design of interest.
 
 ## Check stability at the applied load
 
@@ -278,9 +289,13 @@ tested orders passed. An indeterminate check or missing equilibrium
 leaves these columns null. The separate `positive_definite` column
 always describes order zero.
 
-On the same CPU, the 160-element run with all 81 orders processed
-115 case and design pairs per second. See `benchmarks/assembly.py` for
-the six designs and two cases in this timing.
+The [six-land cylinder](../validation/orthogrid-cylinders.md#add-six-longitudinal-weld-lands)
+uses a different search. Run `uv run --extra solver python benchmarks/numba_core.py lands48 gauges12`.
+Through order 48 the frozen stability calculation on a prepared linear
+state took 0.340 s warm and peaked at 496 MB. The 12-gauge series
+took 4.225 s warm and peaked at 523 MB, including preparation and
+the linear preload for each drawing. The 0.325 in land gave 2,693.05 kip
+in both calculations. These are fixed-order predictions.
 
 This is a check at the specified load. A tangent can lose and regain
 positive definiteness on a path. Use `trade.design(i).buckling(...)`

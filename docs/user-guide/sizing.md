@@ -62,9 +62,10 @@ Filter on the verdicts explicitly.
 
 Of 2,000 combinations, 1,220 meet the shop rules. 694 pass the first
 screen. 255 also pass the second. All requested solves completed in
-this run. The first screen through both loads took 11.1 s on the Apple
-M5 Pro test machine including compilation. This timing excludes path
-searches and optimization. Rechecking the first 43 survivors took another 25.6 s.
+this run. With the compiled cache available, the two screens took
+1.626 s on an Apple M5 Pro with ten Numba threads. Rechecking
+the first 43 survivors took another 21.171 s. See the
+[sweep measurements](design-sweeps.md) for software versions.
 
 Recheck the survivors **in mass order**, keeping their original IDs.
 Double the mesh to 192 elements, sample ten stations per element, test

@@ -13,12 +13,14 @@ pressure thrust through the lower barrel to the skirt support. Only the
 second installed test has propellant, dry inertia and ullage pressure.
 The pressure column is a change to the signed differential. The operating
 pressure varies over the wall. Read the total at the station of interest.
+The table gives the second end of each bracket, farther along the
+applied load path. Use the stable end when checking a lower bound.
 
 | Test | Elements, coarse to fine | Coarse | Doubled | Quadrupled | Order |
 |---|---|---:|---:|---:|---:|
 | Isolated dome instability, MPa | 10, 20, 40 | −2.20545 | −2.18745 | −2.18649 | 2 |
 | Installed static divergence, MPa | 60, 120, 240 | −2.21166 | −2.19381 | −2.19285 | 2 |
-| Installed static divergence from ascent, MPa | 60, 120, 240 | −2.20733 | −2.18945 | −2.18849 | 2 |
+| Installed static divergence from ascent, MPa | 60, 120, 240 | −2.20724 | −2.18936 | −2.18841 | 2 |
 | Isolated lower barrel compression, MN | 12, 24, 48 | −17.08820 | −16.60125 | −16.56019 | 4 |
 | Shallow spherical cap instability, kPa | 16, 32, 64 | −258.622 | −258.620 | −258.620 | 2 |
 
@@ -48,9 +50,13 @@ between successive samples can still escape the search.
 ## Reproduce the evidence
 
 Use the solver extra and the same interpreter for the tests and benchmarks.
-The drawing and solver used for refinement are in `c0c5726`. The following
-revision `3a204d6` adds tests for empty inventory, overfill, missing mass,
-wet transitions and recovery of the skin and rib loads.
+The original refinement in `c0c5726` kept the liquid inventory fixed.
+The table uses `90c709b` with both levels prescribed before the solve.
+On the 240-element mesh the ascent bracket ran from −2,188,403.61
+to −2,188,405.04 Pa. The earlier inventory calculation gave −2.18849 MPa.
+This change in load model affects only the ascent row.
+Check the wet transitions and the signed support load with
+`tests/test_stage_fluids.py`.
 
 ```bash
 uv run --locked --extra solver pytest -q tests/test_stage*.py
@@ -77,67 +83,71 @@ externally applied line loads, separate from the pressure thrust.
 
 ## Timing and replay
 
-On the development Mac with Python 3.12.13 and JAX CPU, the 160-element
-chain measured 449 warm design and load pairs per second at `87190cc`
-and 465 after adding the stage path. With the stability scan through
-order 80 the corresponding rates were 121 and 122. The stage benchmark
-uses a different problem and one probe. The 40-element five-part model
-measured 129 drawings per second for 256 gauges. Replaying each drawing
-individually agreed at the probe and gave essentially the same throughput.
-The table interface streams bounded groups and preserves drawing IDs.
-The nonlinear solves within a group run individually.
+[Plain chain sweeps](../user-guide/design-sweeps.md) solve one design
+and load case per worker. Explicit rings use a sparse solve for each
+valid drawing. On the five-part, 40-element model in `benchmarks/stage.py`,
+the table calculation processed 143 drawings per second for 256 gauges.
+Individual replay gave 141 per second and agreed at the probe within
+10⁻⁹ relative. The machine and software versions are given below.
 
-At 40 and 320 elements, sparse direct corrections took about 0.07 and
-0.46 ms, compared with 0.65 and 1.35 ms for span elimination. The
-solver uses direct corrections through 2,048 free coordinates. It retains
-the separate interior and ring checks for stability. The sign test first
+At 40 and 320 elements, sparse direct corrections took 0.067 and 0.458 ms,
+compared with 0.674 and 1.436 ms for span elimination. The solver uses
+direct corrections through 2,048 free coordinates and retains separate
+interior and ring checks for stability. The sign test first
 factors each shell interior, then the condensed stiffness on up to 512
 ring coordinates. Above 256 ring coordinates, it also checks that two
 dense coupling arrays fit in 128 MiB. Beyond either limit it searches
 the full sparse matrix for its least eigenvalue. A mode confined to
-one interior can still govern. Setup, JAX compilation
+one interior can still govern. Setup, Numba compilation
 and each complete capability search have different costs. These timings
 are observations on one machine. Use the scripts on the target hardware
 before estimating an optimization campaign.
 
 ### Two partially filled tanks with a common dome
 
-Run `uv run --locked --extra solver python benchmarks/patterned_stage.py single --capability`.
-Repeat in fresh processes with `uniform` and `seams`. The three drawings
-share 60 meridional elements, liquid levels at 1.9666667 and 3.8 m, acceleration and
+Run `uv run --extra solver python benchmarks/patterned_stage.py single --repeat 3`
+for the service state. Repeat with `uniform` and `seams`. For complete
+paths run `uv run --extra solver python benchmarks/numba_core.py stage_uniform stage_lands stage_pads`.
+
+The three drawings share 60 meridional elements, liquid levels at
+1.9666667 and 3.8 m, acceleration and
 1,500 N of axial compression. The first has uniform acreage. The second
 adds six weld lands. The last also connects the skirt on four finite
 pads and places the compression on one arc. The test applies an extra
 −50 kPa across the common dome in two intervals after the service preload.
 The support at the base of the skirt reacts the thrust.
 
-The historical moving-level measurements below used Python on an arm64 Mac with JAX on the CPU.
-Preparation excludes parsing. The first solve includes compilation.
-The warm measurement is the median of two repeats. The pressure path
-includes the preload and uses every perturbation order through six.
-Peak resident memory covers the whole process.
+The measurements used ten Numba threads on an Apple M5 Pro with Python
+3.12.13, NumPy 2.5.1, SciPy 1.18.1, Polars 2.2.0 and Numba 0.68.1.
+Each drawing started in a new process with the compiled cache available.
+The service column gives the median of three warm solves. The pressure
+path includes the preload and tests every order through six. Warm path
+times are medians of five repeats. Peak resident memory covers the
+complete path process in decimal MB.
 
-| Drawing | Service orders | Free coordinates | Prepare (s) | First (s) | Warm (s) | Path (s) | Peak (GB) | Base reaction (N) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Uniform | 0 | 363 | 0.45 | 0.70 | 0.036 | 0.54 | 0.39 | 91,687.59 |
-| Six lands | 0, 6 | 1,071 | 0.30 | 3.14 | 1.68 | 24.20 | 2.55 | 91,699.71 |
-| Lands, pads and one arc | 0 through 6 | 4,655 | 0.32 | 7.62 | 6.05 | 21.70 | 2.57 | 91,699.71 |
+| Drawing | Service orders | Free coordinates | Service (s) | First path (s) | Warm path (s) | Path peak (MB) | Base reaction (N) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Uniform | 0 | 363 | 0.016 | 0.199 | 0.121 | 206 | 91,706.58 |
+| Six lands | 0, 6 | 1,071 | 0.569 | 4.846 | 4.682 | 650 | 91,718.66 |
+| Lands, pads and one arc | 0–6 | 4,655 | 1.089 | 4.974 | 4.747 | 643 | 91,728.66 |
 
-All three searches returned `tested_bound`. This comparison fixes the
-orders for timing. It leaves angular and meridional convergence open.
-The reaction includes wet weight, dry weight, equipment and compression.
-It agreed with that independent sum to within 0.000001 N in each run.
+Each search reached the tested bound. The service reaction includes
+wet weight, dry weight, equipment and compression. The largest difference
+from their independent sum was 9.8 × 10⁻⁹ N. A central difference
+of the pressure force checks the tangent at fixed liquid level, with
+and without an overridden wall pressure.
 
-Projecting the pressure derivative at every quadrature angle before
-summing the face terms cost 17.08 s warm, 81.73 s for the path and
-8.45 GB on the single-arc drawing. Combining the face terms by element
-before projection gave the times above. The base reaction and mid-barrel
-hoop force agreed between the two calculations to within 10⁻¹⁰ relative.
-A separate central difference of the pressure force checks the tangent
-at fixed liquid level, both with and without an overridden wall pressure.
+In earlier work the analyst supplied mass and the solver moved the
+liquid level to retain it. For the same fixed levels as in this table,
+the previous solver took 0.142, 7.460 and
+9.640 s per path on this machine. These measurements leave angular
+and meridional convergence open.
 
-The following earlier run used ordinary Fourier. Set `enrichment: off` in the accuracy mapping of the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
-with at most eight positive orders. The guard and force normalization have since changed. The first check tests the fourth
+The earlier angular refinement below used ordinary Fourier and a moving
+liquid plane. The guard and force normalization have since changed.
+For a fresh check with prescribed levels, set `enrichment: off` in the
+accuracy mapping of the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
+with at most eight positive orders. The first check tests the fourth
 order from the pad pattern and the sixth from the weld lands. At the
 next step the largest imbalance moves to the sixth order. At the last
 step it moves to order nine, outside the retained space.
@@ -157,49 +167,37 @@ one probe does not establish the accuracy of the attachment response.
 ## Enriched equilibrium on the wet stage
 
 The six-land service drawing above repeats every 60°. It has no
-attachment pads or localized ring load. The two tanks retain their
-partial inventories. Repeating sector equilibrium applies to this
-loading. A buckling perturbation can still break the symmetry.
+attachment pads or localized ring load. Both liquid levels stay fixed.
+The equilibrium repeats over one sector. A buckling perturbation can
+still break that symmetry.
 
-The following runs used the CPU on the same arm64 Mac. The two
-enriched runs used the same input digest, mesh and retained orders
-0 and 6. The first retained all six copies of each edge. The second
-represented one sector. Both used the same ideal elastic sections.
+Run `uv run --extra solver python benchmarks/patterned_stage.py seams --enrichment fixed --repeat 3`
+to add angular functions at the edges of the six lands. Use the service
+settings above for the other two rows.
 
-| Equilibrium | Free coordinates | Angular points | First (s) | Warm (s) | Peak (GB) | Hoop force (N/m) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Uniform | 363 | 1 | 0.72 | 0.036 | 0.37 | 100,005.08 |
-| Six lands, ordinary Fourier | 1,071 | 49 | 2.96 | 1.43 | 0.87 | 116,741.86 |
-| Enriched, full ring | 13,815 | 510 | 81.69 | 85.34 | 7.20 | 99,999.54 |
-| Enriched, one sector | 3,195 | 85 | 5.31 | 3.43 | 1.71 | 99,999.54 |
+| Equilibrium | Free coordinates | Angular points | Warm service (s) | Peak (MB) | Hoop force (N/m) |
+|---|---:|---:|---:|---:|---:|
+| Uniform | 363 | 1 | 0.016 | 200 | 100,009.31 |
+| Six lands, Fourier | 1,071 | 49 | 0.569 | 280 | 116,746.75 |
+| Six lands, enriched sector | 3,195 | 85 | 1.210 | 436 | 100,003.77 |
 
-The full ring ran once after compilation. Other warm entries are
-medians of two repeats. Peak memory covers the Python process. The
-base reaction of 91,699.70948 N agrees with the independently summed
-wet and dry loads to within 0.000001 N. The two enriched hoop forces
-agree within 2 × 10⁻¹⁰ relative. The ordinary six-land run gives the
-same reaction with a different local force. Reaction balance alone
-cannot verify a local output. These fixed-order timings do not
-establish angular convergence or the cost of a full stability search.
+Reaction balance alone cannot verify a local output. Compare the hoop
+force at the same probe, then refine both approximations. The archived
+full-ring and reduced-sector comparison in
+`benchmarks/enriched_workflows.jsonl` used the earlier liquid model.
+Its two enriched hoop forces agreed within 2 × 10⁻¹⁰ relative.
+Keep that comparison separate from the prescribed-level measurements.
 
-The separate eight-drawing sweep recorded 24 candidate evaluations
-over three levels. It took 13.69 s on the first pass and 2.82 s warm
-at a process peak of 1.67 GB. Five drawings passed the service
-constraint. The three lightest still needed refinement, leaving the
-winner open. Times include the complete sweep.
+### Check the sizing decision
 
-The inputs, source revisions and measurements are recorded in
-`benchmarks/enriched_workflows.jsonl`. Run from the checkout with the
-solver dependencies installed. The full-ring baseline uses commit
-`044a9bf` with one repeat. The reduced run uses `ff3ec49`.
-
-```bash
-export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-uv run python benchmarks/patterned_stage.py uniform
-uv run python benchmarks/patterned_stage.py seams
-uv run python benchmarks/patterned_stage.py seams --enrichment fixed
-uv run python benchmarks/enriched_sweep.py
-```
+A separate cylinder with three lands checks the progressive sweep.
+Run `uv run --extra solver python benchmarks/enriched_sweep.py --verify`.
+The eight drawings took 32 angular solves. All met the end displacement
+constraint and candidate 0 was lightest. Replaying all eight with
+twelve pairs through order 36 preserved that choice. The largest
+relative change in end displacement was 5.09 × 10⁻⁵. With the compiled
+cache available, the sweep alone took 0.647 s on the first pass and
+0.568 s warm, with a process peak of 219 MB.
 
 ## A pressure step near a turn
 
