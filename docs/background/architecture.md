@@ -137,9 +137,13 @@ solve directly on the supplied drawing. The caller must supply the
 original case and probes to reproduce the same readings. The intervals
 and degrees are prescribed for these tests. For a sharp cylinder,
 `section=(part, u)` also tests pickup and signed axial force balance.
-With `auto_order=True` two successful lengthwise changes and a missed
-angular check cause the next order to be tried on the same three
-meshes. Each new pair of mesh and order counts against the solve limit.
+With `auto_order=True` the third proposed cutoff goes first. Only after
+two successful lengthwise changes do the two lower orders need solving
+on the last two meshes. A missed angular check then calls for the next
+order on the same three meshes. Each mesh and order counts against the
+solve limit. The history is chronological. Read `comparison.accepted`
+for the finest accepted calculation. It remains `None` until all six
+comparisons pass, even if the last solve returned a bounded multiplier.
 The order and memory limits still apply. In `analysis/linear_guard.py`
 a cheaper trial can be checked without extracting a new spectrum. The
 load needs a positive lower shift in every family and an admissible

@@ -658,6 +658,14 @@ three meshes and checked the two latest angular changes again.
 All four passed. These are checks of a load and specified readings.
 Repeat the group comparison separately for a claim about mode shapes.
 
+I repeated the 70 comparisons in a different order. Test the length at
+order 36 first. Once two length changes pass, solve orders 24 and 30 on
+each of the last two meshes. If an angular check fails, repeat the
+length test at the next order. This took 510 solves against 666 for
+the earlier successful runs. The final meshes, order, pickup and both
+force readings agreed on every drawing. The largest load change was
+less than a millionth of a kip.
+
 ### What can explain the outward difference?
 
 On Design 1 the outward load went from 3,905.268 kip at 24 elements to

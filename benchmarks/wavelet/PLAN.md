@@ -66,7 +66,10 @@ with wider checks took 341 and 342 ms on 24 elements.
 The [lengthwise sweep](EVIDENCE.md#when-should-the-next-solve-change-the-order)
 settled the load, two axial force probes, pickup and force balance on
 66 drawings through order 36. Four Design 3 drawings needed order 42.
-All 70 met the comparison targets by 384 elements. The [outward
+All 70 met the comparison targets by 384 elements.
+[Testing the length first](EVIDENCE.md#which-angular-trials-can-wait)
+reproduced all 70 final choices in 510 solves, down from 666.
+The [outward
 difference](EVIDENCE.md#how-much-of-the-outward-shortfall-comes-from-the-mesh)
 remains 4.25% on the refined Design 1. [Sharing the in-plane slopes](EVIDENCE.md#could-a-common-in-plane-slope-account-for-the-gap)
 raised the outward load by only 3.02 kip at degrees 12/36.
@@ -436,8 +439,10 @@ the search and that a smaller budget returns explicit partial evidence.
 local polynomials and the 70-drawing tests below. On outward Design 2, width 8 in,
 gauge 0.180 in and opposite offset, compare with **3,859.91 kip at 24**
 meridian elements and **3,794.91 kip at 192**. At 256 the new comparison
-gives **3,794.856 kip with split 12/36**. Repeat the complete cluster and
-force checks there. A claim of angular convergence at 24 must retain the
+gives **3,794.856 kip with split 12/36**. The [complete group](EVIDENCE.md#does-the-mesh-change-the-group)
+kept all 12 modes across 192 and 256 elements. The [256-element force
+check](results/reflection/wide.jsonl) gave −1,000.00000008 kip at
+midspan and +1,000.00000000 kip at the start. A claim of angular convergence at 24 must retain the
 65 kip lengthwise discrepancy.
 
 ### 5. Extend the verified linear bond to finite rotation

@@ -412,6 +412,38 @@ full group was checked separately on the wide outward strip. The
 length sweep used concurrent jobs for the last 61 drawings. Use the
 separate pinned timing trials for performance.
 
+### Which angular trials can wait?
+
+A mesh that fails the length check at order 36 cannot supply the final
+answer. Start there. Keep the two lower orders for the last two meshes
+after both lengthwise changes pass. Compute each larger interval
+against the smaller candidate even if the larger calculation ran
+first. When the angular test fails, keep the three meshes and raise the
+order. The two new meridian changes and four angular comparisons all
+have to pass. A budget stop before the last comparison leaves the
+multiplier open. The accepted row can precede the last solve in time.
+
+The [repeat on all 70 drawings](results/mirror/length.jsonl) starts
+from scratch with the same force, pickup and first-load tolerances.
+The [audit](length.py) compares one successful history per drawing,
+using the four earlier retries where needed. This excludes the four
+failed attempts from the earlier work count. Three processes shared
+the machine, so compare the number of solves here.
+
+| Final elements | Order | Drawings | Earlier solves each | Length first |
+| ---: | ---: | ---: | ---: | ---: |
+| 96 | 36 | 60 | 9 | 7 |
+| 96 | 42 | 4 | 12 | 10 |
+| 192 | 36 | 4 | 12 | 8 |
+| 384 | 36 | 2 | 15 | 9 |
+
+The total fell from **666 to 510 solves**. All 70 final meshes and
+orders agreed. The largest load change was under 8 × 10⁻⁹ kip.
+Both axial readings and pickup matched at the recorded precision.
+The largest final force error was 5.21 × 10⁻⁹ of applied thrust.
+These checks still use full meridian doublings. They do not select
+individual elements or polynomial reach.
+
 ## How much of the outward shortfall comes from the mesh?
 
 The [Design 1 calculation](outward.py) follows
@@ -971,6 +1003,8 @@ uv run --locked --extra solver python -m benchmarks.wavelet.fallback
 uv run --locked --extra solver python -m benchmarks.wavelet.length
 uv run --locked --extra solver python -m benchmarks.wavelet.length remaining
 uv run --locked --extra solver python -m benchmarks.wavelet.length retry
+uv run --locked --extra solver python -m benchmarks.wavelet.length automatic
+uv run --locked --extra solver python -m benchmarks.wavelet.length audit
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
 uv run --locked --extra solver python -m benchmarks.wavelet.continuity
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.resolution

@@ -637,14 +637,23 @@ def test_automatic_order_widens_on_the_same_three_meridians(study):
     )
     assert trial.factor is None and trial.reason == "angular_limit"
     assert trial.next_mesh == (24, 42)
-    assert len(trial.history) == 9 and trial.history[-1]["elements"] == 96
-    assert not trial.history[-2]["angular"]["lower_pass"]
-    assert trial.history[-1]["meridian"]["passed"]
+    assert len(trial.history) == 7 and trial.accepted is None
+    assert [(r["elements"], r["order"]) for r in trial.history] == [
+        (24, 36),
+        (48, 36),
+        (96, 36),
+        (48, 24),
+        (48, 30),
+        (96, 24),
+        (96, 30),
+    ]
+    assert not trial.history[-1]["angular"]["lower_pass"]
+    assert trial.history[2]["meridian"]["passed"]
     settings = dict(accuracy=replace(control, max_order=48), start=24, max_splits=4)
-    budget = trial.restart(**settings, max_solves=10)
+    budget = trial.restart(**settings, max_solves=8)
     assert budget.reason == "solve_limit" and budget.next_mesh == (48, 42)
     assert budget.factor is None
-    success = budget.restart(**settings, max_solves=12)
+    success = budget.restart(**settings, max_solves=10)
     assert success.reason == "compared"
     assert success.factor == pytest.approx(0.860372, abs=2e-6)
     assert [(r["elements"], r["order"]) for r in success.history[-3:]] == [
@@ -652,7 +661,7 @@ def test_automatic_order_widens_on_the_same_three_meridians(study):
         (48, 42),
         (96, 42),
     ]
-    assert sum(r["reused"] for r in success.history) == 10
+    assert sum(r["reused"] for r in success.history) == 8
     for r in success.history[-2:]:
         assert r["meridian"]["passed"] and r["angular"]["passed"]
 
@@ -668,3 +677,40 @@ def test_bond_sensitivity_separates_preload_from_kinematics(study, side):
     assert split["section_kip"] < 0 and joined["section_kip"] < 0
     assert row["joined_with_split_stress"]["kip"] >= split["kip"] * (1 - 1e-7)
     assert row["split_with_joined_stress"]["kip"] <= joined["kip"] * (1 + 1e-7)
+
+
+def test_length_first_keeps_two_independent_angular_checks_per_final_mesh(study):
+    from tensyl import Accuracy, Peak
+    from tensyl.shells.analysis.linear_check import check, replay
+
+    case = study.INCREMENT
+    base = study.drawing(study.Case(elements=2))
+    probes = {"land": Peak("wall", "N11", region="land", criterion="min")}
+    control = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5)
+    opts = dict(start=6, max_splits=2)
+    first = check(
+        base,
+        case,
+        fit=study.Fit(reflect=True),
+        probes=probes,
+        auto_order=True,
+        max_solves=6,
+        accuracy=control,
+        **opts,
+    )
+    assert first.factor is None and first.reason == "solve_limit"
+    assert first.next_mesh == (8, 12)
+    result = first.restart(accuracy=control, max_solves=7, **opts)
+    assert result.reason == "compared"
+    assert result.accepted is result.history[2]
+    assert result.factor == result.accepted["factor"]
+    assert result.accepted["order"] == 18 and result.accepted["elements"] == 8
+    angular = [r for r in result.history if "angular" in r]
+    assert {(r["elements"], r["order"]) for r in angular} == {
+        (e, n) for e in (4, 8) for n in (12, 18)
+    }
+    assert all(r["angular"]["passed"] for r in angular)
+    assert all("land" in r["peaks"] for r in result.history)
+    mode, row = replay(base, case, result.accepted, probes=probes)
+    assert mode.factor == pytest.approx(result.factor)
+    assert row["peaks"] == result.accepted["peaks"]

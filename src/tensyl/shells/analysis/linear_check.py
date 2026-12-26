@@ -7,6 +7,7 @@ family bound it from below. Re-solving the preload can move either bound.
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 from math import gcd
 from time import perf_counter
 
@@ -62,8 +63,16 @@ class Comparison:
     _trials: _Trials = field(repr=False, compare=False)
 
     @property
+    def accepted(self):
+        """The last solve may be a lower-order comparison on an earlier mesh."""
+        if self.reason != "compared":
+            return None
+        return max(self.history, key=lambda r: (r["level"], r["order"]))
+
+    @property
     def factor(self):
-        return self.history[-1]["factor"] if self.reason == "compared" else None
+        row = self.accepted
+        return row["factor"] if row is not None else None
 
     def restart(
         self,
@@ -220,19 +229,34 @@ def _length_settled(history, end):
 
 
 def _windows(base, start, step, limit, splits, auto_order, history):
-    # When only the angular comparison fails, repeat the next order
-    # on the same three meshes before paying for another length split.
-    end = min(start + 2 * step, limit) if auto_order else limit
+    orders = [*range(start, limit, step), limit]
+    active = orders[:3] if auto_order else orders
     recent = []
+    done = set()
     for level in range(splits + 1):
         recent = [*recent[-2:], (base, level)]
-        orders = list(range(start, end, step)) + [end]
-        for n in orders if level == 0 else orders[-3:]:
-            yield base, level, n, end
-        while auto_order and end < limit and _length_settled(history, end):
-            end = min(end + step, limit)
-            for prior, index in recent:
-                yield prior, index, end, end
+        if auto_order:
+            # Test the length first at the proposed final order. Only the
+            # last two meridians can enter the angular acceptance test.
+            yield base, level, active[-1], active
+            done.add((level, active[-1]))
+            while _length_settled(history, active[-1]):
+                for prior, index in recent[-2:]:
+                    for n in active[-3:-1]:
+                        if (index, n) not in done:
+                            yield prior, index, n, active
+                            done.add((index, n))
+                if active[-1] == limit:
+                    break
+                # The angular test failed. Keep the three meshes fixed,
+                # then check both length changes again at the new order.
+                active = orders[: len(active) + 1]
+                for prior, index in recent:
+                    yield prior, index, active[-1], active
+                    done.add((index, active[-1]))
+        else:
+            for n in active if level == 0 else active[-3:]:
+                yield base, level, n, active
         if level < splits:
             base = base.refine()
 
@@ -261,8 +285,9 @@ def check(
     On a sharp cylinder section=(part, u) also requires the section
     integral and start reaction to close within accuracy.force of the
     applied load, and pickup to settle within accuracy.output.
-    With auto_order start with three cutoffs. If two meridian changes
-    pass but the angular test fails, raise the cutoff on the same three
+    With auto_order test two meridian changes at the third cutoff
+    before solving the two lower orders on the last two meshes. If
+    their angular checks fail, raise the cutoff on the same three
     meshes within accuracy.max_order and accuracy.max_pairs.
     """
     repeat = gcd(*(b.count for b in base.assembly.region_map.values()))
@@ -316,8 +341,8 @@ def check(
 
 
 def _compare_meshes(windows, history, repeat, trials, control, absolute, max_solves, band_limit):
-    last = {}
-    for base, level, n, end in windows:
+    tested = {}
+    for base, level, n, orders in windows:
         mesh = len(base._mesh.indices), n
         if len(history) >= max_solves:
             return Comparison(tuple(history), mesh, "solve_limit", trials)
@@ -328,29 +353,36 @@ def _compare_meshes(windows, history, repeat, trials, control, absolute, max_sol
         history.append(row)
         if mode.factor_interval is None:
             return Comparison(tuple(history), mesh, "missing_bound", trials)
-        for name, key in (("angular", ("s", level)), ("meridian", ("n", n))):
-            if key in last:
-                row[name] = _compare(last[key], row, mode, repeat, control, absolute)
-            last[key] = row
-        if n == end and _length_settled(history, end):
-            if _angular_settled(history, end):
-                return Comparison(tuple(history), None, "compared", trials)
-            limit = repeat * min(control.max_pairs, control.max_order // repeat)
-            if trials.auto_order and end == limit:
-                recent = [r for r in history if r["order"] == end][-3:]
-                next_mesh = recent[0]["elements"], end + repeat * control.guard
-                return Comparison(tuple(history), next_mesh, "angular_limit", trials)
-    next_order = history[-1]["order"]
-    if trials.auto_order:
-        next_order = max(next_order - 2 * repeat * control.guard, history[0]["order"])
-    next_mesh = history[-1]["elements"] * 2, next_order
+        # Keep the complete bracket and each phase certificate, never
+        # the mode or its mesh. The wider solve may have run first.
+        tested[level, n] = row, _Evidence(mode.factor_interval, mode.families)
+        if (level - 1, n) in tested:
+            prior, _ = tested[level - 1, n]
+            row["meridian"] = _compare(prior, row, mode, repeat, control, absolute)
+        for lo, hi in pairwise(orders):
+            if n in (lo, hi) and (level, lo) in tested and (level, hi) in tested:
+                prior, _ = tested[level, lo]
+                wider, evidence = tested[level, hi]
+                wider["angular"] = _compare(prior, wider, evidence, repeat, control, absolute)
+        end = orders[-1]
+        if not _length_settled(history, end):
+            continue
+        recent = [r for r in history if r["order"] == end][-3:]
+        comparisons = [
+            tested[r["level"], order][0]["angular"]
+            for r in recent[-2:]
+            for order in orders[-2:]
+            if (r["level"], order) in tested and "angular" in tested[r["level"], order][0]
+        ]
+        if len(orders) < 3 or len(comparisons) != 4:
+            continue
+        if all(c["passed"] for c in comparisons):
+            return Comparison(tuple(history), None, "compared", trials)
+        limit = repeat * min(control.max_pairs, control.max_order // repeat)
+        if trials.auto_order and end == limit:
+            next_mesh = recent[0]["elements"], end + repeat * control.guard
+            return Comparison(tuple(history), next_mesh, "angular_limit", trials)
+    latest = max(history, key=lambda r: (r["level"], r["order"]))
+    next_order = latest["order"] if trials.auto_order else orders[-3:][0]
+    next_mesh = latest["elements"] * 2, next_order
     return Comparison(tuple(history), next_mesh, "refinement_limit", trials)
-
-
-def _angular_settled(history, end):
-    rows = [r for r in history if r["order"] == end]
-    for row in rows[-2:]:
-        angular = [r for r in history if r["elements"] == row["elements"]]
-        if len(angular) < 3 or not all(r["angular"]["passed"] for r in angular[-2:]):
-            return False
-    return True

@@ -53,7 +53,67 @@ def refine(case, splits=4, *, auto_order=False):
     )
 
 
+def audit():
+    """Compare successful schedules once per drawing, retaining the earlier failed runs."""
+    previous = [r for r in rows("assembly/length") if r["reason"] == "compared"]
+    previous.extend(rows("assembly/retry"))
+    old = {key(r): r for r in previous}
+    current = rows("mirror/length")
+    expected = {key(asdict(c)) for c in drawings() + drawings(remaining=True)}
+    if not (
+        len(previous) == len(current) == len(expected)
+        and set(old) == set(map(key, current)) == expected
+    ):
+        raise ValueError("Supply one result per development drawing for each schedule.")
+    loads, readings, errors = [], [], []
+    for row in current:
+        past = old[key(row)]["history"][-1]
+        by_mesh = {(t["elements"], t["order"]): t for t in row["history"]}
+        end = past["elements"], past["order"]
+        if not (
+            row["reason"] == "compared"
+            and len(by_mesh) == len(row["history"])
+            and max(by_mesh) == end
+            and row["factor"] == by_mesh[end]["factor"]
+        ):
+            raise ValueError("Unresolved or inconsistent final mesh.")
+        elements, order = end
+        for mesh in (elements, elements // 2):
+            if not by_mesh[mesh, order]["meridian"]["passed"]:
+                raise ValueError("Missing lengthwise comparison.")
+            for n in (order, order - 6):
+                trial = by_mesh[mesh, n]
+                if not (
+                    trial["angular"]["passed"]
+                    and trial["status"] == "predicted"
+                    and sorted(f["phase"] for f in trial["families"]) == list(range(4))
+                    and trial["section"]["force_error"] <= 1e-6
+                ):
+                    raise ValueError("Missing angular comparison, force check or phase.")
+        new = by_mesh[end]
+        loads.append(1000 * abs(new["factor"] - past["factor"]))
+        errors.append(new["section"]["force_error"])
+        readings.append(abs(new["section"]["pickup"] / past["section"]["pickup"] - 1))
+        for name in ("land", "panel"):
+            readings.append(abs(new["values"][name] / past["values"][name] - 1))
+    return dict(
+        drawings=len(current),
+        previous=sum(len(r["history"]) for r in previous),
+        automatic=sum(len(r["history"]) for r in current),
+        max_load_change_kip=max(loads),
+        max_reading_change=max(readings),
+        max_force_error=max(errors),
+    )
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["audit"]:
+        emit(**audit())
+        sys.exit()
+    if sys.argv[1:] == ["automatic"]:
+        for case in drawings() + drawings(remaining=True):
+            emit(**refine(case, auto_order=True))
+        sys.exit()
     if sys.argv[1:] == ["retry"]:
         for row in rows("assembly/length"):
             if row["reason"] != "compared":
