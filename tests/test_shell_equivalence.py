@@ -255,3 +255,24 @@ def test_coupled_mode_keeps_the_last_unpaired_polynomial():
     assert mode.peaks["tube"][0] == pytest.approx(1)
     assert mode.participation[0].participation == pytest.approx(1)
     np.testing.assert_allclose(mode.slip("tube.start", theta=theta), 0, atol=1e-10)
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_linear_thermal_action_scales_without_changing_the_elastic_tangent(landed):
+    from tensyl.shells.system.compact import Fit
+
+    parts = {"tube": barrel(landed=landed)}
+    fixed, free = ts.Edge.clamped(), ts.Edge()
+    chain = ts.Assembly(parts).prepare(start=fixed, end=free)
+    graph = ts.Assembly(parts, rings={}).prepare(supports={"tube.start": fixed, "tube.end": free})
+    if landed:
+        fit = Fit(stock=4, panel=4, sharp=False)
+        chain, graph = [m.fourier((0, 3), enrichment=fit) for m in (chain, graph)]
+    case = ts.Case("cool", delta_temperature=-50)
+    left, right = [m.solve(case, geometry="linear") for m in (chain, graph)]
+    double = graph.solve(ts.Case("cooler", delta_temperature=-100), geometry="linear")
+    np.testing.assert_allclose(double.q, 2 * right.q, atol=1e-14, rtol=1e-10)
+    for theta in (0.0, 0.3):
+        a, b = [s.at("tube", u=[0.25, 0.5, 1], theta=theta) for s in (left, right)]
+        np.testing.assert_allclose(a.displacement, b.displacement, rtol=1e-8, atol=1e-12)
+        compare(a, b)

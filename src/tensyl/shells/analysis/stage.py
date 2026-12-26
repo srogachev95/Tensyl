@@ -264,10 +264,20 @@ def _evaluate(self, q, case, applied, linear=False, *, scale=1.0):
         m.thermal * case.delta_temperature,
         np.zeros(len(m.indices)),
     )
+    # A linear solve keeps the thermal load at the reference shape.
+    # Only the nonlinear tangent includes stiffness from thermal stress.
+    heated = linear and case.delta_temperature != 0.0
+    elastic = (*args[:4], np.zeros_like(m.thermal), args[5]) if heated else args
     if w == 1 and not self.regions:
-        F, K = kernel.derivatives(mapping.local[..., 0], *args)
+        F, K = kernel.derivatives(mapping.local[..., 0], *elastic)
+        if heated:
+            F = kernel.residual(mapping.local[..., 0], *args)
     else:
-        F, K = self._projection.derivatives(mapping.local, args, case.delta_temperature)
+        F, K = self._projection.derivatives(
+            mapping.local, elastic, 0.0 if heated else case.delta_temperature
+        )
+        if heated:
+            F = self._projection.residual(mapping.local, args, case.delta_temperature)
     size = m.size * w
     raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
     stiffness = scatter(self.indices, K, size)
