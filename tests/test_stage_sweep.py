@@ -137,6 +137,59 @@ def test_landed_neighbors_preserve_every_candidate_and_case(monkeypatch):
         )
 
 
+def test_landed_gauges_follow_thickness_when_density_is_unknown(monkeypatch):
+    from tests.test_accuracy import models
+
+    template, _ = models(contrast=1.0001)
+    wall = ts.Skin(thickness=0.02, material=ts.IsotropicMaterial(70e9, 0.25))
+    gauges = [0.02, 0.020001, 0.019999, 0.02]
+    sweep = template.designs({"b": ts.SkinSweep(wall, thickness=gauges)})
+    design = sweep.design
+    visited = []
+
+    def record(i):
+        visited.append(i)
+        return design(i)
+
+    monkeypatch.setattr(sweep, "design", record)
+    ids = [1, 3, 2, 0]
+    rows = sweep.solve(
+        ts.Case(name="service", axial_force=-2e5), candidates=ids, accuracy=ts.Accuracy(max_pairs=4)
+    )
+    assert rows["converged"].all(), rows["diagnostic"]
+    assert np.isnan(rows["mass"].to_numpy()).all()
+    assert rows["candidate"].to_list() == ids
+    assert visited == [2, 3, 0, 1]
+
+
+def test_landed_iterative_fallback_starts_each_design_independently(monkeypatch):
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
+    from tests.test_accuracy import models
+
+    template, _ = models(contrast=1.0001)
+    sweep = template.designs(
+        {"b": ts.SkinSweep(template.assembly.parts["b"].section.wall, thickness=[0.02, 0.020001])}
+    )
+    minimum = CoupledTangent.minimum
+    checks = []
+
+    def record(op, **kwargs):
+        check = minimum(op, **kwargs)
+        checks.append((kwargs.get("near"), check.bound))
+        return check
+
+    monkeypatch.setattr(CoupledTangent, "bands", lambda self, **kwargs: None)
+    monkeypatch.setattr(CoupledTangent, "minimum", record)
+    rows = sweep.solve(
+        ts.Case(name="service", axial_force=-2e5),
+        orders=range(13),
+        accuracy=ts.Accuracy(max_pairs=4),
+    )
+    assert rows["converged"].all(), rows["diagnostic"]
+    assert rows["orders_positive"].all()
+    assert checks == [(None, None), (None, None)]
+
+
 def test_frozen_gauges_reuse_certified_families(monkeypatch):
     import importlib
     from pathlib import Path

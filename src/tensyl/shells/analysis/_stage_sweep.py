@@ -96,8 +96,19 @@ def chunks(
 
 
 def _sequence(model, batch):
-    if not model.is_graph and model.assembly.patterned:
+    if model.is_graph or not model.assembly.patterned:
+        return range(len(batch.ids))
+    if np.isfinite(batch.mass).any():
         return np.argsort(batch.mass, kind="stable")
+    # A material without density still has a physical gauge. A fixed
+    # skin on one part must not hide a varying gauge on another.
+    for name in ("thickness", "skin_thickness"):
+        for part in batch.parts.values():
+            gauge = part.dimensions.get(name)
+            if gauge is not None:
+                valid = gauge[batch.error == ""]
+                if valid.size and np.any(valid != valid[0]):
+                    return np.argsort(gauge, kind="stable")
     return range(len(batch.ids))
 
 
@@ -264,8 +275,12 @@ def _stability(state, trial, previous):
         if near is None:
             raise
         check = op.minimum()
-    if check.equilibrium_residual <= 1e-5 and (
-        state.convergence is None or state.convergence.resolved
+    # An iterative residual alone cannot rule out a lower mode. Keep
+    # the independent start when the band exceeds the storage limit.
+    if (
+        check.bound is not None
+        and check.equilibrium_residual <= 1e-5
+        and (state.convergence is None or state.convergence.resolved)
     ):
         previous[case] = check
     return check
