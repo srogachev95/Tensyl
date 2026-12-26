@@ -291,6 +291,9 @@ prediction and a lower bound the interval is `None`.
 Read `families` to audit the direct search. Each entry gives the phase,
 the Rayleigh value \(\theta\), the successful shift below it, the
 residual and the counts of factorizations and operator products.
+`coordinates` counts free real unknowns in that solve. On the
+[mirror-symmetric cylinder](../validation/wavelet-lands.md#when-a-reflection-supplies-the-other-real-mode),
+`paired` records whether one computed parity supplies both real modes.
 An empty tuple means this search supplied no individual phase records.
 
 The residual divides \(\|-Gv-\mu Kv\|\) in acreage coordinates by the

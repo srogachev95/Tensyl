@@ -23,7 +23,7 @@ from tensyl.shells.results.evidence import Status
 from tensyl.shells.solve.lowest import Lowest, lowest
 from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import action as tangent_action
-from tensyl.shells.system import families
+from tensyl.shells.system import families, reflection
 from tensyl.shells.system.angular import Angular
 from tensyl.shells.system.fourier import orders_tuple
 from tensyl.wall.state import _readonly
@@ -41,6 +41,8 @@ class FamilyEstimate:
     residual: float
     factorizations: int
     products: int
+    paired: bool = False
+    coordinates: int = 0
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -250,6 +252,7 @@ class _Candidate:
     a: np.ndarray
     b: np.ndarray
     scale: float
+    pair: reflection.Pair | None = None
 
     def shape(self, state, zero, full, tol):
         metric = (
@@ -266,7 +269,7 @@ class _Candidate:
 
         def lift(values):
             q = np.zeros(metric.raw)
-            q[metric.free] = values
+            q[metric.free] = self.pair.expand(values) if self.pair else values
             return q
 
         q = lift(self.mode.vector)
@@ -291,9 +294,12 @@ class _Candidate:
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 
-def _family(state, zero, space, below, tol, max_iterations, starts):
+def _bands(state, zero, space, axis):
     base = state.model.base
     fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
+    pair = None
+    if axis is not None and space.phase and 2 * space.phase != state.model.repeats:
+        pair = reflection.pair(space, axis, base._mesh.size, fixed, ties)
     G, K = tangent_action.bands(
         zero._projection,
         zero.local,
@@ -308,7 +314,13 @@ def _family(state, zero, space, below, tol, max_iterations, starts):
         force=zero.raw,
         cache=zero._action,
         geometric=True,
+        pair=pair,
     )
+    return G, K, ties, pair
+
+
+def _family(state, zero, space, below, tol, max_iterations, starts, axis):
+    G, K, ties, pair = _bands(state, zero, space, axis)
     # Only identical angular spaces share a previous family. The
     # certificate is still checked against the complete new pencil.
     prior = starts.get(space)
@@ -325,7 +337,7 @@ def _family(state, zero, space, below, tol, max_iterations, starts):
     a = dsbmv(len(G) - 1, -1.0, G, mode.vector, lower=1)
     b = dsbmv(len(K) - 1, 1.0, K, mode.vector, lower=1)
     scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
-    return _Candidate(space, mode, ties, a, b, scale)
+    return _Candidate(space, mode, ties, a, b, scale, pair)
 
 
 def _spaces(state, orders, angles):
@@ -344,19 +356,22 @@ def _spaces(state, orders, angles):
         # its translated edge functions still belong to the trial space.
         for k in range(1, copies // 2 + 1):
             groups.setdefault(k * repeat, ())
-    if families.direct_bytes(model, groups) > families.DIRECT_LIMIT:
+    axis = reflection.axis(model, state.case, state.loads)
+    if families.direct_bytes(model, groups, paired=axis is not None) > families.DIRECT_LIMIT:
         return None
     zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
     full = model.space.extend(orders, angles, repeat)
-    return zero, full, groups
+    if axis is not None:
+        reflection.check_preload(zero, axis)
+    return zero, full, groups, axis
 
 
 def _direct(state, spaces, tol, max_iterations, limit, starts):
-    zero, full, groups = spaces
+    zero, full, groups, axis = spaces
     zero._action = tangent_action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations, starts)
+    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations, starts, axis)
     current = {zero.space: winner.mode}
     bound = winner.mode.bound
     products = winner.mode.products
@@ -366,7 +381,7 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         space = zero.space.extend(
             (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
         )
-        candidate = _family(state, zero, space, below, tol, max_iterations, starts)
+        candidate = _family(state, zero, space, below, tol, max_iterations, starts, axis)
         current[space] = candidate.mode
         below = candidate.mode.value
         bound = min(bound, candidate.mode.bound)
@@ -403,7 +418,16 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         _unresolved_preload=bool(state.convergence and not state.convergence.resolved),
         bound=bound,
         families=tuple(
-            FamilyEstimate(space.phase, m.value, m.bound, m.residual, m.factorizations, m.products)
+            FamilyEstimate(
+                space.phase,
+                m.value,
+                m.bound,
+                m.residual,
+                m.factorizations,
+                m.products,
+                axis is not None and space.phase not in (0, state.model.repeats / 2),
+                len(m.vector),
+            )
             for space, m in current.items()
         ),
     )

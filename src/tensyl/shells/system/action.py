@@ -262,6 +262,7 @@ def bands(
     geometric=False,
     acreage=False,
     current_only=False,
+    pair=None,
 ):
     """Build the constrained current and unloaded bands for one cyclic family.
 
@@ -283,10 +284,15 @@ def bands(
     terms = band_terms(
         projection, local, args, temperature, basis, geometric=geometric, cache=cache
     )
+    width, columns = space.width, None
+    if pair is not None:
+        if joint is not None or ties:
+            raise ValueError("The paired phase needs an unconstrained interior meridian.")
+        width, columns, fixed = pair.width, pair.columns, pair.fixed
     current = families.assemble(
         terms,
         indices,
-        space.width,
+        width,
         fixed,
         diagonal=0.0,
         joint=joint,
@@ -294,17 +300,19 @@ def bands(
         weights=weights,
         ties=ties,
         compact=True,
+        columns=columns,
     )
     if current_only:
         return current, None
     unloaded = families.assemble(
         elastic_terms(projection, reference, basis, acreage=acreage),
         indices,
-        space.width,
+        width,
         fixed,
         diagonal=1.0,
         ties=ties,
         compact=True,
+        columns=columns,
     )
     return current, unloaded
 

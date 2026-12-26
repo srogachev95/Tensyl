@@ -16,10 +16,10 @@ from itertools import product
 from resource import RUSAGE_SELF, getrusage
 from time import perf_counter
 
-from .integration import Case, emit, run
+from .integration import Case, Fit, emit, run
 from .study import SIDES, Barrel, Space, solve
 
-METHODS = {"common": None, "split6": (6, 14), "split8": (8, 20)}
+METHODS = {"common": None, "reflect": None, "split6": (6, 14), "split8": (8, 20)}
 THREADS = ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMBA_NUM_THREADS", "OMP_NUM_THREADS")
 
 
@@ -28,8 +28,8 @@ def timed(side, name, repeat):
     record = dict(side=side, name=name, repeat=repeat)
     then = perf_counter()
     try:
-        if name == "common":
-            _, mode, metrics = run(case)
+        if name in ("common", "reflect"):
+            _, mode, metrics = run(case, Fit(reflect=name == "reflect"))
             record.update(metrics, families=[asdict(f) for f in mode.families])
         else:
             bar = Barrel(case)

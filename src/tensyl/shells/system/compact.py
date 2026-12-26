@@ -179,6 +179,7 @@ class Fit:
     cap: float = np.pi / 24
     details: tuple[tuple[str, int, int], ...] = ()
     sharp: bool = True
+    reflect: bool = False
 
     def intervals(self, base, repeat, owners):
         if base.is_graph or len(base.assembly.parts) != 1 or base.start is None or base.end is None:

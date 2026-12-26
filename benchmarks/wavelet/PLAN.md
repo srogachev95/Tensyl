@@ -27,8 +27,9 @@ which joined `8e77179` and `020f07f`. The common solve now accepts
 experimental fitted intervals and prescribed child details. It passes
 the four-element dense taper comparison with and without a detail.
 On the six known order-24 load misses, two wider searches rejected
-the first trial and accepted order 30. The wide strip still needs
-another meridian comparison. The fixed trial missed the speed target.
+the first trial and accepted order 30. With reflection symmetry the
+wide strip passed two meridian changes through 384 elements for load
+and two axial force probes. The original fixed trial missed the speed target.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 

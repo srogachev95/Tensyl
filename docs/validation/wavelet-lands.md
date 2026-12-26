@@ -352,14 +352,14 @@ The test driver `benchmarks/wavelet/peer.py` and the design review
 
 The same 0.300 and 0.325 in strips still fall on opposite sides of
 2,680 kip when I refine the length and the circumference separately.
-I would keep that distinction for this linear comparison. I would
-withhold a load for the 8 in strip on outward Design 2.
+The 8 in strip on outward Design 2 needs four doublings along the
+length before the same comparison passes.
 
 | Six continuous strips | 24 elements (kip) | 96 elements (kip) | Result of the mesh check |
 | --- | ---: | ---: | --- |
 | Inward Design 1, 0.300 in | 2,672.198 | 2,671.858 | Below 2,680 kip |
 | Inward Design 1, 0.325 in | 2,692.687 | 2,692.330 | Above 2,680 kip |
-| Outward Design 2, 0.180 in, offset reversed | 3,860.157 | 3,796.359 | Unresolved along the length |
+| Outward Design 2, 0.180 in, offset reversed | 3,860.157 | 3,796.359 | 3,795.231 kip at 384 elements |
 
 Both load columns use order 36. On each of 24, 48 and 96 elements
 I equilibrated the shell again at orders 24, 30 and 36, then searched
@@ -388,9 +388,39 @@ On the wide strip, removing constrained slots from the band height
 brought the 192-element estimate down from 1,160,927,424 bytes to
 1,070,918,400 bytes. The 192-element search gave 3,795.299 kip.
 This last change passed. The preceding change from 48 to 96 elements
-missed the load tolerance. Doubling to 384 would need 2,136,288,000
-bytes for the bands, above the 1 GiB limit. The iterative search
-supplies no lower bound, so the comparison stops here.
+missed the load tolerance. Doubling to 384 with both components of
+each real phase pair needs 2,136,288,000 bytes for the bands, above
+the 1 GiB limit. The iterative search supplies no lower bound.
+
+### When a reflection supplies the other real mode
+
+Reflect the cylinder in the plane through a strip center. Axial and
+radial displacement keep their signs and circumferential displacement
+reverses. For the mirror-symmetric axial test, rotation by one sector
+\(C\) and reflection \(R\) preserve the elastic and geometric work.
+In phase \(k\) of \(m\) repeats, put \(\alpha=2\pi k/m\). Then
+\(RCR=C^{-1}\) and \(C+C^{-1}=2\cos(\alpha)I\). When
+\(\sin(\alpha)\ne 0\), the map
+
+$$
+ J=\frac{C-\cos(\alpha)I}{\sin(\alpha)}
+$$
+
+satisfies \(J^2=-I\) and \(RJ=-JR\). A mode of either reflection
+parity therefore has an independent partner with the same load in the
+other parity. I solve one parity in phases 1 and 2 and count each mode
+twice. In phases 0 and 3 the denominator vanishes and I keep both
+parities in the search.
+
+The experimental reduction checks the two sections for shear coupling,
+the repeated strips and their selected details for symmetry, the
+restraints for compatibility and the equilibrated field through its
+second angular derivative. A change in just one panel detail restores
+the full pair. A failed check of the actual preload stops the reduction.
+At 384 elements the largest band estimate is now 572,436,480 bytes.
+The new first load differs from the 192-element value by 0.068 kip.
+The checks at the strip center and 0.4 rad also passed. The band budget
+excludes the rest of the process memory.
 
 ### Where the extra slopes belong
 

@@ -14,7 +14,7 @@ import numpy as np
 from tensyl.shells.analysis.accuracy import Accuracy
 from tensyl.shells.drawing.loads import ConvergenceError
 from tensyl.shells.results.probe import readings
-from tensyl.shells.system import families
+from tensyl.shells.system import families, reflection
 from tensyl.shells.system.compact import Fit
 
 
@@ -58,7 +58,8 @@ def _sample(base, case, orders, fit, probes, limit):
     model = base.fourier(orders, enrichment=fit)
     repeat = model.repeats
     perturbations = tuple(range(orders[-1] + 1))
-    cost = families.direct_bytes(model, families.split(perturbations, repeat))
+    paired = reflection.axis(model, case) is not None
+    cost = families.direct_bytes(model, families.split(perturbations, repeat), paired=paired)
     if cost > min(limit, families.DIRECT_LIMIT):
         raise MemoryError(f"Direct stability bands require an estimated {cost} bytes.")
     state = model.solve(case, geometry="linear")

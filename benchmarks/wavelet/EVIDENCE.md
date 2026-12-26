@@ -2,8 +2,8 @@
 
 On the inward Design 1 drawing, **0.300 in falls below 2,680 kip and
 0.325 in clears it**. The distinction survives two angular changes and
-two meridian doublings. On the wide strip I would still withhold a
-checked load. Leave the existing solver defaults in place.
+two meridian doublings. On the wide strip the first load and two axial
+force probes pass after four doublings. Leave the existing solver defaults in place.
 
 This is the first linear comparison in the [work plan](PLAN.md).
 The [handbook](../../docs/validation/wavelet-lands.md#check-the-common-solver)
@@ -171,7 +171,36 @@ fixed slots from the band height, the widest phase needs at most
 680 over 193 nodes fit in 1,070,918,400 bytes. This excludes other
 workspace. The original 0.1% load tolerance passed once along the
 length. Two passes are required. The next doubling exceeds the allowance
-and `budget.jsonl` retains the failed request.
+and `budget.jsonl` retains the failed request with the full pair.
+
+### A second comparison at 384 elements
+
+The [reflection test](../../docs/validation/wavelet-lands.md#when-a-reflection-supplies-the-other-real-mode)
+reduces only the conjugate pairs. Inward Design 1 at order 36 retains
+4,026 coordinates in each paired phase instead of 8,052. Dense tests
+on rotated cylinders with three and six repeats compare both tangent
+products and the first four pairs with the unrestricted bands.
+
+I initially evaluated the reflected basis at new points. Four narrow
+strips failed the parity test. Reversing the ordered quadrature and
+fitting its reflected values by weighted least squares avoids evaluating
+a narrow polynomial a few ulps away. I retained the same tolerance.
+Across the [70 repeated calculations](results/reflection/sweep.jsonl)
+the largest relative change in any of the 280 first phase values was
+8.92 × 10⁻¹¹ or less. The largest change in first load was below
+0.00000015 kip. This tests equivalence of the two representations.
+
+For the 8 in reversed strip at 384 elements the widest phase is now
+periodic. At most 176 free coordinates per node require 572,436,480
+bytes for two bands and one factor. The first load is 3,795.231 kip.
+The successive changes from 96 through 192 and 384 elements both pass
+the 0.1% load test and the 0.5% tests on the two axial force readings.
+The load differs by nearly 65 kip from the first 24-element calculation.
+The [mesh history and section checks](results/reflection/wide.jsonl)
+include a separate 256-element run at 3,795.250 kip. The 384-element
+start force was +999.99999999 kip and the midspan integral was
+−1,000.00000001 kip. The midspan jumps at the positive edge were
++0.000641 lbf/in in hoop force and +0.0000439 lbf in/in in hoop moment.
 
 The independent cylinder derivation in `cylinder.py` uses physical
 tangents and a unit normal. With axial and circumferential tangent
@@ -313,6 +342,8 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
+uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
+uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
 uv run --locked --extra solver python -m benchmarks.wavelet.score
 uv run --locked --extra solver python -m benchmarks.wavelet.cost
 ```

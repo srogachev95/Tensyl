@@ -97,7 +97,10 @@ short distance into each adjoining panel. The experimental
 uses `system/compact.py` for these intervals and their wavelet details.
 `system/angular.py` evaluates and records the field. The equilibrium
 and phase searches share the same slope restrictions in
-`system/families.py`. Smooth calculations keep the existing harmonics.
+`system/families.py`. For the symmetric compression test,
+`system/reflection.py` checks the section, load, details and preload
+before reducing a conjugate pair. The periodic and alternating phases
+retain both parities. Smooth calculations keep the existing harmonics.
 
 `analysis/linear_check.py` compares equilibrated angular and meridian
 meshes under axial compression. It retains the attempted meshes,

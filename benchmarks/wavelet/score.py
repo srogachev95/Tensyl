@@ -29,9 +29,12 @@ def read(name):
     return rows(f"common/{name}")
 
 
-def timings():
-    timing = read("timing")[1:]
-    for name, side in product(("common", "split6", "split8"), ("inward", "outward")):
+def timings(archive="common"):
+    timing = rows(f"{archive}/timing")[1:]
+    names = ("common", "split6", "split8")
+    if archive == "reflection":
+        names += ("reflect",)
+    for name, side in product(names, ("inward", "outward")):
         group = sorted(
             (r for r in timing if (r["name"], r["side"]) == (name, side)),
             key=lambda r: r["repeat"],
