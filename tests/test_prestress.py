@@ -1,18 +1,21 @@
 """Frozen stress is virtual work on the reference, independently of the updated path."""
 
 from dataclasses import replace
+from importlib import import_module
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
-from tensyl.shells.analysis.prestress import _Pencil
+from tensyl.shells.analysis.prestress import _Elastic, _Pencil
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system import families
 from tensyl.shells.system.band import multiply
 
 AL = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
@@ -144,3 +147,129 @@ def test_two_thickness_pencil_and_withheld_factor(monkeypatch):
     assert direct._action is None
     np.testing.assert_allclose(direct @ v, pencil @ v, atol=1e-11)
     np.testing.assert_allclose(direct.elastic(v), pencil.elastic(v), atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "gauge, load",
+    [(0.200, 2585.53), (0.300, 2672.58), (0.325, 2693.05), (0.350, 2710.57), (0.400, 2734.67)],
+)
+def test_six_land_loads(gauge, load, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "benchmarks"))
+    weld = import_module("weld_lands")
+    drawing = weld.drawing("inward", design=1, order=48, thickness=gauge)
+    model = drawing.base.fourier(orders=drawing.orders, enrichment="fixed")
+    solution = model.solve(weld.INCREMENT, geometry="linear")
+    mode = solution.linear_buckling(orders=range(49))
+    kip = 1000 / mode.reciprocal
+    assert kip == pytest.approx(load, abs=0.02)
+    assert mode.bound is not None and mode.bound < -mode.reciprocal
+    assert mode.orders == tuple(range(49))
+    assert mode.status == "predicted"
+    assert mode.edge_fraction + sum(mode.energy_fractions) == pytest.approx(1.0)
+
+
+def _land(count):
+    metal = replace(AL, nu=0.27)
+    seam = ts.prepare(ts.Skin(material=metal, thickness=0.014, offset=-0.002))
+    return ts.Land(section=seam, count=count, width=0.2, angle=0.13)
+
+
+def _compare_full(state, orders):
+    """Compare to the old unrestricted LOBPCG search in acreage coordinates."""
+    from scipy.sparse.linalg import lobpcg
+
+    full = _Pencil(state, orders, None)
+    elastic = _Elastic(full.shape, full.elastic)
+    start = np.random.default_rng(1343).normal(size=(full.shape[0], 1))
+    values, vectors = lobpcg(full, start, B=elastic, tol=1e-10, maxiter=2400, largest=True)
+    reference = vectors[:, 0]
+    assert np.linalg.norm(full @ reference - values[0] * full.elastic(reference)) < 1e-9
+    result = state.linear_buckling(orders=orders)
+    assert result.reciprocal == pytest.approx(values[0], rel=1e-7)
+    assert result.bound is not None and result.bound < -result.reciprocal
+    assert result.equilibrium_residual == pytest.approx(
+        full.equilibrium_residual, rel=1e-8, abs=1e-10
+    )
+    v = full.metric.reduce(result._amplitude)
+    np.testing.assert_allclose(full.metric.expand(v), result._amplitude, atol=1e-11)
+    np.testing.assert_allclose(full.metric.fractions(v), result.energy_fractions, atol=1e-9)
+    action = full @ v
+    assert np.linalg.norm(action - result.reciprocal * full.elastic(v)) < 1e-7 * np.linalg.norm(
+        action
+    )
+    return result
+
+
+@pytest.mark.parametrize("count", [2, 3, 6])
+def test_families_cover_the_full_space(count):
+    base = tube(n=5).with_regions({"wall": (_land(count),)})
+    model = base.fourier(orders=(0, count))
+    state = model.solve(LOAD, geometry="linear")
+    _compare_full(state, range(7))
+
+
+def test_family_solve_with_shell_joints():
+    parts = {
+        "aft": ts.Shell(
+            surface=ts.EllipsoidalHead(radius=2, depth=1, end="start"), section=SHEET, elements=3
+        ),
+        "body": ts.Shell(surface=ts.Cylinder(2, 4), section=SHEET, elements=4),
+        "front": ts.Shell(
+            surface=ts.EllipsoidalHead(radius=2, depth=1, end="end"), section=SHEET, elements=3
+        ),
+    }
+    base = ts.Assembly(parts).prepare().with_regions({"body": (_land(3),)})
+    case = ts.Case(name="external", pressure=-25_000, delta_temperature=2.0)
+    state = base.fourier(orders=(0, 3)).solve(case, geometry="linear")
+    mode = _compare_full(state, range(6))
+    assert mode._local is not None
+
+
+def test_large_band_retains_the_unbounded_iteration(monkeypatch):
+    base = tube(n=5).with_regions({"wall": (_land(3),)})
+    model = base.fourier(orders=(0, 3))
+    state = model.solve(LOAD, geometry="linear")
+    mode = state.linear_buckling(orders=range(5))
+    monkeypatch.setattr(families, "band_bytes", lambda *a, **kw: 1024**3 + 1)
+    fallback = state.linear_buckling(orders=range(5))
+    assert fallback.bound is None
+    assert fallback.reciprocal == pytest.approx(mode.reciprocal, rel=1e-7)
+
+
+def test_moving_land_edges_on_an_enriched_frustum(monkeypatch):
+    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), section=SHEET, elements=4)
+    base = ts.Assembly({"wall": cone}).prepare(
+        start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
+    )
+    model = base.with_regions({"wall": (_land(6),)}).fourier(orders=(0, 6), enrichment="fixed")
+    state = model.solve(LOAD, geometry="linear")
+    mode = state.linear_buckling(orders=range(7))
+    # tests/reference_taper.py uses the frozen JAX point derivatives
+    # and 18 Gauss points per smooth interval in an unrestricted solve.
+    assert mode.reciprocal == pytest.approx(0.03671740246468658, rel=1e-7)
+    assert mode.bound is not None and mode.bound < -mode.reciprocal
+    assert mode.dominant_order == 3 and mode.status == "predicted"
+    full = _Pencil(state, mode.orders, mode.angles)
+    assert full.equilibrium_residual < 1e-8
+    assert mode.equilibrium_residual == pytest.approx(full.equilibrium_residual, abs=1e-12)
+    v = full.metric.reduce(mode._amplitude)
+    # The last two elements have fewer active angles. Their zero
+    # padding comes after all six sectors, so it cannot be folded.
+    (strip,) = full._projection.strips
+    assert np.ptp(np.count_nonzero(strip.weights, axis=-1)) > 0
+    assert full._action is None and full._corrections[0][2] is None
+    geometric, elastic = full @ v, full.elastic(v)
+    assert np.linalg.norm(geometric - mode.reciprocal * elastic) < 1e-7 * np.linalg.norm(geometric)
+    # Cache one action at a time. Both must agree with the point products.
+    monkeypatch.setattr(tangent_action, "_MAX_BYTES", 256 * 1024**2)
+    full._action = tangent_action.prepare(
+        full._projection, full.local, full.args, full._temperature, full._copies, geometric=True
+    )
+    assert full._action is not None
+    assert np.linalg.norm(full @ v - geometric) < 1e-9 * np.linalg.norm(geometric)
+    full._action = None
+    full._corrections = tangent_action.elastic_strips(
+        full._projection, full.local, copies=full._copies
+    )
+    assert full._corrections[0][2] is not None
+    assert np.linalg.norm(full.elastic(v) - elastic) < 1e-9 * np.linalg.norm(elastic)

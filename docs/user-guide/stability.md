@@ -260,15 +260,31 @@ material strains.
 Solve \(-Gv=\mu Kv\). The largest positive \(\mu\) gives the lowest
 positive multiplier \(1/\mu\). After applying the unloaded acreage
 Cholesky factors the elastic operator is the identity on a uniform
-circumference. For lands keep the stiffness difference inside
-[SciPy's generalized eigensolve](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lobpcg.html).
+circumference. With lands, keep the stiffness difference in \(K\).
 `energy_fractions` uses the uniform acreage metric to distinguish orders
 even when the land couples them. The relative mode shape, `at(theta)` and
 `resolution()` follow the coupled stability convention.
 
-The residual divides \(\|-Gv-\mu Kv\|\) in these coordinates by the
-larger action norm or a four-step power estimate times \(\|v\|\),
-whichever is greatest. The sign test requires the magnitude of
+Two close modes can exchange places when you change the land thickness.
+For each [sector phase](coupled.md#separate-the-sector-phases) Tensyl
+solves \(Gv=\theta Kv\) for the **smallest** \(\theta=-\mu\).
+If \(G-sK=LL^T\), every admissible Rayleigh quotient exceeds \(s\).
+The largest eigenvalue of \(L^{-1} K L^{-T}\) is then
+\(1/(\theta-s)\). After the [Lanczos search](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.eigsh.html),
+Tensyl checks the original equations and factors again just below the
+candidate. A failed factorization sends the search lower. The smallest
+successful check shift over all families is `bound`. It bounds
+\(-\mu\) on this mesh and trial space, at working precision.
+
+When the two bands and a factor would exceed 1 GiB, Tensyl switches to
+matrix-free Lanczos with an iterative elastic solve. That search and the
+uniform-wall iteration leave `bound` unset.
+
+The residual divides \(\|-Gv-\mu Kv\|\) in acreage coordinates by the
+larger action norm or a reference scale times \(\|v\|\), whichever is
+greatest. The direct search uses the largest absolute diagonal quotient
+or mode value over the families. The iteration estimates its scale with
+four power steps. The sign test requires the magnitude of
 \(\mu Kv\) to exceed ten residual norms and \(10^{-12}\) of that scale.
 A poorly resolved sign, a nonpositive leading reciprocal or a wider-space
 imbalance above `equilibrium_tolerance` withholds the factor. An

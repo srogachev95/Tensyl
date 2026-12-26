@@ -1,0 +1,108 @@
+"""Verify the discrete lower bound independently of any shell loading convention."""
+
+import numpy as np
+import pytest
+
+pytest.importorskip("numba")
+from scipy.linalg import eigh
+
+from tensyl.shells.solve.lowest import lowest
+from tensyl.shells.system import families
+
+
+def lower(matrix, width):
+    band = np.zeros((width, len(matrix)), order="F")
+    for i in range(width):
+        band[i, : len(matrix) - i] = np.diag(matrix, -i)
+    return band
+
+
+def test_lowest_ignores_a_misleading_start():
+    rng = np.random.default_rng(325)
+    n = 400
+    L = np.diag(rng.uniform(0.8, 1.2, n)) + np.diag(rng.normal(scale=0.1, size=n - 1), -1)
+    values = rng.uniform(0.01, 1.0, n)
+    values[[9, 308]] = [-0.45, -0.44999]
+    A = (L * values) @ L.T
+    B = L @ L.T
+    w, v = eigh(A, B, subset_by_index=(0, 1))
+    result = lowest(lower(A, 2), lower(B, 2), below=w[1] - 1e-7, start=v[:, 1])
+    assert result.value == pytest.approx(w[0], abs=1e-10)
+    assert 0 < result.value - result.bound < 1e-6
+    assert result.bound < w[0]
+    assert result.residual < 1e-9
+    assert result.factorizations >= 3 and result.products > 0
+    np.testing.assert_allclose(A @ result.vector, result.value * (B @ result.vector), atol=1e-10)
+
+
+def test_lowest_when_every_value_is_negative():
+    B = lower(np.diag(np.arange(1.0, 18.0)), 2)
+    result = lowest(-B, B, below=0.0)
+    assert result.value == pytest.approx(-1.0)
+    assert result.bound < -1.0
+
+
+def test_lowest_rejects_an_indefinite_mass():
+    B = np.ones((1, 8))
+    B[0, 4] = -1
+    with pytest.raises(ArithmeticError):
+        lowest(np.ones_like(B), B, below=0.0)
+
+
+def test_loss_point_has_a_scale_even_when_both_actions_vanish():
+    result = lowest(np.arange(12.0)[None], np.ones((1, 12)), below=-0.1)
+    assert result.value == pytest.approx(0, abs=1e-14)
+    assert result.bound < 0
+    assert result.residual < 1e-12
+
+
+def test_missed_mode_forces_another_search():
+    B = np.ones((1, 80))
+    A = np.arange(1.0, 81.0)[None, :]
+    # An exact wrong eigenvector spans an invariant subspace.
+    result = lowest(A, B, below=0.99, start=np.eye(80)[1])
+    assert result.value == pytest.approx(1.0, abs=1e-12)
+    assert result.bound < 1.0
+
+
+def test_real_families_cover_each_order_once():
+    assert families.split(range(13), 6) == {
+        0: (0, 6, 12),
+        1: (1, 5, 7, 11),
+        2: (2, 4, 8, 10),
+        3: (3, 9),
+    }
+    assert families.band_bytes(150, 45) == 3 * 8 * 6750 * 540
+
+
+@pytest.mark.parametrize("constant", [True, False])
+def test_sector_bands_against_full_projection(constant):
+    rng = np.random.default_rng(128)
+    ids = np.array([np.arange(12), np.arange(6, 18)])
+    w = 4
+    fixed = np.array([2, 7, 66])
+    ties = ((4, 7, -1.0),)
+    H = rng.normal(size=(2, 1 if constant else 5, 36, 36))
+    H = H + H.swapaxes(-1, -2)
+    phi = rng.normal(size=(2, 5, 3, w))
+    strip = rng.normal(size=(1, 2, 5, 3, w))
+    terms = [(slice(None), H, phi), (slice(1, 2), H[1:], strip)]
+    dense = np.zeros((18 * w, 18 * w))
+    for span, h, p in terms:
+        for k, e in enumerate(range(2)[span]):
+            columns = (ids[e, :, None] * w + np.arange(w)).ravel()
+            for phase in p[k] if p.ndim == 5 else p:
+                for a, y in enumerate(phase):
+                    T = np.einsum("ij,ab->aijb", np.eye(12), y).reshape(36, -1)
+                    dense[np.ix_(columns, columns)] += T.T @ h[k, 0 if constant else a] @ T
+    dense[:, 4] -= dense[:, 7]
+    dense[4, :] -= dense[7, :]
+    compact = families.assemble(terms, ids, w, fixed, diagonal=0.0, ties=ties, compact=True)
+    free = np.delete(np.arange(len(dense)), fixed)
+    assert compact.flags.f_contiguous
+    np.testing.assert_allclose(compact, lower(dense[np.ix_(free, free)], len(compact)), atol=2e-12)
+    dense[fixed, :] = 0
+    dense[:, fixed] = 0
+    dense[fixed, fixed] = 1.0
+    ab = families.assemble(terms, ids, w, fixed, diagonal=1.0, ties=ties)
+    np.testing.assert_allclose(ab, lower(dense, 12 * w), atol=2e-12)

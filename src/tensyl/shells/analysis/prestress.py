@@ -6,25 +6,29 @@ sections 2 and 6. See the handbook for the precise prestress convention.
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass, field
+from math import ceil, gcd
 
-import jax
-import jax.numpy as jnp
 import numpy as np
-from scipy.sparse.linalg import LinearOperator, lobpcg
+from scipy.linalg import get_blas_funcs
+from scipy.sparse.linalg import ArpackError, LinearOperator, cg, eigsh
 
 from tensyl.core._validation import positive_number
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.matrix_free import HarmonicShape, TrialSpace, extremal_vector
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.element import harmonics
-from tensyl.shells.element.kernel import energy_density
-from tensyl.shells.element.kinematics import measures
 from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
+from tensyl.shells.solve.lowest import Lowest, lowest
+from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system import families
 from tensyl.shells.system.angular import Angular
+from tensyl.shells.system.fourier import orders_tuple
+from tensyl.walls.state import _readonly
+
+dsbmv = get_blas_funcs("sbmv", dtype=float)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -35,6 +39,8 @@ class LinearBuckling(HarmonicShape):
     acreage metric, including when a land changes the elastic stiffness.
     residual is scaled by the larger action or a sampled operator scale.
     The equilibrium error concerns the linear prestress, before scaling.
+    A finite bound is a lower bound on minus the reciprocal over all
+    tested families. Matrix-free iterations supply no bound.
     """
 
     orders: tuple[int, ...]
@@ -53,6 +59,7 @@ class LinearBuckling(HarmonicShape):
     convergence: Convergence | None = None
     _space: Angular | None = field(default=None, repr=False)
     _unresolved_preload: bool = field(default=False, repr=False)
+    bound: float | None = None
 
     @property
     def status(self) -> Status:
@@ -75,52 +82,6 @@ class LinearBuckling(HarmonicShape):
         return 1.0 / self.reciprocal if self.status == "predicted" else None
 
 
-def _resultants(q, shape, ref, abd, offset, phi):
-    """S = ABD e'(0) q - S_thermal at the same physical quadrature points."""
-    dofs = q.reshape(12, phi.shape[-1])
-    value = jnp.einsum("qijv,vk->qijk", shape, dofs)
-    field = harmonics.fields(value[:, None], phi, jnp)
-    zero = jnp.zeros_like(field)
-
-    def strains(y):
-        return measures(y, ref[:, None, :], xp=jnp)[0]
-
-    eta = jax.jvp(strains, (zero,), (field,))[1]
-    return zero, eta @ abd.T - offset
-
-
-_geometric = jax.vmap(
-    jax.vmap(jax.hessian(energy_density), in_axes=(0, None, None, 0, None)),
-    in_axes=(0, 0, None, 0, None),
-)
-
-
-def _initial(q, shape, ref, weights, abd, offset, p, phi):
-    # The elastic term is already in K. Differentiate S.e - p V
-    # with S held fixed, using the same curvature as the nonlinear model.
-    zero, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
-    H = _geometric(zero, ref, jnp.zeros_like(abd), -stress, p)
-    return tangent_action._integrate(
-        H.reshape(len(ref), phi.shape[-3], 18, 18), shape, weights, phi
-    )
-
-
-_initial_blocks = tangent_action._kernels(_initial)
-
-
-def _direct(q, v, shape, ref, weights, abd, offset, p, phi):
-    _, stress = _resultants(q, shape, ref[..., :-1] if p.ndim else ref, abd, offset, phi)
-    return harmonics._product(
-        jnp.zeros_like(q), v, shape, ref, weights, jnp.zeros_like(abd), -stress, p, phi
-    )
-
-
-_products = (
-    jax.jit(jax.vmap(_direct, in_axes=(0, 0, 0, 0, 0, 0, 0, 0, None))),
-    jax.jit(jax.vmap(_direct)),
-)
-
-
 class _Pencil(TrialSpace, LinearOperator):
     """Apply -G and K in unloaded acreage coordinates, including land corrections."""
 
@@ -133,7 +94,7 @@ class _Pencil(TrialSpace, LinearOperator):
             self.args,
             self._temperature,
             self._copies,
-            _initial_blocks,
+            geometric=True,
         )
         self._corrections = tangent_action.elastic_strips(
             self._projection,
@@ -156,14 +117,9 @@ class _Pencil(TrialSpace, LinearOperator):
         if self._action:
             y = self._action.product(q)
         else:
-            with jax.enable_x64():
-                y = np.array(
-                    _products[0](self.local, q, *self._projection.args(self.args), self.phi)
-                )
-                for strip in self._projection.strips:
-                    args = strip.args(self._temperature)
-                    s = strip.indices
-                    y[s] += np.asarray(_products[args[-1].ndim == 5](self.local[s], q[s], *args))
+            y = tangent_action.frozen_action(
+                self._projection, self.local, q, self.args, self._temperature
+            )
         if self.joint:
             # At zero the first derivative of compatibility is the
             # identity. Nodal prestress also does work on its Hessian.
@@ -172,22 +128,53 @@ class _Pencil(TrialSpace, LinearOperator):
 
 
 class _Elastic(LinearOperator):
-    def __init__(self, pencil):
-        self.pencil = pencil
-        super().__init__(np.dtype(float), pencil.shape)
+    def __init__(self, shape, product):
+        self.product = product
+        super().__init__(np.dtype(float), shape)
 
     def _matvec(self, x):
-        return self.pencil.elastic(x)
+        return self.product(x)
 
 
-def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolerance):
-    """Solve -G v = mu K v. A positive largest mu gives the first positive factor."""
-    if state.geometry != "linear":
-        raise ValueError('Use geometry="linear" for a frozen prestress estimate.')
-    tol = positive_number(tolerance, name="tolerance")
-    limit = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
-    if tol >= 1.0 or type(max_iterations) is not int or max_iterations < 1:
-        raise ValueError("Choose tolerance below 1 and a positive integer iteration limit.")
+def _iterate(pencil, start, tolerance, max_iterations):
+    # In the acreage coordinates the elastic contrast is local to
+    # the lands. Solve the positive mass equation by conjugate gradients.
+    elastic = _Elastic(pencil.shape, pencil.elastic)
+
+    def solve(rhs):
+        out, info = cg(elastic, rhs, rtol=min(1e-10, 0.01 * tolerance), maxiter=max_iterations)
+        if info:
+            raise ArithmeticError("Linear buckling elastic solve did not converge.")
+        return out
+
+    inverse = _Elastic(pencil.shape, solve)
+    try:
+        _, vectors = eigsh(
+            pencil,
+            k=1,
+            M=elastic,
+            Minv=inverse,
+            which="LA",
+            v0=start,
+            maxiter=max_iterations,
+            tol=0.2 * tolerance,
+        )
+    except ArpackError as exc:
+        raise ArithmeticError("Linear buckling iteration did not converge.") from exc
+    return vectors[:, 0]
+
+
+def _check(v, a, b, mu, scale, tol):
+    scale = max(np.linalg.norm(a), abs(mu) * np.linalg.norm(b), scale * np.linalg.norm(v))
+    error = float(np.linalg.norm(a - mu * b))
+    residual = float(error / scale)
+    resolved = bool(abs(mu) * np.linalg.norm(b) > max(10 * error, 1e-12 * scale))
+    if not np.isfinite(residual) or residual > tol:
+        raise ArithmeticError(f"Linear buckling mode residual {residual:.3g} exceeds {tol:g}.")
+    return residual, resolved
+
+
+def _matrix_free(state, orders, angles, tol, max_iterations, limit):
     pencil = _Pencil(state, orders, angles)
     x = np.random.default_rng(1343).standard_normal(pencil.shape[0])
     x /= np.linalg.norm(x)
@@ -206,31 +193,11 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
             pencil, largest=True, scale=scale, start=x, tolerance=tol, max_iterations=max_iterations
         )
     else:
-        # When the elastic stiffness varies around a ring, keep the
-        # actual stiffness as the mass operator. LOBPCG needs no inverse.
-        elastic = _Elastic(pencil)
-        with warnings.catch_warnings():
-            # Validate the final pair in relative units below, including
-            # a best-iterate return at the internal iteration limit.
-            warnings.filterwarnings("ignore", message="Exited .*", category=UserWarning)
-            _, vectors = lobpcg(
-                pencil,
-                x[:, None],
-                B=elastic,
-                tol=scale * tol * 0.2,
-                maxiter=max_iterations,
-                largest=True,
-            )
-        v = vectors[:, 0]
+        v = _iterate(pencil, x, tol, max_iterations)
     a = pencil @ v
     b = pencil.elastic(v)
     mu = float(np.dot(v, a) / np.dot(v, b))
-    scale = max(np.linalg.norm(a), abs(mu) * np.linalg.norm(b), scale * np.linalg.norm(v))
-    error = float(np.linalg.norm(a - mu * b))
-    residual = float(error / scale)
-    resolved = bool(abs(mu) * np.linalg.norm(b) > max(10 * error, 1e-12 * scale))
-    if not np.isfinite(residual) or residual > tol:
-        raise ArithmeticError(f"Linear buckling mode residual {residual:.3g} exceeds {tol:g}.")
+    residual, resolved = _check(v, a, b, mu, scale, tol)
     fractions, amplitude, local = pencil.mode(v)
     return LinearBuckling(
         pencil.orders,
@@ -251,3 +218,175 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
             getattr(state, "convergence", None) and not state.convergence.resolved
         ),
     )
+
+
+@dataclass(slots=True)
+class _Candidate:
+    """Keep the winning vector and both actions, but release the bands."""
+
+    space: Angular
+    mode: Lowest
+    ties: tuple
+    a: np.ndarray
+    b: np.ndarray
+    scale: float
+
+    def shape(self, state, zero, full, tol):
+        metric = (
+            zero.metric
+            if not self.space.phase
+            else Metric(
+                state.model.base,
+                state.case,
+                self.space.orders,
+                omit_constant=True,
+                space=self.space,
+            )
+        )
+
+        def lift(values):
+            q = np.zeros(metric.raw)
+            q[metric.free] = values
+            return q
+
+        q = lift(self.mode.vector)
+        for kept, removed, ratio in self.ties:
+            q.flat[removed] = ratio * q.flat[kept]
+        v = metric.reduce(q)
+        a = metric.adjoint(lift(self.a))
+        b = metric.adjoint(lift(self.b))
+        residual, resolved = _check(v, a, b, -self.mode.value, self.scale, tol)
+        fractions = np.zeros(len(full.orders))
+        fractions[np.searchsorted(full.orders, self.space.orders)] = metric.fractions(v)
+        amplitude = full.transfer(self.space, q)
+        peak = np.max(abs(amplitude[zero._mesh.translations]))
+        if not peak:
+            raise ArithmeticError("Mode has zero nodal translation. Refine the mesh.")
+        amplitude /= peak
+        local = None
+        if zero.joint:
+            # The linearized slope correction is the identity at zero.
+            c = amplitude[zero._indices]
+            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+        return residual, resolved, _readonly(fractions), _readonly(amplitude), local
+
+
+def _family(state, zero, space, below, tol, max_iterations):
+    base = state.model.base
+    fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
+    G, K = tangent_action.bands(
+        zero._projection,
+        zero.local,
+        zero.args,
+        zero._temperature,
+        base._args(state.case, 0.0),
+        zero._indices,
+        space,
+        fixed,
+        ties,
+        joint=zero.joint,
+        force=zero.raw,
+        cache=zero._action,
+        geometric=True,
+    )
+    mode = lowest(G, K, below=below, tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
+    a = dsbmv(len(G) - 1, -1.0, G, mode.vector, lower=1)
+    b = dsbmv(len(K) - 1, 1.0, K, mode.vector, lower=1)
+    scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
+    return _Candidate(space, mode, ties, a, b, scale)
+
+
+def _spaces(state, orders, angles):
+    model = state.model
+    harmonics.columns(model.orders, orders)
+    repeat = gcd(*orders)
+    copies = model.repeats // repeat
+    required = max(2 * (orders[-1] + model.orders[-1]) // repeat + 1, model.angles * copies)
+    if angles is None:
+        angles = required
+    if type(angles) is not int or angles < required:
+        raise ValueError(f"Use at least {required} angles per perturbation sector.")
+    groups = families.split(orders, model.repeats)
+    if model.space.knots:
+        # A sparse Fourier list can omit an entire phase even though
+        # its translated edge functions still belong to the trial space.
+        for k in range(1, copies // 2 + 1):
+            groups.setdefault(k * repeat, ())
+    count = model.space.width - model.space.core
+    for k, group in groups.items():
+        edges = count if not k or 2 * k == model.repeats else 2 * count
+        width = 2 * len(group) + (1 if k else -1) + edges
+        mesh = model.base._mesh
+        if families.band_bytes(mesh.size, width, span=14 if mesh.joints else 12) > 1024**3:
+            return None
+    zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
+    full = model.space.extend(orders, angles, repeat)
+    return zero, full, groups
+
+
+def _direct(state, spaces, tol, max_iterations, limit):
+    zero, full, groups = spaces
+    zero._action = tangent_action.prepare(
+        zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
+    )
+    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations)
+    bound = winner.mode.bound
+    products = winner.mode.products
+    below = winner.mode.value
+    scale = winner.scale
+    for k, group in groups.items():
+        space = zero.space.extend(
+            (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
+        )
+        candidate = _family(state, zero, space, below, tol, max_iterations)
+        below = candidate.mode.value
+        bound = min(bound, candidate.mode.bound)
+        scale = max(scale, candidate.scale)
+        products += candidate.mode.products
+        if below < winner.mode.value:
+            winner = candidate
+    if not scale:
+        raise ValueError("Supply a nonzero linear prestress.")
+    winner.scale = scale
+    residual, resolved, fractions, amplitude, local = winner.shape(state, zero, full, tol)
+    balance = zero.equilibrium_residual
+    # On a taper the fixed edge functions approximate moving strip ends.
+    # Check the transferred physical equilibrium on the full requested
+    # basis as well, before exposing a factor.
+    if full.knots and any(s.theta.ndim > 1 for s in zero._projection.strips):
+        wide = TrialSpace(state, full.orders, full.minimum)
+        balance = max(balance, wide.equilibrium_residual)
+    return LinearBuckling(
+        full.orders,
+        full.minimum,
+        state.case,
+        -winner.mode.value,
+        resolved,
+        residual,
+        balance,
+        limit,
+        products,
+        fractions,
+        amplitude,
+        zero._mesh,
+        local,
+        _space=full,
+        _unresolved_preload=bool(state.convergence and not state.convergence.resolved),
+        bound=bound,
+    )
+
+
+def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolerance):
+    """Solve -G v = mu K v. A positive largest mu gives the first positive factor."""
+    if state.geometry != "linear":
+        raise ValueError('Use geometry="linear" for a frozen prestress estimate.')
+    tol = positive_number(tolerance, name="tolerance")
+    limit = positive_number(equilibrium_tolerance, name="equilibrium_tolerance")
+    if tol >= 1.0 or type(max_iterations) is not int or max_iterations < 1:
+        raise ValueError("Choose tolerance below 1 and a positive integer iteration limit.")
+    orders = tuple(sorted(orders_tuple(orders)))
+    if state.model.coupled and state.model.regions:
+        spaces = _spaces(state, orders, angles)
+        if spaces is not None:
+            return _direct(state, spaces, tol, max_iterations, limit)
+    return _matrix_free(state, orders, angles, tol, max_iterations, limit)

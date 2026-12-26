@@ -1,0 +1,238 @@
+"""Lower bands for real perturbations on a periodically repeated shell.
+
+The angular rule has already supplied all physical weights. Phase copies
+carry the remaining mean over sectors. Assemble lower blocks in meridian
+order, retaining the coupling between distinct circumferential orders.
+"""
+
+import numpy as np
+from numba import prange
+
+from tensyl.core.compiled import jit, parallel
+from tensyl.shells.system.fourier import restriction
+
+
+def split(orders, repeats) -> dict[int, tuple[int, ...]]:
+    """A real wave contains both signs of its order."""
+    groups = {}
+    for n in orders:
+        groups.setdefault(min(n % repeats, -n % repeats), []).append(n)
+    return {k: tuple(group) for k, group in sorted(groups.items())}
+
+
+def band_bytes(size, width, *, span=12) -> int:
+    """Resident bytes of two lower bands and one factor, before eliminating supports."""
+    return 3 * 8 * span * size * width**2
+
+
+def constraints(base, case, space, *, omit_constant=False):
+    """Real form of the pole constraints on cos and sin, with q = cos - i sin."""
+    w = space.width
+    fixed = np.zeros((base._mesh.size, w), bool)
+    ties = []
+    for j, order in enumerate(space.orders):
+        bc = restriction(base, case, order)
+        c = 2 * j - 1 if j else 0
+        fixed[bc.fixed, c : c + (2 if j else 1)] = True
+        for a, b, ratio in bc.ties:
+            ties.extend(
+                ((a * w + c + 1, b * w + c, ratio.imag), (a * w + c, b * w + c + 1, -ratio.imag))
+            )
+    if space.core < w:
+        fixed[restriction(base, case, 3).fixed, space.core :] = True
+    if omit_constant:
+        fixed[:, 0] = True
+    return np.flatnonzero(fixed), tuple(ties)
+
+
+def _coordinates(indices, w, fixed, ties, compact):
+    n = (int(indices.max()) + 1) * w
+    ids = np.arange(n)
+    ids[fixed] = -1
+    if compact:
+        n -= len(fixed)
+        free = ids >= 0
+        ids[free] = np.arange(n)
+    scale = np.ones(len(ids))
+    for keep, remove, ratio in ties:
+        ids[remove] = ids[keep]
+        scale[remove] = ratio
+    order = (indices[:, :, None] * w + np.arange(w)).reshape(len(indices), 12 * w)
+    return ids[order], scale[order], n
+
+
+@jit
+def _angular(H, phi, K):
+    # Collapse the angle and derivative axes. Twelve matrix products
+    # then supply every lower block, including the cosine-sine terms.
+    copies, rows, _, w = phi.shape
+    projected = np.zeros((3 * rows, 12 * w))
+    product = np.empty((w, 12 * w))
+    for z in range(copies):
+        basis = phi[z].reshape(3 * rows, w)
+        for i in range(12):
+            for a in range(3):
+                for t in range(rows):
+                    for j in range(i + 1):
+                        x, y, b = (
+                            H[t, 12 * a + i, j],
+                            H[t, 12 * a + i, 12 + j],
+                            H[t, 12 * a + i, 24 + j],
+                        )
+                        for v in range(w):
+                            projected[3 * t + a, w * j + v] = (
+                                x * phi[z, t, 0, v] + y * phi[z, t, 1, v] + b * phi[z, t, 2, v]
+                            )
+            np.dot(basis.T, projected, product)
+            for u in range(w):
+                for v in range((i + 1) * w):
+                    K[i * w + u, v] += product[u, v]
+
+
+@jit(inline="always")
+def _constant(H, gram, i, j, K):
+    w = gram.shape[-1]
+    for a in range(3):
+        for b in range(3):
+            h = H[0, 12 * a + i, 12 * b + j]
+            if h != 0.0:
+                for u in range(w):
+                    for v in range(w):
+                        K[i * w + u, j * w + v] += h * gram[a, b, u, v]
+
+
+@parallel
+def _project(H, phases, grams, blocks):
+    for e in prange(len(blocks)):
+        rule = 0 if len(phases) == 1 else np.int64(e)
+        if len(grams):
+            for i in range(12):
+                for j in range(i + 1):
+                    _constant(H[e], grams[rule], i, j, blocks[e])
+        else:
+            _angular(H[e], phases[rule], blocks[e])
+
+
+@jit
+def _scatter(band, ids, factors, blocks):
+    for e in range(len(ids)):
+        for i in range(ids.shape[1]):
+            row = ids[e, i]
+            if row < 0:
+                continue
+            for j in range(i + 1):
+                col = ids[e, j]
+                if col < 0:
+                    continue
+                # When a pole tie collapses two distinct columns onto
+                # one diagonal, both off-diagonal entries contribute.
+                value = blocks[e, i, j] * factors[e, i] * factors[e, j]
+                if row == col and i != j:
+                    value *= 2
+                band[abs(row - col), min(row, col)] += value
+
+
+def _joint_matrices(joint, force, weights):
+    """Restrict the first and second variations to the two incident end slots."""
+    if joint is None:
+        return {}
+    if weights is None:
+        weights = joint._weights(force)
+    w = joint.w
+    transforms = {}
+    for index, e in enumerate(joint.j.elements):
+        T = (
+            np.einsum("kbi,aw->kabiw", joint.j.D[index], joint.value)
+            + np.einsum("kbi,aw->kabiw", joint.j.A[index], joint.derivative)
+        ).reshape(2, -1, 6, 12 * w)
+        change = np.einsum("kab,kabi->kai", joint.grad[index], T)
+        P = None
+        if np.any(change):
+            P = np.eye(12 * w)
+            slots = (np.array([3, 9])[:, None] * w + np.arange(w)).ravel()
+            P[slots] += (joint.projection.T @ change).reshape(2 * w, -1)
+        hess = joint.H[index] * weights[index, ..., None, None]
+        flat = T.reshape(-1, 12 * w)
+        transforms[e] = (P, flat.T @ (hess @ T).reshape(flat.shape))
+    return transforms
+
+
+def _rules(phases, rows):
+    phi = np.asarray(phases)
+    if phi.ndim == 4:
+        phi = phi[None, ...]
+    elif phi.ndim == 6:
+        phi = phi.swapaxes(1, 2).reshape(phi.shape[0], phi.shape[2], -1, 3, phi.shape[-1])
+    if phi.ndim != 5 or phi.shape[-2] != 3 or (rows != 1 and rows != phi.shape[2]):
+        raise ValueError("Mismatch between angular rules and meridian blocks.")
+    if rows == 1:
+        # The unstressed wall is uniform within each integration strip.
+        # Combine angular products once for all elements sharing that rule.
+        n, w = phi.shape[0], phi.shape[-1]
+        flat = phi.reshape(n, -1, 3 * w)
+        gram = (flat.swapaxes(1, 2) @ flat).reshape(n, 3, w, 3, w).swapaxes(2, 3)
+        return phi, np.ascontiguousarray(gram)
+    return np.ascontiguousarray(phi), np.empty((0, 3, 3, 0, 0))
+
+
+def _accumulate(band, ids, scale, terms, width, transforms):
+    # Restrict the staging area for the dense element blocks even if
+    # the caller feeds a whole meridian at once.
+    chunk = max(1, (32 * 1024**2) // (8 * (12 * width) ** 2))
+    for span, H, phases in terms:
+        first, stop, stride = span.indices(len(ids))
+        phi, grams = _rules(phases, H.shape[1])
+        if (
+            stride != 1
+            or stop - first != len(H)
+            or phi.shape[-1] != width
+            or len(phi) not in (1, len(H))
+            or H.shape[2:] != (36, 36)
+        ):
+            raise ValueError("Incompatible element slice or phase basis.")
+        for start in range(0, len(H), chunk):
+            part = slice(start, min(start + chunk, len(H)))
+            elements = slice(first + part.start, first + part.stop)
+            blocks = np.zeros((part.stop - start, 12 * width, 12 * width))
+            _project(
+                H[part],
+                phi if len(phi) == 1 else phi[part],
+                grams if len(grams) <= 1 else grams[part],
+                blocks,
+            )
+            for e, (P, _) in transforms.items():
+                if P is not None and elements.start <= e < elements.stop:
+                    K = blocks[e - elements.start]
+                    K[:] = P.T @ (np.tril(K) + np.tril(K, -1).T) @ P
+            _scatter(band, ids[elements], scale[elements], blocks)
+
+
+def assemble(
+    terms,
+    indices,
+    width,
+    fixed,
+    *,
+    diagonal,
+    joint=None,
+    force=None,
+    weights=None,
+    ties=(),
+    compact=False,
+):
+    """Accumulate weighted sector terms directly into a Fortran lower band.
+
+    Each term supplies a slice, physical blocks and phase bases. With just
+    one block per element, supply the angular weights as square roots on
+    the bases. Compact storage omits fixed rows from the eigenproblem.
+    """
+    ids, scale, n = _coordinates(indices, width, fixed, ties, compact)
+    span = int(np.max(indices[:, -1] - indices[:, 0])) + 1
+    band = np.zeros((span * width, n), order="F")
+    transforms = _joint_matrices(joint, force, weights)
+    _accumulate(band, ids, scale, terms, width, transforms)
+    for e, (_, curvature) in transforms.items():
+        _scatter(band, ids[e : e + 1], scale[e : e + 1], curvature[None])
+    if not compact:
+        band[0, fixed] = diagonal
+    return band

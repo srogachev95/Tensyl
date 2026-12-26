@@ -9,6 +9,8 @@ from tensyl.shells.system.fourier import evaluate, polynomial, restriction
 
 dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
 ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
+dtbmv = get_blas_funcs("tbmv", dtype=np.float64)
+ztbmv = get_blas_funcs("tbmv", dtype=np.complex128)
 
 
 class Metric:
@@ -67,6 +69,25 @@ class Metric:
                 q[:, 0] = dtbsv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
         self._tail(q, 1)
         return q
+
+    def reduce(self, amplitude):
+        """Return the acreage energy coordinates of an admissible physical mode."""
+        q = amplitude.copy()
+        # Pole ties have already been condensed into the free stiffness.
+        # Drop their dependent values before multiplying by its factor.
+        q[~self.free] = 0.0
+        for j, (_, L) in enumerate(self.blocks):
+            if j:
+                c = 2 * j - 1
+                x = ztbmv(len(L) - 1, L, q[:, c] - 1j * q[:, c + 1], lower=1, trans=2)
+                q[:, c] = x.real / np.sqrt(2.0)
+                q[:, c + 1] = -x.imag / np.sqrt(2.0)
+            else:
+                q[:, 0] = dtbmv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
+        if self.extra is not None:
+            L, z = self.extra, q[:, self.core :]
+            z[:] = dtbmv(len(L) - 1, L, z.ravel(), lower=1, trans=1).reshape(z.shape)
+        return q[self.free]
 
     def _tail(self, q, trans):
         L = self.extra

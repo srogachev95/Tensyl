@@ -386,6 +386,29 @@ of the chosen displacement field. Check short transitions separately by
 splitting the part and increasing the angular resolution. Keep fixed-width
 regions away from a pole.
 
+When a sector calculation is tested around the full circle, a small
+displacement error at a close pair of edges can give a large bending
+error. Tensyl copies the common Fourier coefficients, projects the
+additional waves, then fits the remaining second angular derivative
+by weighted least squares on the extended rule. This preserves the
+constant term and checks the part of the motion that enters curvature.
+On a tapered land the number of active integration points can change
+with station. The stiffness calculation retains each station's complete
+rule wherever the sectors would otherwise include different amounts of
+padding. For a fixed-order linear buckling check the larger of the
+sector and full trial-space imbalances governs the reported factor.
+
+One check uses a four-element frustum with six 0.2 m lands, a 1 MN
+compressive increment and trial orders zero through six. The first
+mode has dominant order three and a multiplier of 27.23504. A dense
+check solves all 2,663 free coordinates together. It shares the mesh
+and trial functions, differentiates the point energy independently,
+and splits a separate integration rule at every physical edge.
+The reciprocal loads agree within 2 × 10⁻¹³ relative error. This checks
+the calculation on that mesh. A design study still needs refinement.
+From a source checkout, run
+`uv run --extra solver --group reference python tests/reference_taper.py`.
+
 ### Decide which readings have settled
 
 For a patterned drawing, pass `accuracy=ts.Accuracy()` to the prepared

@@ -9,43 +9,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 
 from tensyl.shells.element import harmonics
+from tensyl.shells.element.kinematics import measures
+from tensyl.shells.system import families
 
 # Cap the *retained blocks* per equilibrium, independent of DOF count.
-# The eigensolver, JAX workspaces and prepared mesh need additional memory.
+# The eigensolver, its bands and the prepared mesh need additional memory.
 _MAX_BYTES = 128 * 1024**2
+_CHUNK_BYTES = 16 * 1024**2
 
 
-def _integrate(H, shape, weights, phi):
-    blocks = {}
-    for i, j, v in harmonics.blocks(H, shape, weights, phi):
-        blocks[i, j] = v
-        if i != j:
-            blocks[j, i] = v.swapaxes(-1, -2)
-    rows = [jnp.concatenate([blocks[i, j] for j in range(3)], axis=-1) for i in range(3)]
-    return jnp.concatenate(rows, axis=-2).reshape(-1, 36, 36)
-
-
-def _cache(q, shape, ref, weights, abd, offset, p, phi):
-    h = harmonics.hessian(q, shape, ref, abd, offset, p, phi)
-    return _integrate(h, shape, weights, phi)
-
-
-def _kernels(function):
-    return (
-        jax.jit(jax.vmap(function, in_axes=(0, 0, 0, 0, 0, 0, 0, None))),
-        jax.jit(jax.vmap(function)),
-    )
-
-
-_build = _kernels(_cache)
-
-
-@jax.jit
 def _apply(v, H, phi):
     # The same physical Hessian acts on all sectors. Treat them as
     # multiple right-hand sides of each local 36 by 36 product.
@@ -54,13 +29,21 @@ def _apply(v, H, phi):
     field = basis @ v.reshape(-1, 12, width).swapaxes(1, 2)
     field = field.reshape(len(v), copies, rows, 36).transpose(0, 2, 3, 1)
     work = (H @ field).transpose(0, 1, 3, 2).reshape(len(v), rows, copies, derivatives, 12)
-    return jnp.einsum("...asdi,...sadw->...iw", work, phi).reshape(v.shape)
+    return np.einsum("...asdi,...sadw->...iw", work, phi).reshape(v.shape)
+
+
+def _copies(phi, weights, copies):
+    # A tapered strip pads the end of each station's whole rule, not
+    # each sector separately. Cutting that row into equal parts would
+    # pair nonzero basis values with the wrong angles and weights.
+    if phi.shape[-3] % copies or (copies > 1 and phi.ndim == 5 and np.any(weights == 0)):
+        return 1
+    return copies
 
 
 def _size(args, copies):
     phi = args[-1]
-    if phi.shape[-3] % copies:
-        copies = 1
+    copies = _copies(phi, args[2], copies)
     rows = phi.shape[-3] // copies
     elements, points = args[0].shape[:2]
     return elements * rows * (points if phi.ndim == 5 else 1) * 36**2 * 8
@@ -68,18 +51,27 @@ def _size(args, copies):
 
 @dataclass(slots=True)
 class Term:
-    H: jax.Array
+    H: np.ndarray
     basis: np.ndarray
 
     def product(self, direction):
-        with jax.enable_x64():
-            return np.asarray(_apply(direction, self.H, self.basis))
+        return _apply(direction, self.H, self.basis)
 
 
-def _term(local, args, copies, kernels=_build):
+def _frozen(local, shape, ref, weights, abd, offset, p, phi):
+    """Hold S = ABD e'(0) q - S_thermal fixed in the variation of S.e - p V."""
+    dofs = local.reshape(len(local), 12, -1)
+    values = np.einsum("eqijv,evk->eqijk", shape, dofs)
+    field = harmonics.fields(values[:, :, None], phi, np)
+    # The pressure-face offset changes the work of pressure, not the strain.
+    eta = measures(1.0e-24j * field, ref[:, :, None, :4])[0].imag / 1.0e-24
+    stress = np.einsum("eij,eqaj->eqai", abd, eta) - offset[:, None, None]
+    return np.zeros_like(local), shape, ref, weights, np.zeros_like(abd), -stress, p, phi
+
+
+def _term(local, args, copies, geometric=False):
     shape, ref, weights, abd, offset, p, phi = args
-    if phi.shape[-3] % copies:
-        copies = 1
+    copies = _copies(phi, weights, copies)
     rows = phi.shape[-3] // copies
     variable = phi.ndim == 5
     basis = phi.reshape(*phi.shape[:-3], copies, rows, *phi.shape[-2:])
@@ -88,8 +80,10 @@ def _term(local, args, copies, kernels=_build):
     # Uniform weights integrate an angular mean. Land weights
     # already include the fraction of a revolution in each copy.
     weights = weights[..., :rows] if weights.ndim == 3 else weights / copies
-    with jax.enable_x64():
-        H = kernels[variable](local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
+    data = (local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
+    if geometric:
+        data = _frozen(*data)
+    H = harmonics.meridian_blocks(*data)
     return Term(H, basis)
 
 
@@ -111,17 +105,156 @@ class Action:
         return out
 
 
-def prepare(projection, local, args, temperature, copies, kernels=_build):
-    """Return None when directional differentiation needs less retained storage."""
+def prepare(projection, local, args, temperature, copies, *, geometric=False):
+    """Return None when retaining all meridian blocks would exceed the cache."""
     main = (*projection.args(args), projection.phi)
     strips = [(strip.indices, strip.args(temperature)) for strip in projection.strips]
     size = _size(main, copies) + sum(_size(data, copies) for _, data in strips)
     if size > _MAX_BYTES:
         return None
     return Action(
-        _term(local, main, copies, kernels),
-        tuple((s, _term(local[s], data, copies, kernels)) for s, data in strips),
+        _term(local, main, copies, geometric),
+        tuple((s, _term(local[s], data, copies, geometric)) for s, data in strips),
     )
+
+
+def _slices(local, args):
+    """Bound temporary physical Hessians independently of the meridian length."""
+    phi = args[-1]
+    cost = _size(args, 1) // len(local)
+    step = max(1, _CHUNK_BYTES // cost)
+    for i in range(0, len(local), step):
+        s = slice(i, min(i + step, len(local)))
+        yield s, (*(a[s] for a in args[:-1]), phi[s] if phi.ndim == 5 else phi)
+
+
+def frozen_action(projection, local, direction, args, temperature):
+    """Use point products for a linear prestress too large for the cache."""
+    out = np.zeros_like(local)
+
+    def add(span, data):
+        for s, part in _slices(local[span], data):
+            q, *arguments = _frozen(local[span][s], *part)
+            out[span][s] += harmonics.product(q, direction[span][s], *arguments)
+
+    add(slice(None), (*projection.args(args), projection.phi))
+    for strip in projection.strips:
+        add(strip.indices, strip.args(temperature))
+    return out
+
+
+def _phases(basis, theta):
+    phi = basis(theta)
+    if phi.ndim == 6:
+        phi = phi.swapaxes(1, 2).reshape(len(phi), phi.shape[2], -1, *phi.shape[-2:])
+    return phi
+
+
+def band_terms(projection, local, args, temperature, basis, *, geometric=False, cache=None):
+    """Project the current or frozen stiffness onto one family's trial phases."""
+    main = (*projection.args(args), projection.phi)
+    pieces = [(slice(0, len(local)), main, projection.space.theta, cache.main if cache else None)]
+    for i, strip in enumerate(projection.strips):
+        kept = cache.strips[i][1] if cache else None
+        pieces.append((strip.indices, strip.args(temperature), strip.theta, kept))
+    for span, data, theta, kept in pieces:
+        if kept is not None:
+            yield span, kept.H, _phases(basis, theta)
+            continue
+        for s, part in _slices(local[span], data):
+            indices = slice(span.start + s.start, span.start + s.stop)
+            term = _term(local[indices], part, 1, geometric)
+            yield indices, term.H, _phases(basis, theta if theta.ndim == 1 else theta[s])
+
+
+def elastic_terms(projection, args, basis):
+    """Use one meridian integral wherever the angular rule is fixed.
+
+    At zero displacement each physical stiffness is constant around the
+    acreage and within a land. The angular weights then belong to the
+    products of the trial phases. A taper with moving land edges still
+    needs a separate integral at each meridian station.
+    """
+
+    def fixed(span, data, theta, weights):
+        shape, ref, meridian, abd, offset, p = data
+        q = np.zeros((len(shape), 12))
+        H = harmonics.meridian_blocks(q, shape, ref, meridian, abd, offset, p, np.ones((1, 3, 1)))
+        return span, H, basis(theta) * np.sqrt(weights)[None, :, None, None]
+
+    space = projection.space
+    yield fixed(slice(0, len(args[0])), args, space.theta, space.weights)
+    for strip in projection.strips:
+        span = strip.indices
+        data = strip.args(0.0)
+        if strip.theta.ndim == 1:
+            weights = strip.weights[0, 0] / strip.meridional[0, 0]
+            yield fixed(span, (*data[:2], strip.meridional, *data[3:-1]), strip.theta, weights)
+        else:
+            q = np.zeros((len(strip.shape), 12 * strip.phi.shape[-1]))
+            for s, part in _slices(q, data):
+                indices = slice(span.start + s.start, span.start + s.stop)
+                yield indices, _term(q[s], part, 1).H, _phases(basis, strip.theta[s])
+
+
+def bands(
+    projection,
+    local,
+    args,
+    temperature,
+    reference,
+    indices,
+    space,
+    fixed,
+    ties,
+    *,
+    joint=None,
+    force=None,
+    cache=None,
+    geometric=False,
+):
+    """Build the constrained current and unloaded bands for one cyclic family.
+
+    For a linear prestress use only the geometric part of the current
+    stiffness. The unloaded joint has identity first variation, but the
+    prestress still does work on the joint's second variation.
+    """
+    sector = projection.space
+
+    def basis(theta):
+        if space.phase:
+            return space.phases(theta, sector.repeat, space.phase)
+        return np.expand_dims(space.at(theta), axis=-4)
+
+    weights = None
+    if space.phase and joint is not None:
+        joint, weights = joint.family(basis(sector.theta), force, sector.weights)
+        force = None
+    terms = band_terms(
+        projection, local, args, temperature, basis, geometric=geometric, cache=cache
+    )
+    current = families.assemble(
+        terms,
+        indices,
+        space.width,
+        fixed,
+        diagonal=0.0,
+        joint=joint,
+        force=force,
+        weights=weights,
+        ties=ties,
+        compact=True,
+    )
+    unloaded = families.assemble(
+        elastic_terms(projection, reference, basis),
+        indices,
+        space.width,
+        fixed,
+        diagonal=1.0,
+        ties=ties,
+        compact=True,
+    )
+    return current, unloaded
 
 
 def elastic_strips(projection, local, *, copies=1, used=0):

@@ -327,13 +327,28 @@ class Angular:
                 old.orders == self.orders
                 and old.knots == self.knots
                 and old.repeat == self.repeat
+                and old.phase == self.phase
                 and np.array_equal(old.theta, self.theta)
             ):
                 return q.copy()
             # Copy common Fourier coordinates exactly. Even a tiny
             # quadrature leakage of rigid translation into an edge column
             # can create appreciable artificial bending work.
-            add = old.at(self.theta)[:, 0, old.core :].T @ self.project
+            edges = old.at(self.theta)[:, :, old.core :]
+            add = edges[:, 0].T @ self.project
+            if old.repeat != self.repeat or old.phase != self.phase:
+                # A displacement projection loses digits on closely
+                # spaced knots. Fit the curvature of the same motion
+                # after removing only the newly admitted Fourier terms.
+                # The shared coefficients include the integration constant.
+                add[:, cols] = 0
+                target = edges[:, 2] - self.phi[:, 2, : self.core] @ add[:, : self.core].T
+                w = np.sqrt(self.weights[:, None])
+                basis = w * self.phi[:, 2, self.core :]
+                fit, _, rank, _ = np.linalg.lstsq(basis, w * target, rcond=None)
+                if rank != basis.shape[1]:
+                    raise ArithmeticError("Unresolved edge curvature in the extended basis.")
+                add[:, self.core :] = fit.T
             out = q[..., old.core :] @ add
             out[..., cols] = q[..., : old.core]
             return out
