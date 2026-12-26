@@ -22,6 +22,7 @@ from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.solve.lowest import Lowest, lowest
 from tensyl.shells.solve.metric import Metric
+from tensyl.shells.solve.spectrum import lower_factor
 from tensyl.shells.system import action as tangent_action
 from tensyl.shells.system import families, reflection
 from tensyl.shells.system.angular import Angular
@@ -328,8 +329,8 @@ def _bands(state, zero, space, axis, *, pair=None):
     return G, K, ties, pair
 
 
-def _family(state, zero, space, below, tol, max_iterations, starts, axis, *, parity=None):
-    G, K, ties, pair = _bands(state, zero, space, axis, pair=parity)
+def _family(space, bands, below, tol, max_iterations, starts):
+    G, K, ties, pair = bands
     # Only identical angular spaces share a previous family. The
     # certificate is still checked against the complete new pencil.
     prior = starts.get(space)
@@ -371,33 +372,46 @@ def _family(state, zero, space, below, tol, max_iterations, starts, axis, *, par
 
 
 def _periodic(state, zero, tol, max_iterations, starts, axis):
-    """A single symmetric strip admits two different spectra. Bound both."""
+    """A mirror without cyclic repetition gives two spectra. Bound both."""
     space = zero.space
     if axis is None or state.model.repeats != 1:
-        return _family(state, zero, space, 0.0, tol, max_iterations, starts, axis)
+        return _family(space, _bands(state, zero, space, axis), 0.0, tol, max_iterations, starts)
     halves = reflection.halves(
         space, axis, zero.metric.free, projection=zero._projection, cache=zero._action
     )
-    even = _family(state, zero, space, 0.0, tol, max_iterations, {}, axis, parity=halves[0])
-    odd = _family(
-        state, zero, space, even.mode.value, tol, max_iterations, {}, axis, parity=halves[1]
+    even = _family(
+        space, _bands(state, zero, space, axis, pair=halves[0]), 0.0, tol, max_iterations, {}
     )
-    best = min((even, odd), key=lambda candidate: candidate.mode.value)
+    odd_bands = _bands(state, zero, space, axis, pair=halves[1])
+    G, K = odd_bands[:2]
+    best = even
+    bound = even.mode.bound
+    scale = even.scale
+    factors, products = even.mode.factorizations, even.mode.products
+    # If K and K + lambda_even G are positive on the entire odd space,
+    # no odd vector can buckle first. A failed factor is inconclusive.
+    excluded = False
+    if even.mode.value < 0:
+        excluded = lower_factor(G, K, -1 / even.mode.value) is not None
+        factors += 2
+    if excluded:
+        scale = max(scale, float(np.max(abs(G[0] / K[0]))))
+    else:
+        odd = _family(space, odd_bands, even.mode.value, tol, max_iterations, {})
+        if odd.mode.value < even.mode.value:
+            best = odd
+        bound = min(bound, odd.mode.bound)
+        scale = max(scale, odd.scale)
+        factors += odd.mode.factorizations
+        products += odd.mode.products
     mode = replace(
         best.mode,
         vector=best.pair.expand(best.mode.vector),
-        bound=min(even.mode.bound, odd.mode.bound),
-        factorizations=even.mode.factorizations + odd.mode.factorizations,
-        products=even.mode.products + odd.mode.products,
+        bound=bound,
+        factorizations=factors,
+        products=products,
     )
-    return _Candidate(
-        space,
-        mode,
-        (),
-        best.pair.expand(best.a),
-        best.pair.expand(best.b),
-        max(even.scale, odd.scale),
-    )
+    return _Candidate(space, mode, (), best.pair.expand(best.a), best.pair.expand(best.b), scale)
 
 
 def _spaces(state, orders, angles, *, recover=True):
@@ -443,7 +457,9 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         space = zero.space.extend(
             (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
         )
-        candidate = _family(state, zero, space, below, tol, max_iterations, starts, axis)
+        candidate = _family(
+            space, _bands(state, zero, space, axis), below, tol, max_iterations, starts
+        )
         current[space] = candidate.mode
         below = candidate.mode.value
         bound = min(bound, candidate.mode.bound)

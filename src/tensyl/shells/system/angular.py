@@ -557,6 +557,16 @@ class Angular:
     def extend(self, orders, angles, repeat, cutoff=None, *, phase=0):
         if self.repeat % repeat:
             raise ValueError("Use a compatible angular sector.")
+        if (
+            self.released
+            and self.repeat == repeat
+            and self.phase == phase == 0
+            and self.minimum == angles
+            and self.orders == tuple(orders)
+            and self.cutoff == max(orders[-1], cutoff or 0)
+            and self.sector_record is None
+        ):
+            return self
         knots = [k + j * self.period for j in range(self.repeat // repeat) for k in self.knots]
         intervals = tuple(
             replace(i, start=i.start + j * self.period)

@@ -75,17 +75,24 @@ def test_reflection_is_conditional(study):
         reflection.check_preload(zero, 0)
 
 
-@pytest.mark.parametrize("degree,angle", [(3, 0.0), (4, 0.217)])
-def test_single_strip_checks_both_parities_against_the_entire_pencil(study, degree, angle):
+@pytest.mark.parametrize(
+    "degree,angle,altered", [(3, 0.0, False), (4, 0.217, False), (3, 0.217, True)]
+)
+def test_both_parities_against_the_entire_pencil(study, degree, angle, altered):
+    from benchmarks.wavelet.circle import WIDTHS, cylinder
+
     from tensyl.shells.system import action
 
     base = study.drawing(study.Case(elements=2, width=0.75), count=1, angle=angle)
+    if altered:
+        base = cylinder(study.Case(elements=2), WIDTHS["altered"], angle)
     orders = tuple(range(7))
     fit = study.Fit(stock=degree, panel=3, reach=0, reflect=True)
     model = base.fourier(orders, enrichment=fit)
     state = model.solve(study.INCREMENT, geometry="linear")
     zero, _, _, axis = prestress._spaces(state, orders, None)
-    assert axis == pytest.approx(angle)
+    expected = angle + (2 * np.pi / 3 if altered else 0)
+    assert np.sin(axis - expected) == pytest.approx(0, abs=1e-14)
     G, K, _, _ = prestress._bands(state, zero, zero.space, None)
     full = [dense(G), dense(K)]
     cache = action.prepare(zero._projection, zero.local, zero.args, 0.0, 1, geometric=True)
@@ -106,7 +113,9 @@ def test_single_strip_checks_both_parities_against_the_entire_pencil(study, degr
     mode = state.linear_buckling(orders=orders)
     assert len(mode.families) == 1
     assert mode.families[0].coordinates == len(full[0])
-    assert mode.families[0].factorizations >= 6
+    # Three factors for the first search, then at least the unloaded
+    # and shifted factors in the second parity. Search it if it governs.
+    assert mode.families[0].factorizations >= (8 if minima[1] < minima[0] else 5)
     assert mode.factor_interval is not None
     assert mode.factor_interval[0] < -1 / min(minima)
     assert mode.factor == pytest.approx(-1 / min(minima), rel=1e-7)
@@ -135,3 +144,29 @@ def test_paired_winner_reconstructs_full_circle(study, dimensions, phase):
         assert a.coordinates * (1 + a.paired) == b.coordinates
         assert a.value == pytest.approx(b.value, rel=1e-7)
     assert study.match(mode, study.solve(study.Barrel(case), study.CHECK)) >= 0.99
+
+
+def test_one_changed_strip_must_have_a_matching_opposite_side(study):
+    from benchmarks.wavelet.circle import WIDTHS, cylinder
+
+    fit = study.Fit(stock=3, panel=3, reach=0, reflect=True)
+    case = study.Case(elements=2)
+    widths = WIDTHS["altered"]
+    base = cylinder(case, widths, 0.0)
+    assert reflection.axis(base.fourier(range(7), enrichment=fit), study.INCREMENT) is not None
+    uneven = cylinder(case, (0.751, *widths[1:]), 0.0)
+    assert reflection.axis(uneven.fourier(range(7), enrichment=fit), study.INCREMENT) is None
+    detailed = replace(fit, details=(("wall/strip1:0:stock", 0, 0),))
+    assert reflection.axis(base.fourier(range(7), enrichment=detailed), study.INCREMENT) is None
+
+
+def test_ambiguous_second_parity_runs_the_whole_search(study, monkeypatch):
+    model = study.drawing(study.Case(elements=4, width=0.75), count=1).fourier(
+        range(9), enrichment=study.Fit(stock=3, panel=3, reach=0, reflect=True)
+    )
+    state = model.solve(study.INCREMENT, geometry="linear")
+    normal = state.linear_buckling(orders=range(9))
+    monkeypatch.setattr(prestress, "lower_factor", lambda *args: None)
+    repeated = state.linear_buckling(orders=range(9))
+    assert repeated.families[0].factorizations >= 8
+    assert normal.factor and repeated.factor == pytest.approx(normal.factor, rel=1e-8)

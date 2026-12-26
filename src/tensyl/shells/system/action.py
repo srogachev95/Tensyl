@@ -115,9 +115,10 @@ def _term(local, args, copies, geometric=False):
     weights = weights[..., :rows] if weights.ndim == 3 else weights / copies
     data = (local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
     if geometric:
-        data = _frozen(*data)
         if not variable and rows > 6 and not np.any(p):
-            return Term(harmonics.initial_work(shape, ref, weights, -data[5]), basis)
+            H = harmonics.initial_work(local, shape, ref, weights, abd, offset, data[-1])
+            return Term(H, basis)
+        data = _frozen(*data)
     H = harmonics.meridian_blocks(*data)
     return Term(H, basis)
 
@@ -323,7 +324,19 @@ def bands(
     """
     sector = projection.space
 
+    fixed_rules = {}
+
     def basis(theta):
+        # The material and initial-stress bands use the same phase values.
+        # A moving edge has a different rule at each station. Stream it.
+        if theta.ndim != 1:
+            return evaluate(theta)
+        key = id(theta)
+        if key not in fixed_rules:
+            fixed_rules[key] = (theta, evaluate(theta))
+        return fixed_rules[key][1]
+
+    def evaluate(theta):
         if space.phase:
             return space.phases(theta, sector.repeat, space.phase)
         if theta is space.theta:

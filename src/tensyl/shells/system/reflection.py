@@ -32,21 +32,54 @@ def _mirrored(intervals):
     return True
 
 
+def _partners(lands, angle):
+    """Match the reflected centre and the complete linear section of every strip."""
+    partners = []
+    for a in lands:
+        for i, b in enumerate(lands):
+            if (
+                abs(np.sin((a.angle + b.angle - 2 * angle) / 2)) < 1e-14
+                and a.width == b.width
+                and a.span == b.span
+                and a.quadrature == b.quadrature
+                and np.array_equal(a.wall.abd, b.wall.abd)
+            ):
+                partners.append(i)
+                break
+        else:
+            return None
+    if any(partners[j] != i for i, j in enumerate(partners)):
+        return None
+    return partners
+
+
 def axis(model, case, loads=()):
     """Return a reflection axis only for the admitted linear preload and trial space."""
     if not model.space.released or not model.enrichment.reflect or model.repeats == 2:
         return None
-    if loads or case.loads or model.pattern_loads or len(model.regions) != 1:
+    if loads or case.loads or model.pattern_loads or not model.regions:
         return None
     if case.pressure or case.pressure_gradient or case.delta_temperature or case.stage_inputs:
         return None
-    (((part, _), land),) = model.regions.items()
-    if land.count != model.repeats or not _mirrored(model.space.intervals):
-        return None
+    lands = list(model.regions.values())
+    part, _ = next(iter(model.regions))
     panel = model.base.assembly.parts[part].wall
-    if not (_symmetric(panel.abd) and _symmetric(land.wall.abd)):
+    if not _symmetric(panel.abd) or not all(_symmetric(land.wall.abd) for land in lands):
         return None
-    return land.angle
+    if any(land.count != model.repeats for land in lands):
+        return None
+    intervals = model.space.intervals
+    if len(lands) == 1:
+        return lands[0].angle if _mirrored(intervals) else None
+    # Separate continuous strips can lose rotational repetition and still
+    # have a mirror through a land. Shared edges and local detail cells
+    # need their own trace pairing. Leave those to the full pencil.
+    if model.repeats != 1 or any(p.shared_end or p.cells for p in intervals):
+        return None
+    for land in lands:
+        if _partners(lands, land.angle) is not None:
+            return land.angle
+    return None
 
 
 def check_preload(zero, angle):
@@ -134,7 +167,7 @@ class Pair:
 
 
 @jit
-def _fold(H, keep, mirror):
+def _fold(H, other, keep, mirror, same):
     # Each physical angular jet changes sign with the derivative order
     # and once more for hoop motion. The two parity signs cancel in work.
     signs = np.ones(36)
@@ -150,8 +183,8 @@ def _fold(H, keep, mirror):
             for i in range(36):
                 for j in range(36):
                     v = H[e, a, i, j]
-                    if a != b:
-                        v += signs[i] * signs[j] * H[e, b, i, j]
+                    if not same or a != b:
+                        v += signs[i] * signs[j] * other[e, b, i, j]
                     out[e, k, i, j] = v
     return out
 
@@ -162,11 +195,34 @@ def _terms(projection, cache, angle):
     def fold(span, rule, term):
         mirror = _mirror(rule.theta, angle)
         keep = np.flatnonzero(np.arange(len(mirror)) <= mirror)
-        return span, _fold(term.H, keep, mirror), rule.phi[None, keep]
+        return span, _fold(term.H, term.H, keep, mirror, True), rule.phi[None, keep]
 
     yield fold(slice(None), projection.space, cache.main)
-    for strip, (span, term) in zip(projection.strips, cache.strips, strict=True):
-        yield fold(span, strip, term)
+    strips = projection.strips
+    partners = _partners([s.band for s in strips], angle)
+    if partners is None:
+        raise ArithmeticError("No matching strip across the reflection plane.")
+    for i, j in enumerate(partners):
+        if i > j:
+            continue
+        span, term = cache.strips[i]
+        strip = strips[i]
+        if i == j:
+            yield fold(span, strip, term)
+            continue
+        # The mirror of a whole land is the opposite land in reverse
+        # integration order. Both contributions use their actual weights.
+        other = strips[j]
+        if (
+            span != other.indices
+            or strip.theta.shape != other.theta.shape
+            or np.max(abs(np.sin((strip.theta + other.theta[::-1] - 2 * angle) / 2))) > 1e-12
+            or not np.allclose(strip.weights, other.weights[..., ::-1], rtol=1e-11, atol=0)
+        ):
+            raise ArithmeticError("Reflection requires matching strip quadratures.")
+        keep = np.arange(len(strip.theta))
+        H = _fold(term.H, cache.strips[j][1].H, keep, keep[::-1].copy(), False)
+        yield span, H, strip.phi[None]
 
 
 def halves(space, angle, free, *, projection=None, cache=None):

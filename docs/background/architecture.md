@@ -110,7 +110,10 @@ For the sharp linear cylinder the elastic preload and phase searches
 share angular products of the value, slope and curvature. At a fixed
 angular rule with zero pressure, `element/harmonics.py` evaluates
 the geometric work of six unit section actions once per meridian
-station. Weighting those matrices by the frozen resultants reproduces
+station. The gradient for each unit action supplies the corresponding
+row of the linear strain operator. This gives the prestress, including
+the thermal offset, without differentiating the field a second time.
+Weighting the six matrices by the frozen resultants reproduces
 the point Hessian because that work is linear in the resultants.
 Pressure and moving edges keep the point calculation. The pressure
 surface and the end work still belong to the original energy and loads.

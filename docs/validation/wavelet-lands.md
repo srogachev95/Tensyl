@@ -440,6 +440,16 @@ and the tested lower shifts are \(b_+, b_-\), the lower shift for the
 whole circle is \(\min(b_+,b_-)\) and the first value is
 \(\min(a_+,a_-)\). The two minima need not come from the same parity.
 
+Widening one of six lands leaves a mirror through that land and the
+opposite one. I check the reflected centers, widths, section matrices
+and quadrature before pairing separate strips. Shared edges or detail
+cells on this drawing keep the full circle. For a first-load search,
+a positive even load \(P_+\) also supplies a test of the entire odd
+space. If both \(K_-\) and \(K_- + P_+ G_-\) are positive definite,
+every intermediate load has positive work there. Otherwise I solve
+for the odd minimum too. The independent group check still extracts
+modes from the unrestricted circle, including any near tie.
+
 For a pair of reflected integration points, let \(D\) reverse the
 hoop components and the first angular derivatives. Each parity has
 physical variations \(v\) and \(\pm Dv\). Their combined quadratic work

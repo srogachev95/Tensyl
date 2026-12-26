@@ -390,6 +390,9 @@ def test_separated_initial_and_elastic_work_on_each_strip(study, count):
     pointwise = projection.product(np.zeros_like(local), local, ref, 0.0)
     assert np.linalg.norm(trial - pointwise) <= 2e-11 * np.linalg.norm(pointwise)
     for args in [(*projection.args(ref), projection.phi), projection.strips[0].args(0.0)]:
+        # Include a nonzero thermal offset in all six resultant slots.
+        thermal = rng.normal(scale=500.0, size=(len(local), 6))
+        args = (*args[:4], thermal, *args[5:])
         frozen = action._frozen(local, *args)
         expected = harmonics.meridian_blocks(*frozen)
         blocks = action._term(local, args, 1, geometric=True).H

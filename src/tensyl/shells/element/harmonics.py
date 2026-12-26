@@ -241,7 +241,7 @@ def _assemble(q, v, shape, ref, weights, abd, offset, pressure, phi, variable, o
 
 
 @parallel
-def _initial_work(shape, reference, coefficients, blocks):
+def _initial_work(shape, reference, weights, stiffness, thermal, dofs, blocks):
     # At zero displacement and zero pressure, each Hessian is linear
     # in the six frozen resultants. Contract their angular coefficients
     # only after pulling the six unit Hessians back to this station.
@@ -253,6 +253,9 @@ def _initial_work(shape, reference, coefficients, blocks):
         g = np.empty(18)
         H = np.empty((18, 18))
         basis = np.zeros((len(shape[e]) * 6, 36, 36))
+        coefficients = np.empty((len(dofs[e]), len(basis)))
+        strain = np.empty(6)
+        derivative = np.empty((6, 36))
         for q in range(len(shape[e])):
             for j in range(6):
                 offset[j] = -1.0
@@ -261,19 +264,47 @@ def _initial_work(shape, reference, coefficients, blocks):
                 a = basis[q * 6 + j]
                 _stiffness_block(H, shape[e, q], 1.0, a)
                 _complete(a)
-        np.dot(coefficients[e], basis.reshape(len(basis), 36 * 36), blocks[e])
+                # The gradient for one unit resultant is the corresponding
+                # row of the linear strain operator at the same point.
+                derivative[j, :] = 0.0
+                _force_block(g, shape[e, q], 1.0, derivative[j].reshape(3, 12))
+            for t in range(len(dofs[e])):
+                _strain_work(derivative, dofs[e, t], strain)
+                for i in range(6):
+                    stress = -thermal[e, i]
+                    for j in range(6):
+                        stress += stiffness[e, i, j] * strain[j]
+                    coefficients[t, q * 6 + i] = weights[e, q, t] * stress
+        np.dot(coefficients, basis.reshape(len(basis), 36 * 36), blocks[e])
 
 
-def initial_work(shape, reference, weights, stress):
-    """Use the same meridian quadrature for every angle of a pressure-free strip."""
-    ne, points, angles, _ = stress.shape
+@jit(inline="always")
+def _strain_work(derivative, dofs, strain):
+    for i in range(6):
+        value = 0.0
+        for j in range(36):
+            value += derivative[i, j] * dofs[j]
+        strain[i] = value
+
+
+def initial_work(local, shape, reference, weights, abd, offset, phi):
+    """Use the unit-resultant gradients and Hessians on a pressure-free strip."""
+    ne, points = shape.shape[:2]
+    angles = len(phi)
     ref, _ = energy.normalize(reference, np.zeros(ne))
     if weights.ndim == 2:
-        weights = weights[..., None] / angles
-    coef = (stress * weights[..., None]).transpose(0, 2, 1, 3)
-    coef = np.ascontiguousarray(coef.reshape(ne, angles, -1))
+        weights = np.broadcast_to(weights[..., None] / angles, (ne, points, angles))
+    values = phi.reshape(3 * angles, -1) @ local.reshape(ne, 12, -1).swapaxes(-1, -2)
     blocks = np.empty((ne, angles, 36 * 36))
-    _initial_work(shape.reshape(ne, points, 9, 12), ref, coef, blocks)
+    _initial_work(
+        shape.reshape(ne, points, 9, 12),
+        ref,
+        weights,
+        abd,
+        offset,
+        values.reshape(ne, angles, 36),
+        blocks,
+    )
     return blocks.reshape(ne, angles, 36, 36)
 
 
