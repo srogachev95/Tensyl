@@ -46,6 +46,39 @@ Both limits remain 10⁻⁷. The order-96, 144 and 192 tests with extra
 quadrature check the projection matrix. They leave constrained energy
 conditioning at those orders open.
 
+## Can one edge carry the section actions?
+
+I clamped the start of the inward Design 1 cylinder, left the other
+cut free and kept one 4 in strip. The tension case puts 10,000 lbf
+per radian on the free end. The other two cases apply a torque or a
+bending moment of 10⁶ lbf in. The support moment includes the work
+of the normal slope. Both section readings use the same skin datum.
+
+At eight meridian elements I repeated the calculation after rotating
+the load and strip by 0.217 rad. Both limits at both edges agreed
+within 6 × 10⁻⁹ in the reported force and moment units. This covers
+orders 12, 24, 36 and 48, degree growth and one level of details on
+all three intervals. Across all 78 rows in `bond.jsonl`, the largest
+relative reaction error was 1.26 × 10⁻¹².
+
+Rotation alone misses an important error. At midspan on the positive
+edge, the parent field at order 48 gave the following differences,
+land minus panel. Forces are lbf/in and moments are lbf in/in.
+
+| Loading | Elements | ΔN22 | ΔN12 | ΔM22 |
+| --- | ---: | ---: | ---: | ---: |
+| Tension | 8 | +0.07525 | −0.00289 | −0.00205 |
+| Tension | 32 | −0.000022 | +0.000016 | +0.0000063 |
+| Torsion | 8 | −0.01596 | −0.02084 | +0.00200 |
+| Torsion | 32 | +0.00000046 | +0.0000019 | −0.00000010 |
+| Bending | 8 | +0.02226 | −0.00081 | −0.00062 |
+| Bending | 32 | −0.0000067 | +0.0000047 | +0.0000019 |
+
+Under tension, raising degree or adding all three detail groups on
+eight elements left the hoop force difference above 0.079 lbf/in.
+Refining the length cut it to 0.00010 at 16 elements. This tests the
+one-sided bulk resultants. It leaves the weld toe stress open.
+
 ## Seventy development drawings
 
 Each row in `common.jsonl` starts from the prepared drawing. The fixed
@@ -75,8 +108,28 @@ Inward Design 3, width 0.75 in, thickness 0.36 in and offset fraction
 0.2, lost the positive factor at split 12/36 with eight extra points.
 Using sixteen extra points gave 686.14515 kip against 686.14518 kip
 for split 10/28. The split 14/40 search also failed to bracket the
-load. Both failures remain in `narrow.jsonl`. A graded full-circle
-reference for that drawing is still due.
+load. Both failures remain in `narrow.jsonl`.
+
+I rebuilt that cylinder in SI on the full Cartesian circle and checked
+both 6 × 6 section matrices about the same datum before comparing
+loads. The drawing uses the same 24 meridian elements and a single
+free axial translation at the loaded end. The [full-circle adapter](local.py)
+retains the initial-stress term in the linear pencil. The extra cells
+halve the spacing beside each edge on both sides.
+
+| Angular cells | Edge levels | Load (kip) | Difference from split 10/28 |
+| ---: | ---: | ---: | ---: |
+| 60 | 0 | 712.426 | 3.83024% |
+| 84 | 1 | 696.979 | 1.57898% |
+| 132 | 1 | 687.071 | 0.13492% |
+| 204 | 2 | 686.331 | 0.02703% |
+| 252 | 2 | 686.243 | 0.01424% |
+
+The last change and the final difference from split each fall below
+0.02%. This supports the load. The Cartesian interpolation shares
+slopes at the edge. It has yet to establish the same admissible trace
+and complete mode group as the sharp trial. Keep the failed split
+reference in the count. The individual rows are in `circle.jsonl`.
 
 ### Two changes of governing family
 
@@ -168,6 +221,38 @@ the full-circle residual. Neither timing includes adaptive selection,
 the independent mesh checks or export. The 6/14 split loses accuracy
 on other drawings. No timing here qualifies a default.
 
+## What did the angular selector actually choose?
+
+I started with the six known drawings where the order-24 fitted
+calculation missed the 0.1% load tolerance. The selector in
+`selection.py` sees only the drawing. It first solves two larger
+problems with degree 8 on the stock, 9 on the panels, all first-level
+child details and orders 42 and 48. It requires their load intervals
+and pickup to agree. It then tests candidates in increasing order of
+preload width against both larger solutions. Every test repeats
+equilibrium and all phase searches. The tolerances are 0.1% in load
+and 0.5% in pickup at the midpoint of the strip. A missing bound, a
+failed search or an exhausted budget leaves the choice unset.
+
+| Design 3, 24 elements | Width (in) | Gauge (in) | Order 24 error | Selected order 30 error |
+| --- | ---: | ---: | ---: | ---: |
+| Outward, offset fraction 0.25 | 2.5 | 0.275 | 0.10922% | 0.01205% |
+| Outward, flush | 4 | 0.325 | 0.11781% | 0.01283% |
+| Inward, flush | 6 | 0.150 | 0.10516% | 0.01259% |
+| Inward, flush | 6 | 0.200 | 0.11910% | 0.01158% |
+| Inward, flush | 6 | 0.325 | 0.15129% | 0.02306% |
+| Inward, flush | 6 | 0.400 | 0.21738% | 0.01777% |
+
+The selector rejected order 24 in all six cases. It chose the next
+harmonic pair before reaching a child detail. The table uses split
+10/28 only after the decision. The large searches spent 89–91% of
+the total time on these drawings. This is too expensive for automatic
+sizing. In the other five trials the selector kept order 24, including
+the wide strip, runout and both partial strips. These are fixed-meridian
+load and pickup decisions. They do not test completeness of the mode
+cluster or the lengthwise mesh. The complete search histories in
+`selection.jsonl` include the rejected trials and both larger searches.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -199,7 +284,7 @@ solving these drawings.
 | Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
-tension, twist and bending at the bond, a shared mode cluster search,
+exchanging prestress fields across the bond models, a shared mode cluster search,
 controlled support lengths, automatic detail selection and speed.
 Finite rotation, curved profiles, histories, gradients and sizing
 remain behind those checks.
@@ -219,11 +304,11 @@ for suite in sweep uniform
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.integration "$suite"
 done
-for suite in production references gap verification cylinder localized reserved
+for suite in production references gap verification cylinder localized bond selection reserved
 do
     uv run --locked --extra solver python -m "benchmarks.wavelet.$suite"
 done
-for suite in narrow refine sections budget
+for suite in narrow refine sections budget circle
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done

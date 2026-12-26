@@ -103,8 +103,10 @@ and phase searches share the same slope restrictions in
 meshes under axial compression. It retains the attempted meshes,
 individual phase shifts and probe changes. It withholds the multiplier
 if either comparison runs out of work or loses a bound. The intervals
-and details are prescribed for these tests. Automatic selection,
-finite rotation of the sharp bond and moving releases remain open.
+and details are prescribed for these tests. A separate benchmark
+compares candidate spaces against two wider searches on a fixed mesh.
+Automatic selection in the library, finite rotation of the sharp bond
+and moving releases remain open.
 
 The plan in `benchmarks/wavelet/PLAN.md` starts with a check that a
 repeated sector and the full shell do the same work on a taper. It then

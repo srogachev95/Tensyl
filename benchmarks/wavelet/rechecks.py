@@ -9,6 +9,7 @@ from tensyl import Accuracy
 from tensyl.shells.analysis.linear_check import check
 
 from .integration import COARSE, INCREMENT, WIDE, drawing, run
+from .local import graded, local_solve
 from .peer import SAMPLES, fitted
 from .study import Barrel, Case, Space, emit, report
 
@@ -27,8 +28,10 @@ def refine(path):
     emit(**asdict(wide), **run(wide)[2])
 
 
+NARROW = Case("inward", 3, 0.75, 0.36, 0.2)
+
+
 def narrow():
-    case = Case("inward", 3, 0.75, 0.36, 0.2)
     specs = [
         (f"split{p}_{q}_{n}", Space("split", degrees=(p, q)), dict(extra=n))
         for p, q, n in [
@@ -40,7 +43,17 @@ def narrow():
             (14, 40, 12),
         ]
     ]
-    report(Barrel(case), [*specs, fitted(48), fitted(60)], samples=SAMPLES)
+    report(Barrel(NARROW), [*specs, fitted(48), fitted(60)], samples=SAMPLES)
+
+
+def circle():
+    for n, levels in [(48, 0), (48, 1), (96, 1), (144, 2), (192, 2)]:
+        row = dict(**asdict(NARROW), n=n, levels=levels)
+        try:
+            row.update(local_solve(graded(NARROW, n, levels)))
+        except (ValueError, ArithmeticError, RuntimeError) as exc:
+            row.update(status="unresolved", diagnostic=str(exc))
+        emit(**row)
 
 
 def sections():
@@ -68,7 +81,7 @@ def budget():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("refine", "narrow", "budget", "sections"))
+    parser.add_argument("suite", choices=("refine", "narrow", "budget", "sections", "circle"))
     parser.add_argument(
         "--sweep", type=Path, default=Path(__file__).parent / "results/common/common.jsonl"
     )
@@ -79,5 +92,7 @@ if __name__ == "__main__":
         narrow()
     elif args.suite == "sections":
         sections()
+    elif args.suite == "circle":
+        circle()
     else:
         budget()

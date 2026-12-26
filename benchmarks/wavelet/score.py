@@ -72,6 +72,28 @@ def paired(a, b):
     return a["median_s"] / b["median_s"], limits[0], limits[-1]
 
 
+def selected_errors(trials, references):
+    """Read every order-24 miss, including trials that never found a replacement."""
+    expected = {
+        key(r)
+        for r in rows("peer/sweep")
+        if r["name"] == "F24L6P7R0.25" and abs(r["error_pct"]) > 0.1
+    }
+    affected = [r for r in trials if key(r) in expected]
+    check_set(affected, expected)
+    loads = {key(r): r["split_kip"] for r in references}
+    for r in affected:
+        if r["selected"] is None:
+            yield key(r), r["reason"], None
+            continue
+        answer = r["history"][-1]
+        if answer["name"] != r["selected"] or len(answer["tests"]) != 2:
+            raise ValueError("A selection needs both larger comparisons.")
+        if not all(t["passed"] and t["pickup_error"] <= 0.005 for t in answer["tests"]):
+            raise ValueError("A failed comparison cannot select the field.")
+        yield key(r), r["selected"], 100 * (1000 * answer["factor"] / loads[key(r)] - 1)
+
+
 def score():
     expected = {
         key(r)
@@ -103,6 +125,8 @@ def score():
     )
     for r in read("checks"):
         print(r["side"], r["gauge"], r["status"], r["factor"], r["next_mesh"])
+    for drawing, selected, error in selected_errors(read("selection"), data):
+        print(drawing, selected, "difference (%)", error)
     costs = dict(timings())
     for (name, side), stats in costs.items():
         print(name, side, {k: v for k, v in stats.items() if k != "warm"})

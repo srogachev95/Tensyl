@@ -438,7 +438,20 @@ offsets. In the **sector benchmark**, independent counts below a gap
 and comparisons of the radial subspaces agree for both groups. The
 smallest squared principal cosine exceeded 0.999998. The common solver
 still returns one governing vector. A higher-degree split calculation
-also failed on one narrow strip. Keep all 70 in the comparison.
+also failed on one narrow strip. A graded full circle with 252 angular
+cells gave 686.243 kip against 686.145 kip for split 10/28 there.
+That supports the load while leaving the mode group open. Keep all
+70 in the comparison.
+
+I tried a cheaper start on the six Design 3 drawings where order 24
+had missed the load tolerance. The benchmark checks against orders
+42 and 48 with degree 8 in the strip, degree 9 in the panels and a
+full level of details. Both checks include a fresh equilibrium and
+all phases. They rejected order 24 on all six and accepted order 30.
+The largest remaining load difference was 0.0231%. The checks took
+about 90% of the time. On a separate single strip under tension,
+torsion and bending, refining along the length also reduced the jumps
+in hoop force and moment that persisted with angular refinement alone.
 
 The prescribed force is −1,000 kip, with zero pressure and cap thrust.
 The applied pair already puts +1,000 kip at the clamped start, so the
@@ -488,6 +501,9 @@ uv run --extra solver python -m benchmarks.wavelet.integration sweep
 uv run --extra solver python -m benchmarks.wavelet.verification
 uv run --extra solver python -m benchmarks.wavelet.gap
 uv run --extra solver python -m benchmarks.wavelet.cylinder
+uv run --extra solver python -m benchmarks.wavelet.selection
+uv run --extra solver python -m benchmarks.wavelet.bond
+uv run --extra solver python -m benchmarks.wavelet.rechecks circle
 uv run --extra solver python -m benchmarks.wavelet.figure
 uv run --extra solver pytest tests/test_wavelet_lands.py
 ```

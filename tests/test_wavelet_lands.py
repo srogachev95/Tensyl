@@ -238,3 +238,54 @@ def test_incomplete_reference_stays_in_the_denominator(lab):
     times = dict(unresolved=0, warm=[0.2, 0.5, 0.1], median_s=0.2)
     assert paired(times, times) == (1, 1, 1)
     assert paired(times, dict(times, unresolved=1)) is None
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_graded_narrow_strip_preserves_abd_and_skin_radius(lab, side):
+    from dataclasses import replace
+
+    from benchmarks.wavelet.local import INCH, LBF, graded
+    from benchmarks.wavelet.rechecks import NARROW
+
+    case = replace(NARROW, side=side, elements=2)
+    m = graded(case, 24, 1)
+    b = lab.Barrel(case)
+    radius = m.reference[0, 0]
+    assert radius / INCH == pytest.approx(107.97)
+    assert 2 * b.edge * radius == pytest.approx(case.width * INCH)
+    # A is force per length, B is force, D is force times length.
+    powers = np.repeat([-0.5, 0.5], 3)
+    scales = LBF * INCH ** np.add.outer(powers, powers)
+    for name, expected in zip(("grid", "stock"), b.abd, strict=True):
+        dims = m.sections.dimensions(name, 0.5, radius)
+        actual = m.sections.build(name, dims, m.sections.ref)[0].abd
+        np.testing.assert_allclose(actual / scales, expected, rtol=1e-12, atol=1e-8)
+
+
+def test_angular_selection_checks_both_enlargements_before_acceptance(lab, monkeypatch):
+    from types import SimpleNamespace
+
+    from benchmarks.wavelet import selection
+
+    def run(factors, budget):
+        answers = iter(factors)
+
+        def sample(base, order, fit, u):
+            f = next(answers)
+            value = f - 1e-6
+            mode = SimpleNamespace(
+                factor_interval=(value, f),
+                families=[SimpleNamespace(phase=k, bound=-1 / value) for k in range(4)],
+            )
+            return mode, dict(factor=f, pickup=1.0)
+
+        monkeypatch.setattr(selection, "sample", sample)
+        return selection.select(lab.Case(elements=2), budget=budget)
+
+    assert run([2, 2.1], 2)["reason"] == "guards_disagree"
+    stopped = run([2, 2, 2.1], 3)
+    assert stopped["selected"] is None and stopped["reason"] == "solve_limit"
+    accepted = run([2, 2, 1.9, 2.1, 1.8, 2], 6)
+    assert accepted["selected"] == "stock"
+    assert len(accepted["history"][-1]["tests"]) == 2
+    assert not selection.passed([dict(passed=True, pickup_error=0.006)])

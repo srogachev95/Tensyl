@@ -10,28 +10,38 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse import coo_matrix
 
+from benchmarks.orthogrid_cylinders import DIMENSIONS
 from tensyl.shells.system.spans import scatter
 from tensyl.study.drawing import Drawing
 from tensyl.study.drawing.history import spectrum
 from tensyl.study.drawing.mechanics import _law, step
 
-from .study import SIDES, emit
+from .study import SIDES, Case, emit
 
 INCH = 0.0254
 LBF = 4.4482216152605
 
 
 def local_model(side, n, levels, ne=24):
-    r = 107.95 * INCH
-    sign = 1 if side == "inward" else -1
-    skin = dict(kind="sheet", material="al", thickness=0.1 * INCH)
+    return graded(Case(side, elements=ne), n, levels)
+
+
+def graded(case, n, levels):
+    """Rebuild a landed cylinder in SI on the full Cartesian circle."""
+    if case.uniform:
+        raise ValueError("Supply a drawing with a land.")
+    t, h, p, q = DIMENSIONS[case.design - 1]
+    r = (108 - t / 2) * INCH
+    sign = 1 if case.side == "inward" else -1
+    offset = -sign * (case.thickness - t) * (0.5 - case.eccentricity)
+    skin = dict(kind="sheet", material="al", thickness=t * INCH)
     web = dict(
         kind="grid",
         material="al",
-        height=1.2 * INCH,
+        height=(h - t) * INCH,
         ribs=[
-            dict(name="stringer", width=0.1 * INCH, pitch=3 * INCH),
-            dict(name="ring", width=0.1 * INCH, pitch=7 * INCH, angle=np.pi / 2),
+            dict(name="stringer", width=t * INCH, pitch=q * INCH),
+            dict(name="ring", width=t * INCH, pitch=p * INCH, angle=np.pi / 2),
         ],
     )
     return Drawing.model_validate(
@@ -44,18 +54,22 @@ def local_model(side, n, levels, ne=24):
             quadrature=5,
             materials={"al": dict(properties=dict(E=11.0e6 * LBF / INCH**2, nu=0.33))},
             walls={
-                "grid": dict(layers=[web, skin] if side == "inward" else [skin, web]),
+                "grid": dict(layers=[web, skin] if case.side == "inward" else [skin, web]),
                 "stock": dict(
-                    layers=[dict(kind="sheet", material="al", thickness=0.325 * INCH)],
-                    offset=-sign * 0.1125 * INCH,
+                    layers=[dict(kind="sheet", material="al", thickness=case.thickness * INCH)],
+                    offset=offset * INCH,
                 ),
             },
             parts={
                 "wall": dict(
                     surface=dict(kind="cylinder", length=162 * INCH, radius=r),
                     wall="grid",
-                    elements=ne,
-                    bands={"land": dict(count=6, span=4 * INCH / r, wall="stock", angle=np.pi / 6)},
+                    elements=case.elements,
+                    bands={
+                        "land": dict(
+                            count=6, span=case.width * INCH / r, wall="stock", angle=np.pi / 6
+                        )
+                    },
                 )
             },
             supports={"wall.start": "clamped", "wall.end": "free"},

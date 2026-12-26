@@ -303,3 +303,21 @@ def test_wide_cylinder_storage_counts_only_admissible_slots(study):
         estimate = families.direct_bytes(model, groups)
         assert estimate == 3 * 8 * (elements + 1) * free * 2 * free
         assert (estimate <= families.DIRECT_LIMIT) == (elements == 192)
+
+
+def test_sharp_strip_work_and_two_sided_resultants_rotate_together(study):
+    from benchmarks.wavelet.bond import fixture, readings
+
+    def trial(angle):
+        model, radius, edges = fixture(angle, 12, study.COARSE)
+        return list(readings(model, radius, edges, angle))
+
+    a, b = trial(0), trial(0.217)
+    assert [r["load"] for r in a] == ["tension", "torsion", "bending"]
+    for first, rotated in zip(a, b, strict=True):
+        for row in (first, rotated):
+            assert row["reaction"] == pytest.approx(-row["applied"], rel=1e-9)
+        for region in ("land", "acreage"):
+            np.testing.assert_allclose(first[region], rotated[region], atol=1e-6, rtol=1e-7)
+    assert a[0]["land"][1][0] > a[0]["acreage"][1][0] > 0
+    assert a[1]["land"][1][2] < 0
