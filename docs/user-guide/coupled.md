@@ -409,6 +409,11 @@ which is zero outside family zero. `result.orders` records the entire
 test space. Missing orders stay missing. A full circumference model
 with no rotational repetition uses `stability` directly.
 
+With edge enrichment a phase can carry motion even when no ordinary
+order in the requested list belongs to that phase. For such a mode
+`edge_fraction` is one and `dominant_order` is `None`. The constant
+slot is still zero. Use `mode.at(theta)` to see the physical motion.
+
 ### Why two phase evaluations suffice
 
 Let \(R\) be the greatest common divisor of the retained equilibrium

@@ -224,7 +224,7 @@ def _chain(sweep, test, cases, required, *, candidates, loads, size, accuracy, *
                     converged=bool(run.convergence and run.convergence.resolved),
                     harmonic_status=run.convergence.status if run.convergence else "unchecked",
                     rejected=len(run.rejected),
-                    samples=len(run.samples),
+                    samples=run.sample_count if hasattr(run, "sample_count") else len(run.samples),
                 )
             except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
                 row.update(status="error", diagnostic=str(exc))

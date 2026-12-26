@@ -356,8 +356,9 @@ def test_previous_tensile_mode_cannot_hide_a_lower_compression_mode():
     assert warm.residual < 1e-7
 
 
-def test_four_pad_stage_sign_agrees_with_dense_tangent_ratio():
+def test_four_pad_stage_sign_and_sparse_ratio_agree_with_dense_tangent_ratio():
     from scipy.linalg import eigvalsh
+    from scipy.sparse.linalg import eigsh
 
     from tensyl.shells.analysis.spectrum import Spectrum
     from tests.test_pads import sleeve
@@ -366,10 +367,20 @@ def test_four_pad_stage_sign_agrees_with_dense_tangent_ratio():
     # those coordinates in both members of the constrained pencil.
     stage, _ = sleeve(0.23)
     model = stage.fourier(range(3))
-    reference = Spectrum(model.solve()).block(0).K.toarray()
+    reference = Spectrum(model.solve()).block(0).K
     for force, positive in ((-1e6, True), (-10e6, False)):
         state = model.solve(loads=[ts.Action("b.end", axial=force)])
-        current = Spectrum(state).block(0).K.toarray()
-        ratio = eigvalsh(current, reference, subset_by_index=(0, 0))[0]
+        current = Spectrum(state).block(0).K
+        ratio = eigvalsh(current.toarray(), reference.toarray(), subset_by_index=(0, 0))[0]
+        iterative = eigsh(
+            current,
+            M=reference,
+            k=1,
+            which="SA",
+            v0=np.random.default_rng(150).standard_normal(current.shape[0]),
+            return_eigenvectors=False,
+            tol=1e-10,
+        )
+        assert iterative[0] == pytest.approx(ratio, abs=1e-7)
         assert bool(ratio > 0) is positive
         assert state.stability(orders=range(3)).positive_definite is positive

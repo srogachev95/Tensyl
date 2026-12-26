@@ -66,8 +66,10 @@ class HarmonicShape:
         return max(0.0, 1.0 - float(sum(self.energy_fractions)))
 
     @property
-    def dominant_order(self) -> int:
-        """Order carrying most of the reference elastic energy of the mode."""
+    def dominant_order(self) -> int | None:
+        """Largest ordinary Fourier energy contribution, or None for edge motion alone."""
+        if not np.any(self.energy_fractions):
+            return None
         return self.orders[int(np.argmax(self.energy_fractions))]
 
     def resolution(

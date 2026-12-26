@@ -28,7 +28,7 @@ class StabilitySample:
     ratio: float
     residual: float
     equilibrium_residual: float
-    dominant_order: int
+    dominant_order: int | None
     solve_residual: float
     family_ratios: tuple[tuple[int, float], ...]
     balance: float | None = None
@@ -101,6 +101,11 @@ class CoupledBuckling:
     @property
     def sample_count(self) -> int:
         return len(self._history)
+
+    @property
+    def family_history(self):
+        """Keep the sampled factors even when no sector comparisons were requested."""
+        return tuple((s.factor, s.sign.family_ratios) for s in self._history)
 
     @property
     def samples(self) -> tuple[StabilitySample, ...]:

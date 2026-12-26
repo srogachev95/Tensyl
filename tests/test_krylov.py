@@ -160,3 +160,47 @@ def test_study_keeps_unknown_tangent_distinct_from_loss():
     t["jobs"]["vacuum"]["solver"] = "krylov"
     with pytest.raises(ValueError, match="coupled"):
         study.prepare(study.parse(t))
+
+
+def test_automatic_noncyclic_screen_counts_samples_without_solving_their_modes(monkeypatch):
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
+
+    solves = []
+    minimum = CoupledTangent.minimum
+
+    def measure(self, **options):
+        solves.append(self.orders)
+        return minimum(self, **options)
+
+    monkeypatch.setattr(CoupledTangent, "minimum", measure)
+    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=SHEET, elements=4)
+    base = ts.Assembly({"wall": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    load = ts.Case(name="compression", axial_force=-1e5)
+    bias = ts.Case(name="bias")
+    preload = ts.RingLoad(order=1, cosine=(0, 100, 0))
+    control = ts.Accuracy(max_order=4)
+    result = base.buckling(
+        load,
+        preload=bias,
+        preload_loads=[preload],
+        accuracy=control,
+        intervals=2,
+        required_factor=0.5,
+    )
+    assert result.status == "no_loss_sampled"
+    assert len(solves) == len(result.convergence.history) == 2
+    for level, count in zip(result.convergence.history, (3, 5), strict=True):
+        assert level["sample_count"] == count
+        assert level["families"] == [
+            dict(factor=factor, ratios=[]) for factor in np.linspace(0, 0.5, count)
+        ]
+    assert len(result.samples) == result.sample_count == 5
+    assert len(solves) == 6
+    solves.clear()
+    assert isinstance(SHEET.wall, ts.Skin)
+    sweep = base.designs({"wall": ts.SkinSweep(SHEET.wall, thickness=[0.006])})
+    out = sweep.progressive(
+        bias, test=load, levels=[control], loads={"bias": [preload]}, intervals=2, required=0.5
+    )
+    assert out.history["samples"].to_list() == [5]
+    assert len(solves) == 2

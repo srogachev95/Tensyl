@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 class Reading:
     ratio: float
     residual: float
-    dominant_order: int
+    dominant_order: int | None
     families: tuple[tuple[int, float], ...]
 
 
@@ -25,6 +25,7 @@ class Sign:
 
     def __init__(self, state: Solution, op: CoupledTangent | CyclicTangent, orders, angles):
         self.equilibrium_residual = op.equilibrium_residual
+        self._cyclic = isinstance(op, CyclicTangent)
         self._replay = (type(op), state, orders, angles, op.metric)
         self._reading: Reading | None = None
         positive = op.positive()
@@ -41,6 +42,11 @@ class Sign:
         self._reading = Reading(check.ratio, check.residual, check.dominant_order, op.family_ratios)
         self._replay = None
         return check
+
+    @property
+    def family_ratios(self) -> tuple[tuple[int, float], ...]:
+        """A full-circle solve has no family comparisons to replay."""
+        return self.reading.families if self._cyclic else ()
 
     @property
     def reading(self) -> Reading:

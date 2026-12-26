@@ -45,16 +45,17 @@ def _record_path(row, result, checks):
     row["rejected"] = [dict(factor=f, diagnostic=msg) for f, msg in result.rejected]
     row["bracket"] = None if result.upper is None else (result.lower, result.upper)
     row["bound"] = result.bound
-    row["sample_count"] = len(result.samples)
     if hasattr(result, "upper_check"):
+        row["sample_count"] = result.sample_count
         mode = result.upper_check or result.lower_check
         row["mode_residual"] = mode.residual
         row["families"] = [
-            dict(factor=s.factor, ratios=[dict(family=k, ratio=r) for k, r in s.family_ratios])
-            for s in result.samples
+            dict(factor=factor, ratios=[dict(family=k, ratio=r) for k, r in ratios])
+            for factor, ratios in result.family_history
         ]
         row["mode_order"] = mode.dominant_order
     else:
+        row["sample_count"] = len(result.samples)
         row["governing_orders"] = [m.order for m in result.modes]
         row["mode_unique"] = len(result.modes) == 1
 
@@ -529,7 +530,8 @@ def _paths(prepare, increment, control, options, required, windows, *, fixed=Fal
                 audit=None if explicit else _audit(checks, control),
                 **settings,
             )
-            edge = bool(result.upper_check) and result.upper_check.dominant_order >= n
+            order = result.upper_check.dominant_order if result.upper_check else None
+            edge = order is not None and order >= n
         else:
             settings.pop("loads")
             settings.pop("preload_loads")

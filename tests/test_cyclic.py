@@ -7,7 +7,7 @@ import tensyl as ts
 
 pytest.importorskip("numba")
 from tensyl.shells.analysis.cyclic import CyclicTangent, blocks
-from tensyl.shells.analysis.matrix_free import CoupledTangent
+from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
 from tensyl.shells.element import harmonics
 from tensyl.shells.system import action as tangent_action
 from tensyl.shells.system import families
@@ -138,8 +138,34 @@ def test_sparse_enriched_trial_keeps_an_alternating_edge_mode():
     assert report.table()["orders"].to_list() == [[0, 4], [1], []]
     edge = report.modes[2]
     assert edge.edge_fraction == 1.0
+    assert edge.dominant_order is None
+    assert report.table()["dominant_order"].to_list() == [4, 1, None]
     np.testing.assert_allclose(edge.at(np.pi / 2), -edge.at(0.0), atol=1e-10)
     assert split.work(edge) == pytest.approx(edge.ratio, abs=1e-10)
+
+
+def test_loss_in_edge_functions_has_no_dominant_fourier_order(tmp_path):
+    from tests.test_inspection import payload
+
+    shell = ts.Shell(surface=ts.Cylinder(1.0, 24.0), section=SKIN, elements=4)
+    base = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    land = ts.Land(section=LAND, width=0.10, count=6, angle=0.12)
+    landed = base.with_regions({"b": (land,)})
+    model = landed.fourier(orders=(0, 6), enrichment="fixed")
+    case = ts.Case(name="compression", axial_force=-8e6)
+    orders = (0, 1, 6)
+    path = model.trace(case, step=0.25, steps=5).buckling(orders=orders, cyclic=True, rtol=0.02)
+    assert path.status == "bracketed" and path.order is None
+    assert isinstance(path.modes[0], CoupledStability)
+    assert path.modes[0].edge_fraction == 1.0
+    scan = landed.buckling(
+        case, intervals=2, orders=orders, accuracy=ts.Accuracy(enrichment="fixed"), rtol=0.02
+    )
+    assert scan.upper_check is not None and scan.upper_check.edge_fraction == 1.0
+    assert scan.upper_check.dominant_order is None
+    assert next(s for s in scan.samples if s.factor == scan.upper).dominant_order is None
+    views = payload(ts.write_html(tmp_path / "edge.html", path, scan, units="SI"))["views"]
+    assert [v["order"] for v in views] == [None, None]
 
 
 def test_governing_phase_can_break_the_repeat_and_matches_full_operator():
