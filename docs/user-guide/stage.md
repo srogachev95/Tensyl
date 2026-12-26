@@ -18,9 +18,9 @@ range.
 import tensyl as ts
 
 metal = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700)
-skin = ts.prepare(ts.Skin(thickness=0.01, material=metal))
+skin = ts.Wall(ts.Sheet(0.01, metal))
 def shell(surface):
-    return ts.Shell(surface=surface, section=skin, elements=12)
+    return ts.Shell(surface=surface, wall=skin, elements=12)
 
 head = shell(ts.EllipsoidalHead(radius=1, depth=0.5, end="start"))
 front = shell(ts.EllipsoidalHead(radius=1, depth=0.5, end="end"))
@@ -242,8 +242,8 @@ preload because the retained faces no longer enclose the cavity.
 ## Compare drawings
 
 ```python
-wall = ts.Skin(thickness=0.01, material=metal)
-population = model.designs({"dome": ts.SkinSweep(wall, thickness=[0.009, 0.010, 0.011])})
+wall = ts.Wall(ts.Sheet(0.01, metal))
+population = model.sweep({"dome": wall.resize(skin_thickness=[0.009, 0.010, 0.011])})
 rows = population.solve(case, probes={"hoop": ts.Probe("dome", "N22", u=0.5)})
 limits = population.capability(installed, orders=range(11), steps=3)
 replay = population.design(2).solve(case)

@@ -7,9 +7,9 @@ A solve keeps those inputs separate from the mesh and from the computed state.
 ## Where to look
 
 ```text
-materials, sections, geometry, cells
+materials, geometry, wall layers
               ↓
-        prepared wall
+        Wall or Section
               ↓
 shells/drawing     parts, lands, supports, rings, cavities and loads
        element     interpolation, kinematics and energy density
@@ -25,7 +25,7 @@ The arrows follow the data. Source dependencies go back up the page.
 The public assembly starts preparation on demand so that wall calculations
 can run without importing Numba, SciPy or Polars.
 
-1. **Prepare the wall.** `prepare(wall)` determines the section stiffness,
+1. **Draw the wall.** `Wall` integrates its strips for stiffness,
    mass and recovery operators at one datum. See [axes and reference
    surface](../theory/conventions.md) before changing an offset.
 2. **Prepare the mesh.** `assembly.prepare(...)` evaluates the exact meridian

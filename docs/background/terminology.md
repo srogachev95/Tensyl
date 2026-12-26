@@ -2,24 +2,20 @@
 
 ## ABD Stiffness
 
-The local plate or shell relation between membrane strains, curvatures,
-transverse shears, and their force/moment resultants. Tensyl represents it with
-`ABDStiffness` in specified axes and about a specified reference surface.
+The local law between membrane strains, curvatures and the six
+mechanical resultants. A `Section` holds this matrix at a specified
+reference surface. Transverse shear has two separate stiffnesses.
 
 ## Concept Model
 
 | Tensyl object | Engineering meaning |
 | --- | --- |
-| `IsotropicMaterial`, `OrthotropicPlyMaterial` | Elastic properties, optional mass density, and thermal expansion |
-| `Ply` | A material layer with thickness and orientation |
-| `ABDStiffness` | Plate stiffness and optional areal mass |
-| `BeamSection` | Rib axial, bending, torsional, and optional shear stiffness products |
-| `BeamMember`, `StiffenerFamily` | A rib or family with direction, length/spacing, and offsets |
-| `CanonicalUnitCell` | Skin and represented ribs over a repeating panel area |
-| `HomogenizationResult` | Equivalent stiffness with assumptions, diagnostics, and validity report |
-| `Surface` | Position, frame, metric, and curvature of a plate or shell surface |
-| `StiffnessField`, `ABDAtlas` | Stiffness distribution given by a callable or sampled grid |
-| `ThermalResultants` | Membrane and moment loads per uniform temperature increment |
+| `IsotropicMaterial`, `OrthotropicPlyMaterial` | Elastic properties, optional density and thermal expansion |
+| `Sheet` | A material layer with thickness and orientation |
+| `Rib`, `Grid` | A straight family and the layer containing one or more families |
+| `Core` | A spacer carrying transverse shear |
+| `Wall` | A stack of layers and the section properties they determine |
+| `SectionState` | Deformation, resultants and any available stresses |
 
 ## Name Mapping
 
@@ -30,7 +26,7 @@ area whose member energy is spread over the equivalent plate.
 ## ABD Blocks
 
 `A` is membrane stiffness (N/m), `B` is membrane–bending coupling (N), `D` is
-bending and twisting stiffness (N m), and `As` is transverse shear stiffness
+bending and twisting stiffness (N m), and `shear` gives transverse shear stiffness
 (N/m). [The plate relation](../theory/equivalent-stiffness.md) defines their order.
 
 ## Resultants
@@ -48,9 +44,8 @@ when the downstream model calls for material constants.
 
 ## Stiffener Pitch and Cell Area
 
-Pitch describes a repeat distance. In named orthogrids, `e1_pitch` and
-`e2_pitch` measure the cell along the corresponding axes. A rib along `e1` is
-spaced by `e2_pitch`. Cell area is the represented tangent-plane panel area.
+Measure pitch normal to a straight rib. A unit width of panel contains
+one over pitch ribs. Its energy is the sum of their line energies.
 
 ## Eccentricity
 
@@ -60,5 +55,5 @@ centroid. It creates membrane–bending coupling about that reference.
 ## Tangent Plane
 
 The locally flat plane spanned by surface directions `e1` and `e2`. Tensyl
-assembles each cell's stiffness in that plane and places it on the surface
+assembles each wall's stiffness in that plane and places it on the surface
 through a stiffness field.

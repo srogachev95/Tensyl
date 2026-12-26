@@ -32,8 +32,8 @@ The [committed case artifacts](https://github.com/srogachev95/Tensyl/tree/main/v
 extracted matrices, comparison metrics, an entrywise CSV/JSON table, and the
 extraction manifest. The
 [case definition](https://github.com/srogachev95/Tensyl/blob/main/validation/cases/local_abd/skin_only.yml)
-and [solver driver](https://github.com/srogachev95/Tensyl/blob/main/validation/scripts/run_local_abd_solver.py)
-define the model and extraction procedure.
+and extraction manifest describe the original run. Its Python runner
+has been retired.
 
 The retained run is dated 2026-06-28 and records Tensyl 0.1.0, source revision
 `0e45047`, Python 3.12.13, and CalculiX 2.23 on macOS ARM64. It is historical
@@ -41,4 +41,4 @@ solver evidence; the current documentation overhaul preserves those artifacts.
 Raw solver outputs are referenced under the scratch path in the manifest.
 
 This case's compared scope is membrane/bending ABD6. Transverse shear and mesh
-convergence are tracked in the [campaign overview](index.md#evidence-still-planned).
+convergence fall outside that comparison. See the [campaign overview](index.md#evidence-still-planned).

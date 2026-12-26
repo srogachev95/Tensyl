@@ -1,46 +1,11 @@
-# Tensyl Validation Laboratory
+# Archived comparisons
 
-The validation laboratory is evidence infrastructure for Tensyl. It is allowed
-to import `tensyl`; the public package must not import the validation tooling.
+The cases and committed outputs here record earlier calculations. The
+Python validation library and its campaign runners have been retired.
+Use the [current evidence guide](../docs/validation/index.md) for scope
+and the executable checks in `tests/` for the present wall model.
 
-The first scaffold contains a no-solver smoke case:
-
-```bash
-uv run python validation/scripts/run_case.py validation/cases/smoke/skin_only.yml
-```
-
-The first Phase 2 flat-panel case is also a no-solver target. It computes the
-smeared response oracle that a future explicit panel model must compare against:
-
-```bash
-uv run python validation/scripts/run_case.py validation/cases/flat_panels/orthogrid_axial_smeared.yml
-```
-
-The first Phase 3 barrel case follows the same target-only pattern and records
-curvature validity ratios for future explicit barrel comparisons:
-
-```bash
-uv run python validation/scripts/run_case.py validation/cases/barrels/orthogrid_axial_smeared.yml
-```
-
-The public gallery summary and current solver-error plot are generated from
-committed artifacts:
-
-```bash
-uv run python validation/scripts/build_gallery_summary.py
-```
-
-Generated scratch output goes under `validation/artifacts/scratch/`, which is
-ignored by git. Commit only compact, curated artifacts such as metrics, plots,
-case summaries, and solver-version manifests.
-
-External solver setup is project-local:
-
-```bash
-uv run python validation/scripts/setup_solvers.py --install-micromamba
-uv run python validation/scripts/check_solvers.py --require
-```
-
-The solver environment lives in `validation/.solver-env/`. Shell activation is
-not required; validation scripts discover tools from explicit environment
-variables, the project-local environment, then `PATH`.
+The independent [stage comparison](scripts/stage_reference.py) uses
+NumPy and a separately installed CalculiX binary. Pass its location
+with `--ccx`. Use a new output directory for each mesh. The reference
+files here are excluded from package distributions.

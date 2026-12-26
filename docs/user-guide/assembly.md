@@ -8,13 +8,13 @@ end. Tensyl places each part at the end of its neighbor.
 import tensyl as ts
 
 aluminum = ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700)
-section = ts.prepare(ts.Skin(thickness=0.002, material=aluminum))
+section = ts.Wall(ts.Sheet(0.002, aluminum))
 aft = ts.EllipsoidalHead(radius=1.5, depth=0.75, end="start")
 forward = ts.EllipsoidalHead(radius=1.5, depth=0.75, end="end")
 tank = ts.Assembly({
-    "aft": ts.Shell(surface=aft, section=section, elements=40),
-    "barrel": ts.Shell(surface=ts.Cylinder(radius=1.5, length=4), section=section),
-    "forward": ts.Shell(surface=forward, section=section, elements=40),
+    "aft": ts.Shell(surface=aft, wall=section, elements=40),
+    "barrel": ts.Shell(surface=ts.Cylinder(radius=1.5, length=4), wall=section),
+    "forward": ts.Shell(surface=forward, wall=section, elements=40),
 })
 print(tank.length, tank.volume, tank.mass)
 print(tank.at("barrel", u=[0, 0.5, 1]).x)
@@ -125,7 +125,7 @@ Use the same top-level field in a [study](studies.md). The default is zero.
 `volume` refers to the datum. `pressure_volume` is the initial volume
 inside the pressure face. A sealed solution returns the signed change
 on that face. With linear geometry this is the first variation only.
-A change to `Skin.offset` alone moves the material. It leaves the pressure
+A change to `Wall.offset` alone moves the material. It leaves the pressure
 face where you put it. Likewise a sweep of gauges holds the fluid boundary
 fixed. Specify the new distance explicitly if the fluid boundary moves
 with a gauge.
@@ -146,8 +146,8 @@ areal mass, cap stiffness or the moment arm of an applied ring action.
 
 ## Use named rings for restraints and actions
 
-Every drawing prepares a `ts.Model`. Every equilibrium returns a
-`ts.Solution`. The ordered tank above has two shared circles,
+Every drawing prepares a `ts.shells.Model`. Every equilibrium returns a
+`ts.shells.Solution`. The ordered tank above has two shared circles,
 `aft/barrel` and `barrel/forward`. An open chain also accepts `start`
 and `end` for its cuts. At a pole, omit the restraint. Use
 `model.ring_names` to inspect the mapping.

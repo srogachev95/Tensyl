@@ -30,38 +30,26 @@ engineering twist convention. It has the same force–length units as `D`.
 
 ## Orthogrid Handoff
 
-Continue with the aluminum panel from the [family workflow](rib-patterns.md).
-The same script also builds an equilateral isogrid:
+Extract the constants directly from the three blocks. The mapping
+above follows [SP-8007, section 4.1.2](../validation/sp8007-reconciliation.md).
+The script checks the omitted 16 and 26 terms before using the reduction.
 
 ```python
+--8<-- "docs/examples/scripts/panel_workflows.py:setup"
 --8<-- "docs/examples/scripts/panel_workflows.py:sp8007"
 ```
 
-The returned values have units N/m for the extensional constants, N for coupling,
-and N m for bending. Carry cylinder radius, length, reference surface, and the
-validity context into the downstream calculation with these constants.
-
-`orthotropic_coefficients()` records off-axis entries in `unsupported_terms`
-and `warnings` when they exceed the requested tolerance. That identifies which
-parts of the full stiffness need treatment in the chosen cylinder equations.
-The default filter combines absolute `tolerance` and block-relative
-`relative_tolerance`; setting the latter to zero uses an absolute cutoff.
+Keep the datum, radius and length with the matrix. The constants have
+units N/m for extension, N for coupling and N m for bending in SI.
 
 ## Isogrid Variant
 
-The isogrid uses equal ribs at 0° and ±60°. Its axial and circumferential barred
-extensional constants agree to roundoff. For eccentric ribs, SP-8007's printed
-isogrid bending equations need the explicit `EA*z²` terms described in the
-[reconciliation report](../validation/sp8007-reconciliation.md#correcting-the-isogrid-typo).
-That report compares all barred coefficients in the source's original units.
+Use `ts.isogrid` and the same mapping. Include eccentricity when
+checking the [parallel-axis correction](../validation/sp8007-reconciliation.md#correcting-the-isogrid-typo).
 
 ## Symmetric Laminate Variant
 
-Use `symmetric.orthotropic_coefficients()` with the symmetric stack from the
-[laminate example](materials-and-laminates.md#orthotropic-laminate). The same
-coefficient view applies to a laminate or a homogenized ribbed panel. A symmetric
-stack about its midplane gives coupling constants near zero.
-
-Save the original stiffness or result through the
-[JSON/YAML workflow](external-workflows.md#yaml-and-json) so the downstream
-analysis retains the complete local constitutive data.
+A symmetric layup can retain bending and twisting coupling through
+$D_{16}$ and $D_{26}$. Check these entries before using an aligned
+orthotropic formula. Keep the full ABD matrix if the reduction loses
+terms that matter to the mode under study.

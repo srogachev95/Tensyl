@@ -10,12 +10,12 @@ material.
 import tensyl as ts
 
 metal = ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700, alpha=23e-6)
-wall = ts.Orthogrid(
-    skin_thickness=0.003, total_height=0.025, material=metal, side="inward",
-    stringers=ts.Ribs(width=0.002, pitch=0.090),
-    rings=ts.Ribs(width=0.0025, pitch=0.120),
+wall = ts.orthogrid(
+    skin=0.003, total_height=0.025, material=metal, side="inward",
+    stringers=ts.Rib(width=0.002, pitch=0.090),
+    rings=ts.Rib(width=0.0025, pitch=0.120),
 )
-section = ts.prepare(wall)
+section = wall
 slope = section.derivatives()["stringer_width"]
 print(slope.areal_mass, slope.abd[0, 0])
 wider = section.resize(stringer_width=0.0022)
@@ -29,10 +29,11 @@ is additive even at a crossing. Its width derivative is \(E h_\mathrm{web}/p\).
 See the [orthogonal strip energy](design-sweeps.md).
 
 `section.dimensions` gives the dimensional inputs. Each
-`section.derivatives()` entry contains the derivative of `abd`, `As`,
+`section.derivatives()` entry contains the derivative of `abd`, `faces`,
 `areal_mass` and the six thermal resultants per unit temperature change
 in `thermal`. Unknown mass or expansion gives `None`. For a centered sheet,
-\(A\) scales with gauge and \(D\) with its cube. For orthogrids the
+\(A\) scales with gauge and \(D\) with its cube. For a fixed stock height, subtract the `web_height` slope from the
+`skin_thickness` slope. The
 solver evaluates the analytic strip expressions with independent
 [complex steps](https://epubs.siam.org/doi/10.1137/S003614459631241X)
 and compares the results with centered differences of rebuilt general
@@ -43,9 +44,7 @@ changes the coupling and bending stiffnesses at the reference. The
 derivatives with respect to offset are `dB = A` and `dD = 2 B`. The
 outer and inner stress readings move with the sheet. To keep the outer
 face flush at a fixed height `face`, use
-`ts.SkinSweep(sheet, thickness=t, offset=face - t/2)`. For a response
-`f`, combine the two partial derivatives as
-`df/dthickness - 0.5 * df/doffset`. The outer fiber then stays in place
+`ts.Wall(ts.Sheet(t, metal), datum="outer", offset=face)`. The gauge derivative automatically follows this datum. The outer fiber then stays in place
 and the equilibrium still changes. The shell reference, pressure surface
 and mass per reference area for a given gauge stay fixed.
 
@@ -53,7 +52,7 @@ and mass per reference area for a given gauge stay fixed.
 
 ```python
 model = ts.Assembly({
-    "barrel": ts.Shell(surface=ts.Cylinder(1.5, 4), section=section, elements=64),
+    "barrel": ts.Shell(surface=ts.Cylinder(1.5, 4), wall=section, elements=64),
 }).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 print(model.dimensions)
 print(model.mass_gradient())
@@ -67,8 +66,8 @@ quadrature and supports. Existing equilibria still refer to the old
 model. The mass gradient integrates the flat areal mass on that same
 reference area. Use continuous thickness and pitch for a smooth design
 study. Rebuild for available stock or integer counts and analyze those
-specific choices. General cells and imported matrices can be fixed
-parts of the structure. Use `SectionSweep` for their discrete choices.
+specific choices. Use a sequence of scalar walls or supplied sections
+for discrete choices.
 
 ## Differentiate a solved shell
 
@@ -130,7 +129,7 @@ to reproduce the step-size, uniform-mesh and graded-mesh checks.
 
 ```python
 graded = model.remesh(cluster={"base": "end", "tube": "start"})
-reading = graded.solve(case).linearize(targets, wrt="tube.total_height")
+reading = graded.solve(case).linearize(targets, wrt="tube.web_height")
 print(reading.gradient("tip"))
 ```
 
@@ -343,7 +342,7 @@ cannot detect arbitrary discontinuities inside the drawing function.
 ## Stage dimensions and pad laws
 
 Read `stage.dimensions` for the available names. A band has entries such
-as `lower.weld.width` and `lower.weld.thickness`. An attachment on the
+as `lower.weld.width` and `lower.weld.skin_thickness`. An attachment on the
 skirt end at the mount has `attachments.mount.skirt.end.axial` when the
 axial law has a positive independent stiffness. Pad extent and clocking
 remain adjustable with either an independent or a matrix law.

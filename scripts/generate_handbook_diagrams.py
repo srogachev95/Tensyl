@@ -89,7 +89,7 @@ def grid(d, cell, origin, scale, repeats=1, *, highlight=False):
     Translating the repeat boundary by half a pitch in each direction places
     one complete rib cross inside each cell. The physical rib density is unchanged.
     """
-    p, q = cell.metadata["e1_pitch"], cell.metadata["e2_pitch"]
+    p, q = cell.dimensions["ring_pitch"], cell.dimensions["stringer_pitch"]
 
     def xy(x, y):
         return origin[0] + (x + p / 2) * scale, origin[1] - (y + q / 2) * scale
@@ -128,8 +128,8 @@ def panel_model(example):
         "are ribs; the dashed cell boundary lies halfway to neighboring nodes.",
         340,
     )
-    cell = example["cell"]
-    p, q = cell.metadata["e1_pitch"], cell.metadata["e2_pitch"]
+    cell = example["result"]
+    p, q = cell.dimensions["ring_pitch"], cell.dimensions["stringer_pitch"]
     for x, title in [(24, "1  Repeating panel"), (315, "2  One cell"), (563, "3  Plate model")]:
         d.text(x, 35, title, bold=True)
     grid(d, cell, (24, 244), 520, repeats=3, highlight=True)
@@ -156,8 +156,8 @@ def repeat_offset(example):
     )
     d.text(26, 34, "Repeat cell · plan view", bold=True)
     d.text(405, 34, "Blade on skin · section view", bold=True)
-    cell = example["cell"]
-    p, q = cell.metadata["e1_pitch"], cell.metadata["e2_pitch"]
+    cell = example["result"]
+    p, q = cell.dimensions["ring_pitch"], cell.dimensions["stringer_pitch"]
     xy = grid(d, cell, (55, 241), 1500)
     d.dimension(
         xy(-p / 2, -q / 2), xy(p / 2, -q / 2), (0, 32), f"{p * 1000:g} mm along e1", (167.5, 299)
@@ -174,9 +174,8 @@ def repeat_offset(example):
         return origin + scale * np.array([y, -z])
 
     t = example["skin_thickness"]
-    segment = example["rib"].segments[0]
-    h, web = segment.length, segment.thickness
-    z = example["centroid_offset"]
+    h, web = cell.dimensions["web_height"], cell.dimensions["stringer_width"]
+    z = (h + t) / 2
     d.polygon([yz(-0.017, -t / 2), yz(0.025, -t / 2), yz(0.025, t / 2), yz(-0.017, t / 2)])
     d.polygon(
         [yz(-web / 2, t / 2), yz(web / 2, t / 2), yz(web / 2, t / 2 + h), yz(-web / 2, t / 2 + h)]

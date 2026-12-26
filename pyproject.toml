@@ -80,7 +80,6 @@ include = [
     "/src",
     "/tests",
     "/uv.lock",
-    "/validation",
 ]
 exclude = [
     "/AGENTS.md",
@@ -89,7 +88,6 @@ exclude = [
     "/docs/internal",
     "/docs/llm_wiki",
     "/site",
-    "/validation/artifacts/scratch",
     "**/.DS_Store",
     "**/__pycache__",
     "**/*.py[cod]",
@@ -131,7 +129,7 @@ select = [
 
 [tool.ty.environment]
 python-version = "3.12"
-root = ["./src", "./validation/lib", "."]
+root = ["./src", "."]
 
 [tool.ty.src]
-include = ["src", "tests", "validation/lib"]
+include = ["src", "tests"]

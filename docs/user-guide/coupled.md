@@ -58,15 +58,13 @@ The model does not infer the stiffness or dimensions of a frame.
 ```python
 import tensyl as ts
 
-law = ts.prepare(ts.Skin(
-    thickness=0.006, material=ts.IsotropicMaterial(E=70e9, nu=0.3)
-))
+law = ts.Wall(ts.Sheet(0.006, ts.IsotropicMaterial(E=70e9, nu=0.3)))
 tank = ts.Assembly({
     "aft": ts.Shell(surface=ts.EllipsoidalHead(
-        radius=1.2, depth=1.2, end="start"), section=law, elements=8),
-    "barrel": ts.Shell(surface=ts.Cylinder(1.2, 3), section=law, elements=12),
+        radius=1.2, depth=1.2, end="start"), wall=law, elements=8),
+    "barrel": ts.Shell(surface=ts.Cylinder(1.2, 3), wall=law, elements=12),
     "front": ts.Shell(surface=ts.EllipsoidalHead(
-        radius=1.2, depth=1.2, end="end"), section=law, elements=8),
+        radius=1.2, depth=1.2, end="end"), wall=law, elements=8),
 })
 mount, transfer = tank.joints
 supported = tank.prepare(supports={mount: ts.Edge.clamped()})
@@ -99,7 +97,7 @@ solution returns a scalar in each field of `support_reactions[mount]`.
 `result.at("barrel", u=..., theta=...)` broadcasts fractions and angles.
 Use one column of fractions and one row of angles for a rectangular grid.
 The resulting `ShellState` retains both coordinates and supports section
-recovery. For instance, on an orthogrid, `state[20, 36].recover()`
+recovery. For instance, on an orthogrid, `state[20, 36].rib_forces()`
 returns the rib loads at midspan and angle π. Strains and stresses
 follow the wall frame, whose second axis points against increasing theta.
 Exact poles have no unique meridional basis. Query a nearby station for

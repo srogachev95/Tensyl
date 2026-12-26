@@ -464,10 +464,13 @@ def _load_scale(model, data):
     )
 
 
-def run(model, inputs: Inputs, orders, *, steps, max_iterations, tolerance) -> Sweep:
+def run(
+    model, inputs: Inputs, orders, *, steps, max_iterations, tolerance, restrictions=None
+) -> Sweep:
     """Keep a failed equilibrium separate from an indeterminate order check."""
-    orders = () if orders is None else orders_tuple(orders)
-    restrictions = order_scan.constraints(model, inputs.cases, orders)
+    if restrictions is None:
+        orders = () if orders is None else orders_tuple(orders)
+        restrictions = order_scan.constraints(model, inputs.cases, orders)
     mesh = _mesh(model, inputs)
     loads = (
         inputs.abd,
@@ -485,7 +488,7 @@ def run(model, inputs: Inputs, orders, *, steps, max_iterations, tolerance) -> S
     correction = np.full(count, np.nan)
     positive = np.zeros(count, dtype=bool)
     codes = np.zeros(count, dtype=np.int64)
-    failed = np.zeros((count, len(orders)), dtype=bool)
+    failed = np.zeros((count, len(restrictions[0])), dtype=bool)
     indeterminate = np.zeros(count, dtype=bool)
     outputs = q, iterations, residual, correction, positive, codes, failed, indeterminate
     _solve(

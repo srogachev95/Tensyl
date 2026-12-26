@@ -104,13 +104,9 @@ jobs:
           uv pip install --python /tmp/tensyl-wheel-smoke/bin/python dist/tensyl-*.whl
           /tmp/tensyl-wheel-smoke/bin/python - <<'PY'
           import tensyl
-          from tensyl import IsotropicMaterial, isotropic_plate
+          from tensyl import IsotropicMaterial, Sheet, Wall
 
-          stiffness = isotropic_plate(
-              IsotropicMaterial(E=10.6e6, nu=0.33, density=0.1),
-              thickness=0.080,
-          )
-
+          stiffness = Wall(Sheet(0.080, IsotropicMaterial(E=10.6e6, nu=0.33, density=0.1)))
           assert tensyl.__version__
           assert stiffness.A.shape == (3, 3)
           PY

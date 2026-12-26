@@ -29,7 +29,7 @@ compatibility and strain-energy formulations for stiffened laminates and lattice
 Tensyl uses the strain-energy construction for its member assembly.
 
 Classical laminate theory supplies the `A`, `B`, and `D` blocks. Reissner–Mindlin
-plate theory adds transverse shear, retained as `As`. Surface geometry then
+plate theory adds transverse shear, represented by the two entries in `shear`. Surface geometry then
 provides the local axes and curvature for a shell application.
 
 NASA SP-8007 is one application of these stiffness properties in cylindrical

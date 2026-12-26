@@ -1,6 +1,6 @@
 # Units and Consistency
 
-Choose base units before building a material or cell. All calculations use the
+Choose base units before building a material or wall. All calculations use the
 supplied numerical values, and export labels record their meaning. This handbook
 uses metres, newtons, kilograms, and kelvins for temperature increments.
 
@@ -19,7 +19,7 @@ example, enter 70 GPa as `70e9` Pa and 2 mm as `0.002` m in the SI examples.
 | Modulus/stress | Pa = N/m² | psi = lbf/in² |
 | `EA`, `kGA` | N | lbf |
 | `EI`, `GJ` | N m² | lbf in² |
-| `A`, `As` | N/m | lbf/in |
+| `A`, `shear` | N/m | lbf/in |
 | `B` | N | lbf |
 | `D` | N m | lbf in |
 | Moment resultant | N m/m | lbf in/in |

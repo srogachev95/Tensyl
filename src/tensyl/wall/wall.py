@@ -176,6 +176,8 @@ class Wall(Section):
     @cached_property
     def diagnostic(self):
         reason = np.full(self.shape, "", dtype=object)
+        if self.valid.all():
+            return readonly(reason)
         for key, bad in self._issues():
             reason[(reason == "") & bad] = key
         return readonly(reason)

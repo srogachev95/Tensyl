@@ -7,14 +7,10 @@ with `study.validate` or keep the live solutions with `study.run`.
 
 ## Design populations
 
-Combine [wall populations](cells-and-sections.md#orthogrid-design-populations)
-with a shell using `model.designs`. The
+Combine [wall populations](cells-and-sections.md)
+with a shell using `model.sweep`. The
 [trade study example](../user-guide/design-sweeps.md) explains how
 to keep a candidate ID across chunks, filters and refined meshes.
-
-::: tensyl.walls.population.SkinSweep
-
-::: tensyl.walls.population.SectionSweep
 
 ::: tensyl.shells.analysis.designs.DesignSweep
 

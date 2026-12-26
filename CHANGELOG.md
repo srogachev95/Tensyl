@@ -8,6 +8,18 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- The next minor version replaces cells, homogenizers and plate builders
+  with `Wall` and `Section`. See the [0.4 migration table](docs/migration.md)
+  for the published names and version 4 files. Version 2 and 3 stiffness
+  and result files import as sections.
+- Honeycomb now separates the faces and carries shear without adding
+  the in-plane stiffness of straight ribs. Transverse shear comes from
+  equilibrium in each wall direction. Abaqus export requires both values.
+  Shell buckling omits shear deformation and flags shear-sensitive modes.
+- Retired the standalone validation library and its campaign runners.
+  The formula checks remain in the test suite. Previous numerical
+  evidence remains in the repository archive.
+
 - Pass a scalar `Wall` or `Section` as `wall=` on a shell or land.
   Use `model.with_walls` to keep the meridian and replace its walls.
   `model.sweep` accepts a drawing with dimension arrays or a sequence

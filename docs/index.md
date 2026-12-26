@@ -40,7 +40,7 @@ shows what to check before using either result.
 | Question | Where to go |
 | --- | --- |
 | How do I start with a plate? | [Skin stiffness](getting-started/first-abd-stiffness.md), [stiffeners](getting-started/first-homogenized-cell.md), [loads and results](getting-started/use-the-result.md) |
-| How do I describe a physical wall? | [Materials](user-guide/materials-and-laminates.md), [sections](user-guide/beam-sections-and-cells.md), [patterns](user-guide/rib-patterns.md) |
+| How do I describe a physical wall? | [Draw layers](user-guide/prepared-wall.md), [recover stresses](user-guide/homogenization.md), [choose a core](user-guide/cores.md) |
 | How do I apply pressure, temperature and bending? | [Pressure equilibrium](user-guide/equilibrium.md), [coupled harmonics](user-guide/coupled.md) |
 | What determines accuracy? | [Shell energy](theory/shell-energy.md), [grid spacing and wavelengths](user-guide/resolution.md), [verification](validation/index.md) |
 | What does a particular function accept? | [Shells](api/shells.md), [walls](api/cells-and-sections.md), [studies and sensitivities](api/studies.md) and [core types](api/core.md) |

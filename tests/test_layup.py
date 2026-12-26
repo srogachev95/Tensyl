@@ -3,14 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tensyl import IsotropicMaterial, Ply, laminate_plate, layup
+from tensyl import IsotropicMaterial, Sheet, Wall, layup
 
 MATERIAL = IsotropicMaterial(E=70e9, nu=0.3)
-
-
-def test_ply_from_degrees_preserves_thickness_material_and_label() -> None:
-    ply = Ply.from_degrees(MATERIAL, 0.001, -45.0, "bottom")
-    assert ply == Ply(MATERIAL, 0.001, -np.pi / 4, "bottom")
 
 
 @pytest.mark.parametrize(
@@ -29,7 +24,7 @@ def test_ply_from_degrees_preserves_thickness_material_and_label() -> None:
 def test_layup_notation_expands_bottom_to_top(notation: str, angles: list[float]) -> None:
     plies = layup(MATERIAL, 0.001, notation)
     assert isinstance(plies, tuple)
-    np.testing.assert_allclose([p.angle_rad for p in plies], np.deg2rad(angles))
+    np.testing.assert_allclose([p.angle for p in plies], np.deg2rad(angles))
     assert all(p.material is MATERIAL and p.thickness == 0.001 for p in plies)
 
 
@@ -67,11 +62,11 @@ def test_symmetric_expansion_has_zero_B_for_an_orthotropic_laminate() -> None:
     from tensyl import OrthotropicPlyMaterial
 
     material = OrthotropicPlyMaterial(E1=130e9, E2=10e9, G12=5e9, nu12=0.3, G13=5e9, G23=4e9)
-    stiffness = laminate_plate(layup(material, 0.000125, "[0/±45/90]s"))
+    stiffness = Wall(*layup(material, 0.000125, "[0/±45/90]s"))
     np.testing.assert_allclose(stiffness.B, 0.0, atol=1e-11)
 
 
 @pytest.mark.parametrize("angle", [np.nan, np.inf, -np.inf])
 def test_degrees_reject_nonfinite_angles(angle: float) -> None:
     with pytest.raises(ValueError, match="finite"):
-        Ply.from_degrees(MATERIAL, 0.001, angle)
+        Sheet(0.001, MATERIAL, angle=angle)

@@ -29,7 +29,8 @@ def test_count_needs_the_meridian():
     rib = d["walls"]["grid"]["layers"][0]["ribs"][0]
     rib.pop("pitch")
     rib["count"] = 120
-    wall = study.prepare(study.parse(d)).sections["grid"]
+    grid = study.parse(d).walls["grid"]
+    wall = grid.build({"aluminum": ts.IsotropicMaterial(70e9, 0.33)}, grid.dimensions(1.5))
     assert wall.dimensions["stringer_pitch"] == pytest.approx(2 * np.pi * 1.5 / 120)
     rib["angle"] = 0.25
     with pytest.raises(ValueError, match="axis 1"):

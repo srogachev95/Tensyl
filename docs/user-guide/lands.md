@@ -9,10 +9,10 @@ the acreage retain their usual smeared stiffness.
 import tensyl as ts
 
 metal = ts.IsotropicMaterial(70e9, 0.33, density=2700)
-skin = ts.prepare(ts.Skin(thickness=0.002, material=metal))
-seam = ts.prepare(ts.Skin(thickness=0.004, material=metal, offset=-0.001))
-tube = ts.Shell(surface=ts.Cylinder(1.5, 4.0), section=skin, elements=48)
-bands = ts.Land(section=seam, count=10, width=0.075)
+skin = ts.Wall(ts.Sheet(0.002, metal))
+seam = ts.Wall(ts.Sheet(0.004, metal), offset=-0.001)
+tube = ts.Shell(surface=ts.Cylinder(1.5, 4.0), wall=skin, elements=48)
+bands = ts.Land(wall=seam, count=10, width=0.075)
 print(bands.area(tube), bands.mass(tube))
 ```
 
@@ -29,9 +29,9 @@ base = ts.Assembly({"wall": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge(
 model = base.with_regions({"wall": (bands,)}).fourier(orders=range(0, 81, 10))
 print(model.dimensions, model.mass_gradient())
 changed = model.resize({
-    "wall.thickness": 0.0022,
+    "wall.skin_thickness": 0.0022,
     "wall.land.width": 0.068,
-    "wall.land.thickness": 0.0044,
+    "wall.land.skin_thickness": 0.0044,
     "wall.land.offset": -0.0011,
 })
 print(model.mass, changed.mass)
@@ -82,7 +82,7 @@ there as a separate mesh check if a peak matters.
 ```python
 seams = ts.Pattern(count=6, width=0.04)
 patches = ts.Pattern(count=3, span=0.1, angle=0.3)
-barrel = ts.Shell(surface=tube.surface, section=skin, elements=24, regions=(
+barrel = ts.Shell(surface=tube.surface, wall=skin, elements=24, regions=(
     seams.region("splice", seam),
     patches.region("doubler", seam, start=0.1, end=0.8),
 ))
@@ -139,7 +139,7 @@ centre = ts.Probe("tube", "N11", u=0.5, theta=0, region="land")
 bay = ts.Probe("tube", "N11", u=0.5, theta=bands.period / 2, region="acreage")
 slopes = state.linearize(
     {"centre": centre, "bay": bay},
-    wrt=("tube.land.width", "tube.land.thickness", "tube.land.offset", "tube.thickness"),
+    wrt=("tube.land.width", "tube.land.skin_thickness", "tube.land.offset", "tube.skin_thickness"),
 )
 print(slopes.table())
 ```

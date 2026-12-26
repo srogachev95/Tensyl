@@ -7,8 +7,18 @@ from dataclasses import dataclass
 import numpy as np
 
 from tensyl.core._validation import finite_number, optional_nonnegative_number, positive_number
-from tensyl.core.conventions import _direction_cosines
 from tensyl.core.typing import FloatArray
+
+_QUARTER_TURNS = {
+    i * (np.pi / 2): ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))[i % 4] for i in range(-4, 5)
+}
+
+
+def _direction_cosines(angle: float) -> tuple[float, float]:
+    """Represent exact signed quarter turns over one revolution without leakage."""
+    if angle in _QUARTER_TURNS:
+        return _QUARTER_TURNS[angle]
+    return float(np.cos(angle)), float(np.sin(angle))
 
 
 @dataclass(frozen=True, slots=True)

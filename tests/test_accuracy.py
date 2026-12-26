@@ -221,14 +221,14 @@ def test_motion_receipt_matches_part_norm_and_tracks_physical_station(stage):
 
 def test_failed_wider_basis_preserves_one_successful_sample(monkeypatch):
     chain, _ = models()
-    solve = ts.Model.solve
+    solve = ts.shells.Model.solve
 
     def fail_enlargement(model, *args, **kwargs):
         if model.orders[-1] > 6:
             raise ts.ConvergenceError("wider solve failed")
         return solve(model, *args, **kwargs)
 
-    monkeypatch.setattr(ts.Model, "solve", fail_enlargement)
+    monkeypatch.setattr(ts.shells.Model, "solve", fail_enlargement)
     result = chain.solve(ts.Case("pull", axial_force=1000), accuracy=ts.Accuracy(max_pairs=4))
     assert result.model.orders == (0, 3, 6)
     assert result.convergence.status is ts.Status.SOLVER_LIMIT

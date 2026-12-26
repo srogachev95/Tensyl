@@ -41,17 +41,16 @@ plugins:
 nav:
   - Start Here:
       - Overview: index.md
+      - Moving from 0.4: migration.md
       - Installation: getting-started/installation.md
       - Start with a Tank: getting-started/first-tank.md
-  - Prepare a Wall:
       - Skin Stiffness: getting-started/first-abd-stiffness.md
       - Add Stiffeners: getting-started/first-homogenized-cell.md
       - Apply Section Loads and Save: getting-started/use-the-result.md
-      - Prepare a Wall: user-guide/prepared-wall.md
-      - Materials and Laminates: user-guide/materials-and-laminates.md
-      - Rib Sections: user-guide/beam-sections-and-cells.md
-      - Rib Patterns: user-guide/rib-patterns.md
-      - Section Loads, Mass and Reports: user-guide/homogenization.md
+  - Prepare a Wall:
+      - Draw a Wall: user-guide/prepared-wall.md
+      - Load a Wall and Read Stresses: user-guide/homogenization.md
+      - Choose a Core: user-guide/cores.md
   - Assemble a Vessel:
       - Shell Profiles: user-guide/geometry.md
       - Join the Heads and Barrel: user-guide/assembly.md
@@ -81,8 +80,6 @@ nav:
       - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - How the Model Works:
       - Layered Walls: theory/wall.md
-      - Plate Stiffness: theory/equivalent-stiffness.md
-      - Energy Homogenization: theory/tangent-plane-homogenization.md
       - Axes and Reference Surface: theory/conventions.md
       - Shell Energy: theory/shell-energy.md
       - Branched Shells: theory/branched-shells.md
@@ -101,10 +98,9 @@ nav:
       - History and Motivation: background/motivation.md
       - Sources: references.md
       - API:
-          - Core: api/core.md
+          - Section Results: api/core.md
           - Materials: api/materials.md
-          - Cells and Sections: api/cells-and-sections.md
-          - Homogenizers: api/homogenizers.md
+          - Walls and Sections: api/cells-and-sections.md
           - Shell Profiles: api/geometry.md
           - Shells: api/shells.md
           - Design and Studies: api/studies.md

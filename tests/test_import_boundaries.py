@@ -49,18 +49,6 @@ def test_io_does_not_depend_on_solver_or_optimization_layers() -> None:
     assert violations == []
 
 
-def test_public_package_does_not_depend_on_validation_tooling() -> None:
-    tensyl_files = sorted((ROOT / "src" / "tensyl").rglob("*.py"))
-
-    violations: list[str] = []
-    for path in tensyl_files:
-        for module in _imports_for(path):
-            if module.startswith("tensyl_validation") or module.startswith("validation"):
-                violations.append(f"{path.relative_to(ROOT)} imports {module}")
-
-    assert violations == []
-
-
 def test_jax_imports_stay_in_the_reference_tests() -> None:
     violations = [
         f"{path.relative_to(ROOT)} imports {module}"
@@ -91,3 +79,40 @@ def test_core_does_not_depend_on_higher_layers() -> None:
                 violations.append(f"{path.relative_to(ROOT)} imports {module}")
 
     assert violations == []
+
+
+def test_wall_needs_only_materials_and_shared_validation():
+    import sys
+
+    allowed = {"numpy", "tensyl.materials", "tensyl.core._validation", "tensyl.core.typing"}
+    for p in (ROOT / "src/tensyl/wall").glob("*.py"):
+        for node in ast.walk(ast.parse(p.read_text())):
+            if isinstance(node, ast.ImportFrom) and not node.level:
+                assert node.module in allowed or node.module in sys.stdlib_module_names
+            if isinstance(node, ast.Import):
+                assert all(
+                    n.name in allowed or n.name in sys.stdlib_module_names for n in node.names
+                )
+
+
+def test_retired_wall_modules_are_gone():
+    package = ROOT / "src/tensyl"
+    for name in (
+        "walls",
+        "sections",
+        "homogenizers",
+        "cells",
+        "workflows",
+        "io/legacy",
+        "core/constitutive",
+        "core/conventions",
+        "core/thermal",
+        "core/rotations",
+        "core/validity",
+        "core/validity_checks",
+    ):
+        assert not (package / name).with_suffix(".py").exists()
+        assert not (package / name / "__init__.py").exists()
+        retired = "tensyl." + name.replace("/", ".")
+        for path in package.rglob("*.py"):
+            assert retired not in path.read_text()

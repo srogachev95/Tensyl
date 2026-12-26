@@ -223,11 +223,10 @@ class DesignSweep:
             ("case", "iterations", "residual", "correction", "converged", "positive_definite")
         )
         orders = None if orders is None else orders_tuple(orders)
+        # Support maps depend on the cases and orders alone. Check even a
+        # free tilt in a later case before exposing the first chunk.
+        constraints = order_scan.constraints(self.model, items, () if orders is None else orders)
         if orders is not None:
-            # An axial load can leave a free tilt at order one. Check every
-            # case before the first chunk exposes any results.
-            if 1 in orders:
-                order_scan.constraints(self.model, items, (1,))
             reserved.update(("checked_orders", "nonpositive_orders", "orders_positive"))
         reserved.update(columns)
         if reserved.intersection(probes):
@@ -239,12 +238,14 @@ class DesignSweep:
             index = np.arange(first, min(first + size, limit))
             ids = index // len(items)
             batch = self._batch(ids if chosen is None else chosen[ids])
-            group = tuple(items[i] for i in index % len(items))
+            positions = index % len(items)
+            group = tuple(items[i] for i in positions)
             inputs = sweep.inputs(self.model, batch, group)
             state = sweep.run(
                 self.model,
                 inputs,
                 orders,
+                restrictions=(constraints[0], constraints[1][positions], *constraints[2:]),
                 steps=steps,
                 max_iterations=max_iterations,
                 tolerance=tolerance,
@@ -274,7 +275,7 @@ class DesignSweep:
                     checked[row].tolist() if valid else None
                     for row, valid in zip(state.failed, known, strict=True)
                 ]
-                data["checked_orders"] = [list(orders) if valid else None for valid in known]
+                data["checked_orders"] = [orders if valid else None for valid in known]
                 data["nonpositive_orders"] = failed
                 data["orders_positive"] = [not bad if bad is not None else None for bad in failed]
                 schema.update(
@@ -286,6 +287,8 @@ class DesignSweep:
                     data["diagnostic"][j] = (
                         data["diagnostic"][j] + " indeterminate_stability"
                     ).strip()
+            # Release the displacement field before allocating the next chunk.
+            del state, inputs, batch
             yield pl.DataFrame(data, nan_to_null=True, schema_overrides=schema)
 
     def solve(
@@ -308,7 +311,7 @@ class DesignSweep:
         """Collect candidate, mass, convergence and requested scalar outputs in one table."""
         import polars as pl
 
-        return pl.concat(
+        tables = list(
             self.chunks(
                 cases,
                 probes=probes,
@@ -328,8 +331,10 @@ class DesignSweep:
                 absolute=absolute,
                 loads=loads,
             ),
-            how="diagonal_relaxed",
         )
+        if all(t.schema == tables[0].schema for t in tables[1:]):
+            return pl.concat(tables)
+        return pl.concat(tables, how="diagonal_relaxed")
 
     def progressive(self, cases=None, **options):
         """Screen the entire population, then refine unsettled decisions and close pairs.

@@ -105,8 +105,8 @@ bar means the two values matched exactly.
 
 SP-8007's orthogrid equations are
 written family by family with scalar `EA/b`, `EI/b`, and `GJ/b` terms, while
-Tensyl rotates each member's strain map into the panel frame and assembles an
-`8 x 8` energy matrix. The isogrid bending coefficients show it most clearly:
+Tensyl rotates each member's strain map into the panel frame and assembles a
+six by six matrix. The isogrid bending coefficients show it most clearly:
 SP-8007's $3\sqrt{3}\,EI/(4a) + \sqrt{3}\,GJ/(4a)$ falls straight out of the
 member transforms at `0` and `+/-60` degrees. Agreement to roundoff means the
 member kinematics, the rotations, the density of each family, and the barred
@@ -137,7 +137,7 @@ rather than through the member `EIz`.
 
 ## Which `J` Should Be Used?
 
-`BeamSection.GJ` specifies the torsional stiffness of the member model. The
+`Rib.GJ` specifies the torsional stiffness of the member model. The
 [section guide](../user-guide/beam-sections-and-cells.md#hats-closed-by-the-skin)
 compares an open hat with a skin-closed shear-flow path and explains shared
 skin-energy accounting. A restrained-warping value can be supplied from a
@@ -173,10 +173,11 @@ The committed evidence lives under
 - `torsion_sweep.json` records the `J` sensitivity sweep;
 - `manifest.json` records provenance for the run.
 
-Regenerate the report data with:
+These files record the original comparison. To check all eleven
+constants against the current wall integral, run
 
 ```bash
-uv run python validation/scripts/build_sp8007_reconciliation.py
+uv run pytest tests/test_validation_sp8007.py
 ```
 
 The public mechanics references for this page are NASA SP-8007 and Nemeth's

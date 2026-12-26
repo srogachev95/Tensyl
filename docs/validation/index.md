@@ -30,7 +30,7 @@ evidence about imperfections, spacing, boundary conditions and loads.
 | Comparison | What was compared | Result and evidence |
 | --- | --- | --- |
 | Plate and laminate formulas | Isotropic stiffness, laminate integration, transformations, and energy | [Library tests](https://github.com/srogachev95/Tensyl/tree/main/tests) and the executable handbook examples |
-| Nemeth cell tables | Eight named grid cases, all four stiffness blocks, independently transcribed member data | [Formula comparison](nemeth-cells.md): agreement to floating-point roundoff |
+| Nemeth cell tables | Six straight patterns on either side of the skin, membrane, bending and coupling blocks | [Formula comparison](nemeth-cells.md): agreement to floating-point roundoff |
 | SP-8007 elastic constants | Orthogrid and centered/eccentric isogrid barred coefficients | [Reconciliation](sp8007-reconciliation.md): agreement to roundoff with the eccentric isogrid correction |
 | CalculiX 2.23 | Skin-only membrane/bending ABD6 extraction | [Solver comparison](calculix-skin.md): relative matrix error 3.79×10⁻⁸ |
 
@@ -49,11 +49,10 @@ For the skin-only case, `comparison_metrics.json` contains the solver residuals;
 `metrics.json` describes the Tensyl target's own matrix checks. The extraction
 manifest records the software versions, input hash, command, and raw-output paths.
 
-## Evidence Still Planned
+<span id="evidence-still-planned"></span>
+## Limits of the evidence
 
-The retained solver comparison covers the skin's six membrane/bending modes.
-Further campaign work includes transverse shear, mesh-convergence studies,
-stiffened cells, and panel/barrel response. Existing flat-panel and barrel
-artifacts are target calculations for those future comparisons. The
-[validation campaign](https://github.com/srogachev95/Tensyl/tree/main/validation)
-keeps case definitions and artifact provenance together.
+The archived solver comparison covers six membrane and bending modes
+of the skin. The old panel and barrel targets are prescribed calculations.
+They establish no independent agreement for a stiffened shell or transverse
+shear. The campaign library and its runners have been retired.

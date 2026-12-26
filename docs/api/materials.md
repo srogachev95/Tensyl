@@ -1,16 +1,8 @@
-# Materials API
+# Materials
 
-::: tensyl.materials
-    options:
-      show_source: false
-      members:
-        - IsotropicMaterial
-        - OrthotropicPlyMaterial
-        - Ply
-        - isotropic_plate
-        - laminate_plate
-        - layup
+Use consistent units and axes. See [laminates](../user-guide/prepared-wall.md#use-a-laminate)
+for stacking order and angle conventions.
 
-::: tensyl.materials.laminates.PlateLayer
+::: tensyl.materials.IsotropicMaterial
 
-::: tensyl.materials.laminate_thermal_resultants
+::: tensyl.materials.OrthotropicPlyMaterial

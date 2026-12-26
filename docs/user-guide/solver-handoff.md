@@ -6,7 +6,7 @@ route fits the membrane compliance at a chosen shell thickness.
 
 This page covers Abaqus, ANSYS, and NX Nastran. Save the
 [result artifact](external-workflows.md) alongside the solver input to keep its
-units, frame, assumptions, and report.
+units and drawing. Record the orientation in the receiving model.
 
 ## Before Solver Input
 
@@ -50,17 +50,9 @@ Keep these checks explicit:
 - Match the reference surface. Moving the solver section offset without shifting
   the ABD stiffness changes `B`.
 - Preserve the engineering shear and engineering twist convention.
-- Review `result.validity.warnings` before export. The solver sees stiffness
-  numbers; the validity context has to travel with the model.
-
-When a solver card, spreadsheet, or hand equation wants scalar terms, use the
-named coefficient view instead of indexing matrices throughout the export code:
-
-```python
-coefficients = result.coefficients
-
-print(coefficients.A11, coefficients.B12, coefficients.D66, coefficients.As22)
-```
+- Check the pitch against the response wavelength. The two entries in
+  `result.shear` are independent directional stiffnesses. When an input
+  table calls for `As`, use a diagonal matrix in these same axes.
 
 ## Reduced Orthotropic Properties
 
@@ -107,10 +99,12 @@ Use the reduced route when the terms it discards are intentionally negligible:
   material and thickness.
 
 ```python
-props = result.reduced_orthotropic_properties(t_eff=0.002)
+import numpy as np
 
-print(props.E1, props.E2, props.G12, props.nu12)
-print(props.warnings)
+t_eff = 0.002
+S = np.linalg.inv(result.A) * t_eff
+E1, E2, G12 = 1 / np.diag(S)
+nu12 = -S[0, 1] / S[0, 0]
 ```
 
 Common `t_eff` choices are:
@@ -136,7 +130,7 @@ release.
 
 For an uncoupled equivalent orthotropic stiffness:
 
-1. Use `result.reduced_orthotropic_properties(t_eff=...)` to obtain `E1`, `E2`,
+1. Use the membrane compliance above to obtain `E1`, `E2`,
    `G12`, and `nu12`.
 2. Define a `MAT8` with those in-plane constants.
 3. Define a `PSHELL` with thickness `t_eff`, using the `MAT8` as the membrane and
@@ -270,9 +264,10 @@ stiffness, second-direction stiffness, and coupling term fields.
 
 Use the adapter to write those numbers without hand-packing them:
 
-Continue with `stiffness` from the [family workflow](rib-patterns.md#independent-families):
+Use the same axes for the drawing and the receiving model.
 
 ```python
+--8<-- "docs/examples/scripts/panel_workflows.py:setup"
 --8<-- "docs/examples/scripts/panel_workflows.py:abaqus"
 ```
 

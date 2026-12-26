@@ -8,8 +8,7 @@ def render_tables() -> dict[str, str]:
     """Return reproducible Markdown tables for the walkthrough."""
     example = run_path(str(Path(__file__).with_name("walkthrough.py")))
     skin = example["skin"]
-    result = example["result"]
-    stiff = result.stiffness
+    stiff = example["result"]
     comparison = "| Quantity | Skin | Panel | Unit |\n| --- | ---: | ---: | --- |\n"
     for name, before, after, unit in (
         ("A11", skin.A[0, 0] / 1e6, stiff.A[0, 0] / 1e6, "MN/m"),
@@ -20,13 +19,12 @@ def render_tables() -> dict[str, str]:
         comparison += f"| {name} | {before:,.6g} | {after:,.6g} | {unit} |\n"
     response = "| Response to N11 = 10,000 N/m | Value | Unit |\n| --- | ---: | --- |\n"
     for name, value, unit in (
-        ("Reference-surface strain ε11", example["strain"][0], "m/m"),
-        ("Curvature κ11", example["strain"][3], "1/m"),
-        ("First e1 rib axial force", example["rib_loads"][0].axial_force, "N"),
-        ("First e1 rib bending moment", example["rib_loads"][0].bending_moment, "N m"),
+        ("Reference-surface strain ε11", example["state"].strain[0], "m/m"),
+        ("Curvature κ11", example["state"].curvature[0], "1/m"),
+        ("First e1 rib axial force", example["rib_loads"].axial[0], "N"),
+        ("First e1 rib bending moment", example["rib_loads"].moment[0], "N m"),
     ):
         response += f"| {name} | {value:.6g} | {unit} |\n"
-    warnings = "\n".join(f"- `{code}`" for code in result.validity.warnings) + "\n"
     workflow = run_path(str(Path(__file__).with_name("panel_workflows.py")))
     sweep = "| Rib spacing (mm) | A11 (MN/m) | D11 (N m) | Mass (kg/m²) |\n"
     sweep += "| ---: | ---: | ---: | ---: |\n"
@@ -38,7 +36,6 @@ def render_tables() -> dict[str, str]:
     return {
         "walkthrough-comparison.md": comparison,
         "walkthrough-response.md": response,
-        "walkthrough-warnings.md": warnings,
         "pitch-sweep.md": sweep,
     }
 
@@ -62,6 +59,7 @@ def render_sweep_plot(path: Path) -> None:
     axes[-1].set_xlabel("Rib spacing (mm)")
     fig.savefig(path, metadata={"Date": None})
     plt.close(fig)
+    path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines()) + "\n")
 
 
 if __name__ == "__main__":

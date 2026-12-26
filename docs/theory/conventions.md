@@ -20,9 +20,8 @@ rib centroid along `+n`. External cylinder ribs have positive offsets; internal
 ribs have negative offsets. An external blade placed on a skin has
 $z_a=t_\mathrm{skin}/2+z_c$ when the reference is the skin midplane.
 
-`axial_eccentricity` locates the axial stiffness centroid. The optional
-`shear_eccentricity` locates the in-plane shear response and defaults to the same
-value. Face and core offsets in sandwich builders follow this sign convention.
+The two faces of each layer determine this offset. Read their signed
+positions in `wall.faces`.
 
 ## Rotation of ABD Stiffnesses
 
@@ -43,14 +42,8 @@ $$\boldsymbol\eta'=\mathbf T_\eta\boldsymbol\eta,\quad
 \mathbf C'=\mathbf T_r\mathbf C\mathbf T_\eta^{-1},\quad
 \mathbf r'^T\boldsymbol\eta'=\mathbf r^T\boldsymbol\eta.$$
 
-Continue with the result from the
-[family example](../user-guide/rib-patterns.md#independent-families):
-
-```python
---8<-- "docs/examples/scripts/panel_workflows.py:transform"
-```
-
-The 90° rotation swaps `A11` with `A22` and `D11` with `D22`. See the [shell axes](../user-guide/geometry.md) for the direction of positive azimuth.
+For a rotated drawing subtract the rotation from every ply and rib
+angle. Recompute the two shear stiffnesses in the new directions.
 
 ## Reference Surface
 
@@ -60,7 +53,7 @@ $$\mathbf A'=\mathbf A,\qquad
 \mathbf B'=\mathbf B-d\mathbf A,\qquad
 \mathbf D'=\mathbf D-2d\mathbf B+d^2\mathbf A.$$
 
-`As` is unchanged. The old and new membrane strains satisfy
+The directional shear values are unchanged. The old and new membrane strains satisfy
 $\boldsymbol\epsilon_\mathrm{old}=\boldsymbol\epsilon_\mathrm{new}-d\boldsymbol\kappa$;
 moments satisfy $\mathbf M_\mathrm{new}=\mathbf M_\mathrm{old}-d\mathbf N$.
 These follow by substituting the shifted thickness coordinate into the
@@ -68,8 +61,8 @@ These follow by substituting the shifted thickness coordinate into the
 response when loads and strains use the matching reference.
 
 When combining faces or comparing results, first express every stiffness in the
-same directions and at the same reference surface. `Frame2D.is_close` compares
-directions to roundoff and ignores frame labels.
+same directions and at the same reference surface. Verify the
+orientation and normal independently of the numerical matrix.
 
 ## Engineering Shear
 
@@ -84,7 +77,5 @@ the [handoff guide](../user-guide/solver-handoff.md) describes the checks.
 A rib or ply at exactly a quarter turn interchanges the two wall axes.
 For multiples of `np.pi / 2` over one revolution in either direction,
 Tensyl uses the exact signed permutation. This prevents a residual
-`cos(pi/2)` from introducing a fictitious off-axis stiffness. Adjacent
-representable angles retain their actual coupling. This choice applies
-to the frame, strain and resultant transforms, and ply stiffness.
-No coupling threshold is applied to the full section law.
+`cos(pi/2)` from introducing a fictitious off-axis stiffness. For ribs, direction
+cosines below $10^{-15}$ in magnitude are treated as zero.

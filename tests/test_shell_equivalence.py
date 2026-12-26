@@ -140,8 +140,8 @@ def test_shared_ring_compilation_and_case_pressure(tank):
         fast.solve(ts.Case("fill", cavities={"fluid": 80000})),
     )
     for state in states:
-        assert type(state.model) is ts.Model
-        assert type(state) is ts.Solution
+        assert type(state.model) is ts.shells.Model
+        assert type(state) is ts.shells.Solution
         compare(state.at("barrel", u=0.42), states[0].at("barrel", u=0.42))
     assert fast.refine().ring_names == fast.ring_names
     assert fast.free_dofs == base.free_dofs
@@ -172,7 +172,7 @@ def test_named_loads_and_supports():
     values = []
     for model in (chain, graph, fast):
         state = model.fourier([0, 1])
-        assert type(state) is ts.Model
+        assert type(state) is ts.shells.Model
         rows = [state.solve(c).at("two", u=0.35, theta=0.25).displacement for c in cases]
         np.testing.assert_allclose(rows[0], rows[1], rtol=1e-7, atol=1e-12)
         values.append(rows)

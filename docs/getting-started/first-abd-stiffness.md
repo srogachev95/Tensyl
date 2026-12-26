@@ -16,7 +16,7 @@ physical questions:
 | `A` | How much force per width produces stretching or in-plane shear? | N/m |
 | `B` | How are stretching and bending coupled? | N |
 | `D` | How much moment per width produces bending or twisting? | N m |
-| `As` | How much transverse force per width produces shear? | N/m |
+| `shear` | How much transverse force per width produces shear? | N/m |
 
 [![Stretching, bending, twisting, and transverse shear](../assets/diagrams/deformations.svg)](../assets/diagrams/deformations.svg "Open full-size diagram")
 
@@ -34,7 +34,7 @@ Doubling its thickness would double its membrane stiffness and multiply its
 bending stiffness by eight. These are the classical isotropic plate relations;
 see [plate and laminate references](../references.md#plates-shells-and-laminates).
 
-The entries in `A`, `B`, and `D` follow the order `11, 22, 12`; `As` uses `13, 23`.
+The entries in `A`, `B`, and `D` follow the order `11, 22, 12`; `shear` uses `13, 23`.
 For example, `skin.A[0, 0]` is $A_{11}$. The full
 [load–strain relation](../theory/equivalent-stiffness.md) explains the remaining entries.
 

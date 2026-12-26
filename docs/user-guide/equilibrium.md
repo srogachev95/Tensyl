@@ -53,7 +53,7 @@ and spin by choosing an axial and a circumferential datum.
 Use `delta_temperature` for a uniform change over every part. All
 sections then need known thermal expansion. To load an orthogrid, attach
 a [prepared section](prepared-wall.md) at its datum. Call
-`state.recover()` for rib forces at the requested stations. Components
+`state.rib_forces()` for rib forces at the requested stations. Components
 use the local axes, with extension positive. Resultants are conjugate to
 reference strains. `state.radial` is a displacement away from the axis.
 On a sloping face it differs from the normal displacement.
