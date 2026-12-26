@@ -489,7 +489,10 @@ the seam.
 - [x] Balance a [load applied directly along the seam](EVIDENCE.md#what-jump-should-a-loaded-edge-carry).
   The final two 64-element trials balanced 5,000 N/m to 0.17 N/m.
   Keep individual readings open where the component checks still fail.
-  In twist the radial readings on the two sides still differ by almost 5%.
+  In twist the radial readings differed by almost 5% at degree ten.
+  [Raising degree](EVIDENCE.md#does-twist-need-a-longer-mesh-or-a-higher-degree)
+  brought that below 1% but changed the sign of the jump more than
+  once. Keep the small component open.
 
 **Exit.** Recover the exact constant-force stepped-wall tests and compare
 one-sided traces with a separately refined calculation. No seam reading can

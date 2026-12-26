@@ -1235,6 +1235,34 @@ where it governs. The last three rows in the table are comparisons
 of finite averages, with no point claim at the cut. No line load was
 applied directly on a seam.
 
+### Does twist need a longer mesh or a higher degree?
+
+On 96 elements at order 48, raising the polynomial degree from
+10 to 12 reduced the largest force difference from 0.301 to
+0.047 N/m. With degree 14 it fell to 0.031 N/m. The [eight further
+equilibria](results/finite/radial.jsonl) also show why I stopped short
+of accepting the radial component.
+
+| Elements | Last harmonic | Degree | Points per correction interval | Largest force difference, N/m | Radial panel / stock there, N/m |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 96 | 48 | 12 | 8 | 0.04727 | 6.2390 / 6.1920 |
+| 96 | 48 | 14 | 8 | 0.03062 | 6.2392 / 6.2680 |
+| 96 | 48 | 16 | 8 | 0.03447 | 6.4382 / 6.4719 |
+| 96 | 60 | 16 | 8 | 0.03445 | 6.4382 / 6.4719 |
+| 128 | 60 | 16 | 8 | 0.04019 | 6.2392 / 6.1997 |
+| 96 | 48 | 16 | 16 | 0.03443 | 6.4382 / 6.4719 |
+| 96 | 48 | 16 | 24 | 0.03443 | 6.4382 / 6.4719 |
+| 96 | 48 | 18 | 24 | 0.03939 | 6.2375 / 6.2751 |
+
+All maxima are at 1.787 m. The governing edge alternates between
+0.117 and 0.317 rad. Check the same edge when comparing components.
+At 0.317 rad the signed panel minus stock radial difference went
+from +0.047 to −0.029 to +0.034 N/m at degrees 12, 14 and 16.
+Raising the correction integration rule from 16 to 24 points moved
+the maximum norm by less than 2 × 10⁻¹⁰ N/m. The small radial reading
+still moves by more than 0.5% across the seam. A plateau in the
+quadrature test alone cannot close it.
+
 ### What jump should a loaded edge carry?
 
 I applied a [constant dead axial force](seam_load.py) of +5,000 N/m
@@ -1644,6 +1672,7 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.seam "$load"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.seam audit
+uv run --locked --extra solver python -m benchmarks.wavelet.seam radial
 uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.runout

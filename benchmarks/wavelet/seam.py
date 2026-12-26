@@ -126,8 +126,8 @@ def compare(system, q, centers, width=0.2, points=8, h=0.0001):
     return readings
 
 
-def run(kind, elements=4, cutoff=6, degree=4):
-    system = problem(kind, elements, cutoff, 6, degree, 8)
+def run(kind, elements=4, cutoff=6, degree=4, *, order=8):
+    system = problem(kind, elements, cutoff, 6, degree, order)
     solution = system.solve(tolerance=1e-9)
     centers = np.linspace(0.213, 1.787, 9)
     results = compare(system, solution.q, centers)
@@ -141,6 +141,7 @@ def run(kind, elements=4, cutoff=6, degree=4):
         elements=elements,
         cutoff=cutoff,
         degree=degree,
+        lift_order=order,
         residual=solution.residual,
         centers=centers.tolist(),
         width=0.2,
@@ -161,6 +162,18 @@ SECTOR = (
     (64, 48, 8),
     (96, 48, 10),
     (128, 48, 10),
+)
+
+
+TWIST = (
+    (96, 48, 12, 8),
+    (96, 48, 14, 8),
+    (96, 48, 16, 8),
+    (96, 60, 16, 8),
+    (128, 60, 16, 8),
+    (96, 48, 16, 16),
+    (96, 48, 16, 24),
+    (96, 48, 18, 24),
 )
 
 
@@ -237,6 +250,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["audit"]:
         for result in audit(None):
             emit(**result)
+    elif sys.argv[1:] == ["radial"]:
+        for elements, cutoff, degree, order in TWIST:
+            emit(**run("twist", elements, cutoff, degree, order=order))
     elif len(sys.argv) == 2:
         kind = sys.argv[1]
         for elements, cutoff, degree in cases(kind)[len(SMALL) :]:

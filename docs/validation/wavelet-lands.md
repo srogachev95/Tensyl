@@ -560,10 +560,13 @@ over 200 mm of each edge at nine stations. The largest difference
 between the two force vectors on the heated cylinder with hoop
 expansion fell from 3,417 N/m at order 12 on 16 elements to
 1.29 N/m at order 48 on 128 elements. It occurred 213 mm from
-the clamp. In twist and bending the largest differences on the
-finest meshes were 0.30 and 0.28 N/m, both 213 mm from the loaded
-end. In twist the radial component still differed by nearly 5%.
-Check the component needed for design.
+the clamp. At degree ten in twist and bending the largest differences
+were 0.30 and 0.28 N/m, both 213 mm from the loaded end. In twist
+the radial component differed by nearly 5%. Raising the degree
+brought that below 1%, but at the same edge the signed difference
+went from +0.047 to −0.029 to +0.034 N/m at degrees 12, 14 and
+16. The smaller component remains unresolved. Check the component
+needed for design.
 
 When a line force acts at the edge, compare the difference of
 the two readings with that force. I applied +5,000 N/m axially

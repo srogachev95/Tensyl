@@ -315,3 +315,19 @@ def test_pressure_tangent_includes_the_moving_normal_and_land_lift(monkeypatch):
 
     for h in (1e-6, 1e-7):
         assert tangent == pytest.approx((variation(h) - variation(-h)) / (2 * h), rel=1e-7)
+
+
+def test_twist_degree_changes_can_reverse_the_small_radial_jump(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    seam = import_module("benchmarks.wavelet.seam")
+    records = import_module("benchmarks.wavelet.review").rows("finite/radial")
+    for r, space in zip(records, seam.TWIST, strict=True):
+        assert r["kind"] == "twist"
+        assert (r["elements"], r["cutoff"], r["degree"], r["lift_order"]) == space
+        assert seam.summary(r)["force"]["difference"] < 0.05
+    edge = [r["readings"][1] for r in records[:3]]
+    assert all(e["theta"] == pytest.approx(0.317) for e in edge)
+    jump = [e["panel"][-1][1] - e["stock"][-1][1] for e in edge]
+    assert jump[0] > 0 > jump[1] and jump[2] > 0
+    a, b = (seam.summary(r)["force"]["difference"] for r in records[5:7])
+    assert abs(a - b) < 2e-10
