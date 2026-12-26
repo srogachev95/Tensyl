@@ -117,3 +117,28 @@ def test_meridian_group_work_and_half_wave(study):
         np.testing.assert_allclose(group["elastic"], 1, rtol=2e-6)
         assert min(group["bending"]) > 0
         assert 30 < group["half_wave_in"][0] < 40
+
+
+def test_full_circle_matches_sector_without_cyclic_constraints(study):
+    circle = import_module("benchmarks.wavelet.circle")
+    case = study.Case(elements=4)
+    bar = study.Barrel(case)
+    reference = study.solve(bar, study.Space("split", degrees=(6, 14)))
+    widths = circle.WIDTHS["repeated"]
+    full = circle.split(case, widths, (6, 14), angle=0.233, extra=4)
+    assert full["kip"] == pytest.approx(reference.metrics["kip"], rel=1e-7)
+    assert full["shortening"] == pytest.approx(reference.metrics["shortening"], rel=1e-8)
+    assert max(full["land_kip"]) - min(full["land_kip"]) < 1e-8
+    assert full["lower_kip"] < full["kip"]
+    with pytest.raises(ValueError, match="positive panel"):
+        circle.partition(1.0, widths, 0.0, (6, 14))
+
+
+def test_full_circle_split_and_fitted_shapes(study):
+    circle = import_module("benchmarks.wavelet.circle")
+    result = circle.compare("single", 3004, (4, 10), order=18)
+    assert result["real"] == 1
+    assert result["min_squared_cosine"] >= 0.99
+    assert result["motion_error"] < 0.005
+    for key in ("split_kip", "common_kip"):
+        assert result[key][0] < 3004 < result[key][1]

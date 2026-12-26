@@ -323,6 +323,51 @@ lbf in/in for a moment. The largest load difference was 0.249 kip.
 The absolute outward result near 3,905 kip remains open against the
 4,077 kip smeared STAGS model. Keep the 3,329 kip detailed model separate.
 
+## What changes without a repeated sector?
+
+The [full-circle benchmark](circle.py) uses a 0.75 in strip on inward
+Design 1. On a second drawing it repeats that strip six times, widening
+the third to 1.25 in. Every strip has a separate name. Neither solve
+assumes a repeated sector or a mirror plane. The split reference uses
+one polynomial interval on each strip and six on the clear panel of
+the single-strip drawing. On the six-strip drawing there is one
+interval on each panel. Both ends of each strip have independent
+in-plane slopes. At the loaded cut all axial values share one
+translation. The work of the total load enters just once.
+
+The [first numbering](results/circle/initial.jsonl) exceeded the band
+limit for split 8/20 on six strips. Numbering adjacent angular supports
+together and folding the circle at the opposite generator reduced the
+actual band height. The [second run](results/circle/sweep.jsonl) retains
+the same limit. Both methods passed the 0.001 kip section balance
+check at 24 elements. Order 36 and split 10/28 still exceeded the
+limit on six separately named strips.
+
+| Pattern | Gap, kip | Real count | Split 8/20, kip | Common order 24, kip |
+| --- | ---: | ---: | ---: | ---: |
+| Single | 3,004 | 1 | 2,997.435 | 2,997.443 |
+| One altered | 2,992 | 1 | 2,985.871 | 2,985.888 |
+| Six equal 4 in strips | 2,698 | 2 | 2,692.685 | 2,692.740 |
+
+I counted real modes by inertia and extracted a witness above each
+gap. On a common rule split at both sets of breaks I compared the
+radial subspaces and integrated squared displacement on each strip.
+Summing the latter over an elastically orthonormal group makes it
+independent of rotations within that group. The [six comparisons](results/circle/groups.jsonl)
+with split 6/14 and 8/20 had least squared cosine above 0.99999996
+and worst strip motion difference below 0.023%.
+
+For a speed comparison I require 0.1% on load, squared cosine at
+least 0.99, the same real count and 0.5% on the integrated motion of
+every strip. [Order 12](results/circle/cheaper.jsonl) missed the last
+test by a wide margin on both drawings. The single strip missed by
+5.55% even though its first load passed. Order 18 gave 0.159% on
+the single strip and 0.213% on the altered drawing. Time order 18
+and split 4/10, 5/12, 6/14 and 8/20 with the same end shortening,
+midspan resultant, individual strip forces and first-load bracket.
+This is a fixed-space timing. The separate mode comparisons and the
+time to choose the space stay outside the clock.
+
 ## Time and memory on the nominal pair
 
 The common order-36 calculation missed the 200 ms target on both
@@ -526,7 +571,7 @@ solving these drawings.
 | Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
-coupled full-circle clusters, controlled support lengths, automatic
+controlled support lengths, automatic
 detail selection and speed.
 Finite rotation, curved profiles, histories, gradients and sizing
 remain behind those checks.
@@ -555,6 +600,11 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
+for suite in sweep groups cheaper
+do
+    uv run --locked --extra solver python -m benchmarks.wavelet.circle "$suite"
+done
+uv run --locked --extra solver python -m benchmarks.wavelet.timing circle
 uv run --locked --extra solver python -m benchmarks.wavelet.condition
 uv run --locked --extra solver python -m benchmarks.wavelet.exchange
 uv run --locked --extra solver python -m benchmarks.wavelet.mark

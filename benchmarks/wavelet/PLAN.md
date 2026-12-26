@@ -338,7 +338,7 @@ along a nonlinear path invalidates this argument.
   Compute the full crossing for close margins and finalists. Condense
   interior coordinates only with their inertia accounted for. A Ritz
   estimate without a lower bound cannot settle a close margin.
-- [ ] Match clusters on common physical samples using the smallest squared
+- [x] Match clusters on common physical samples using the smallest squared
   cosine of the principal angles between subspaces. Carry multiplicities
   and family labels. Include all modes whose uncertainty intervals overlap
   and search one separated mode beyond them. Enlarge again if the cluster
@@ -633,8 +633,8 @@ outputs, with a paired 95% confidence interval for the time ratio below
 one. Report the full timing distribution. Choose the fastest passing
 split baseline by the same procedure, including 6/14 where it passes.
 Check the repeated pattern, one narrow land and six with one altered.
-An asymmetric split reference needs a full-circle implementation.
-The present sector script cannot supply that comparison.
+The [full-circle reference](circle.py) supplies the two asymmetric
+comparisons with the same strip slopes as the sector calculation.
 
 Require a measured advantage on at least one of those workloads before
 promoting the hybrid. Publish losses on the others. If it loses all
