@@ -589,7 +589,7 @@ def traced_loss(path, control, angles, rtol, equilibrium_tolerance, cyclic):
         row.update(
             equilibria=checks,
             equilibrium_orders=list(retained),
-            sample_count=len(result.samples),
+            sample_count=result.sample_count,
             bracket=(result.before.factor, result.after.factor) if result.after else None,
             mode_order=result.order,
             mode_unique=result.order is not None,

@@ -10,7 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numba import prange
 
+from tensyl.core.compiled import jit, parallel
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.system import families
@@ -21,15 +23,38 @@ _MAX_BYTES = 128 * 1024**2
 _CHUNK_BYTES = 16 * 1024**2
 
 
+@jit
+def _element_product(v, H, phi, out):
+    copies, rows, _, w = phi.shape
+    field = np.empty(36)
+    product = np.empty(36)
+    for c in range(copies):
+        for r in range(rows):
+            for a in range(3):
+                for i in range(12):
+                    total = 0.0
+                    for k in range(w):
+                        total += phi[c, r, a, k] * v[i * w + k]
+                    field[a * 12 + i] = total
+            for i in range(36):
+                total = 0.0
+                for j in range(36):
+                    total += H[r, i, j] * field[j]
+                product[i] = total
+            for a in range(3):
+                for i in range(12):
+                    f = product[12 * a + i]
+                    for k in range(w):
+                        out[i * w + k] += f * phi[c, r, a, k]
+
+
+@parallel
 def _apply(v, H, phi):
-    # The same physical Hessian acts on all sectors. Treat them as
-    # multiple right-hand sides of each local 36 by 36 product.
-    copies, rows, derivatives, width = phi.shape[-4:]
-    basis = phi.reshape(*phi.shape[:-4], copies * rows * derivatives, width)
-    field = basis @ v.reshape(-1, 12, width).swapaxes(1, 2)
-    field = field.reshape(len(v), copies, rows, 36).transpose(0, 2, 3, 1)
-    work = (H @ field).transpose(0, 1, 3, 2).reshape(len(v), rows, copies, derivatives, 12)
-    return np.einsum("...asdi,...sadw->...iw", work, phi).reshape(v.shape)
+    out = np.zeros_like(v)
+    for e in prange(len(v)):
+        i = 0 if len(phi) == 1 else np.int64(e)
+        _element_product(v[e], H[e], phi[i], out[e])
+    return out
 
 
 def _copies(phi, weights, copies):
@@ -55,7 +80,15 @@ class Term:
     basis: np.ndarray
 
     def product(self, direction):
-        return _apply(direction, self.H, self.basis)
+        basis = self.basis if self.basis.ndim == 5 else self.basis[None]
+        if (
+            len(basis) not in (1, len(direction))
+            or len(direction) != len(self.H)
+            or self.H.shape[1] != basis.shape[2]
+            or direction.shape[1] != 12 * basis.shape[-1]
+        ):
+            raise ValueError("Inconsistent angular product dimensions.")
+        return _apply(direction, self.H, basis)
 
 
 def _frozen(local, shape, ref, weights, abd, offset, p, phi):
@@ -143,8 +176,21 @@ def frozen_action(projection, local, direction, args, temperature):
     return out
 
 
+def phase_product(local, direction, args, basis):
+    """Stream physical blocks for an uncached nonperiodic perturbation."""
+    result = np.empty_like(direction)
+    for s, part in _slices(local, args):
+        H = _term(local[s], part, 1).H
+        phi = _fold(basis[s] if basis.ndim == 6 else basis)
+        result[s] = Term(H, phi).product(direction[s])
+    return result
+
+
 def _phases(basis, theta):
-    phi = basis(theta)
+    return _fold(basis(theta))
+
+
+def _fold(phi):
     if phi.ndim == 6:
         phi = phi.swapaxes(1, 2).reshape(len(phi), phi.shape[2], -1, *phi.shape[-2:])
     return phi
@@ -167,7 +213,7 @@ def band_terms(projection, local, args, temperature, basis, *, geometric=False, 
             yield indices, term.H, _phases(basis, theta if theta.ndim == 1 else theta[s])
 
 
-def elastic_terms(projection, args, basis):
+def elastic_terms(projection, args, basis, *, acreage=False):
     """Use one meridian integral wherever the angular rule is fixed.
 
     At zero displacement each physical stiffness is constant around the
@@ -184,6 +230,8 @@ def elastic_terms(projection, args, basis):
 
     space = projection.space
     yield fixed(slice(0, len(args[0])), args, space.theta, space.weights)
+    if acreage:
+        return
     for strip in projection.strips:
         span = strip.indices
         data = strip.args(0.0)
@@ -212,6 +260,8 @@ def bands(
     force=None,
     cache=None,
     geometric=False,
+    acreage=False,
+    current_only=False,
 ):
     """Build the constrained current and unloaded bands for one cyclic family.
 
@@ -245,8 +295,10 @@ def bands(
         ties=ties,
         compact=True,
     )
+    if current_only:
+        return current, None
     unloaded = families.assemble(
-        elastic_terms(projection, reference, basis),
+        elastic_terms(projection, reference, basis, acreage=acreage),
         indices,
         space.width,
         fixed,

@@ -97,7 +97,18 @@ def test_pole_ties_and_full_uncached_direction(monkeypatch):
         shell.solve(case, solver="typo")  # ty: ignore[invalid-argument-type]
 
 
-def test_sampled_instability_uses_the_same_wider_trial_space():
+def test_sampled_instability_uses_the_same_wider_trial_space(monkeypatch):
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
+
+    solves = []
+    minimum = CoupledTangent.minimum
+
+    def measure(self, **options):
+        result = minimum(self, **options)
+        solves.append(result)
+        return result
+
+    monkeypatch.setattr(CoupledTangent, "minimum", measure)
     tube = ts.Shell(
         surface=ts.Cylinder(2.0, 16.0),
         section=ts.prepare(ts.Skin(material=AL, thickness=0.01)),
@@ -116,6 +127,15 @@ def test_sampled_instability_uses_the_same_wider_trial_space():
         )
 
     direct = scan("direct")
+    assert len(solves) == 2
+    assert solves[0] is direct.lower_check and solves[1] is direct.upper_check
+    assert direct.status == "bracketed"
+    assert len(solves) == 2
+    history = direct.samples
+    assert len(history) == len(solves) > 2
+    assert direct.samples == history and len(solves) == len(history)
+    for sample in history:
+        assert (sample.ratio > 0) == (sample.factor <= direct.lower)
     r = scan("krylov")
     assert r.factor == direct.factor and r.status == "bracketed"
     assert r.upper_check is not None and direct.upper_check is not None

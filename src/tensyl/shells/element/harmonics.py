@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 from numba import prange
 
 from tensyl.core.compiled import jit, parallel
 from tensyl.shells.element import energy
-from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.element.kinematics import measures
 
 
@@ -68,57 +65,6 @@ def response(value, ref, orders, theta, geometry):
     else:
         eta = measures(field, ref)[0]
     return eta, field
-
-
-def _potential(q, shape, ref, weights, abd, offset, pressure, phi):
-    dofs = q.reshape((12, phi.shape[-1]))
-    value = jnp.einsum("qijv,vk->qijk", shape, dofs)
-    field = fields(value[:, None], phi, jnp)
-    density = energy_density(field, ref[:, None, :], abd, offset, pressure)
-    if weights.ndim == 2:
-        return jnp.sum(weights * density)
-    return jnp.dot(weights, jnp.mean(density, axis=1))
-
-
-_force = jax.grad(_potential)
-_hessian = jax.vmap(
-    jax.vmap(jax.hessian(energy_density), in_axes=(0, None, None, None, None)),
-    in_axes=(0, 0, None, None, None),
-)
-
-
-def hessian(q, shape, ref, abd, offset, pressure, phi):
-    dofs = q.reshape((12, phi.shape[-1]))
-    value = jnp.einsum("qijv,vk->qijk", shape, dofs)
-    field = fields(value[:, None], phi, jnp)
-    return _hessian(field, ref, abd, offset, pressure).reshape((len(ref), phi.shape[-3], 18, 18))
-
-
-def blocks(H, shape, weights, phi):
-    """Meridian integrals for pairs of angular derivatives of order 0, 1 and 2."""
-    F = shape.reshape((-1, 9, 12))
-    # Differentiate the physical 18 entries once. Integrate the meridian
-    # products before projecting each pair of angular derivatives. This
-    # keeps high-dimensional nodal derivatives out of the JAX trace.
-    for i, (a, s) in enumerate([(0, 9), (9, 6), (15, 3)]):
-        for j, (b, t) in enumerate([(0, 9), (9, 6), (15, 3)][: i + 1]):
-            h = H[..., a : a + s, b : b + t]
-            left = F[:, None, :s, :].swapaxes(-1, -2)
-            products = left @ h @ F[:, None, :t, :]
-            if weights.ndim == 1:
-                v = jnp.sum(products * weights[:, None, None, None], axis=0)
-            else:
-                v = products * weights[..., None, None]
-                if phi.ndim == 3:
-                    v = jnp.sum(v, axis=0)
-            yield i, j, (v / len(phi) if weights.ndim == 1 else v)
-
-
-def _product(q, v, shape, ref, weights, abd, offset, pressure, phi):
-    def action(x):
-        return _force(x, shape, ref, weights, abd, offset, pressure, phi)
-
-    return jax.jvp(action, (q,), (v,))[1]
 
 
 # The 18 physical field entries divide into 9 values and meridional

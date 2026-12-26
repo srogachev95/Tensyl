@@ -10,6 +10,7 @@ from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.loss import bisect
 from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.analysis.signs import Sign
 from tensyl.shells.analysis.stability import Mode, _mode
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.system.fourier import FourierTangent, orders_tuple
@@ -36,6 +37,34 @@ class PathSample:
         return bool(self.nonpositive) if self.ratio is None else self.ratio <= 0.0
 
 
+@dataclass(frozen=True, slots=True)
+class _Sample:
+    distance: float
+    factor: float
+    residual: float
+    equilibrium_residual: float
+    nonpositive: tuple[int, ...] | None
+    sign: Sign | None
+    balance: float | None = None
+
+    @property
+    def failed(self):
+        return self.sign.failed if self.sign else bool(self.nonpositive)
+
+    def detail(self):
+        mode = self.sign.reading if self.sign else None
+        return PathSample(
+            self.distance,
+            self.factor,
+            self.residual,
+            self.equilibrium_residual,
+            self.nonpositive,
+            mode.ratio if mode else None,
+            mode.families if mode else (),
+            self.balance,
+        )
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class PathBuckling:
     """Two successive points in path order. Load itself can reverse inside the bracket."""
@@ -46,10 +75,19 @@ class PathBuckling:
     turn: PathPoint | None
     modes: tuple[Mode | CoupledStability, ...] = field(repr=False)
     work: tuple[tuple[float, float], ...]
-    samples: tuple[PathSample, ...] = field(repr=False)
+    _history: tuple[_Sample, ...] = field(repr=False)
     equilibrium_tolerance: float
     path_status: Status
     convergence: Convergence | None = None
+
+    @property
+    def sample_count(self) -> int:
+        return len(self._history)
+
+    @property
+    def samples(self) -> tuple[PathSample, ...]:
+        """Resolve intermediate modal readings only when the history is requested."""
+        return tuple(s.detail() for s in self._history)
 
     @property
     def increment(self):
@@ -66,7 +104,7 @@ class PathBuckling:
         if any(
             (p.equilibrium_residual if p.balance is None else p.balance)
             > self.equilibrium_tolerance
-            for p in self.samples
+            for p in self._history
         ):
             return Status.UNRESOLVED_EQUILIBRIUM
         if self.after is None:
@@ -100,9 +138,8 @@ class PathBuckling:
 @dataclass(slots=True)
 class _Trial:
     point: PathPoint
-    sample: PathSample
+    sample: _Sample
     operator: FourierTangent | CoupledTangent | CyclicTangent
-    check: CoupledStability | None
 
 
 def _controls(orders, cyclic, rtol, equilibrium_tolerance):
@@ -136,26 +173,24 @@ def first_loss(
             if angles is not None:
                 raise ValueError("Select angles only for a coupled Fourier equilibrium.")
             op = FourierTangent(state)
-            sample = PathSample(
+            sample = _Sample(
                 distance, point.factor, point.residual, point.residual, op.unstable(selected), None
             )
-            check = None
         else:
             op = operator(state, selected, angles, metric=metric)
             metric = op.metric
-            check = op.minimum(tolerance=1.0e-8)
-            sample = PathSample(
+            sign = Sign(state, op, selected, angles)
+            sample = _Sample(
                 distance,
                 point.factor,
                 point.residual,
-                check.equilibrium_residual,
+                sign.equilibrium_residual,
                 None,
-                check.ratio,
-                op.family_ratios,
+                sign,
                 balance,
             )
         samples.append(sample)
-        return _Trial(point, sample, op, check)
+        return _Trial(point, sample, op)
 
     left = evaluate(path.points[0], 0.0)
     if left.sample.failed:
@@ -195,7 +230,7 @@ def first_loss(
     turn = None
     if left.point.load_rate * right.point.load_rate <= 0.0:
         turn = branch.turn(origin, end, path.tolerance, path.max_iterations)
-    if right.check is None:
+    if right.sample.sign is None:
         assert isinstance(left.operator, FourierTangent) and isinstance(
             right.operator, FourierTangent
         )
@@ -205,8 +240,9 @@ def first_loss(
         work = tuple((mode.lower_work, mode.upper_work) for mode in modes)
     else:
         assert isinstance(left.operator, (CoupledTangent, CyclicTangent))
-        work = ((left.operator.work(right.check), right.check.ratio),)
-        modes = (right.check,)
+        check = right.sample.sign.resolve(right.operator)
+        work = ((left.operator.work(check), check.ratio),)
+        modes = (check,)
     return PathBuckling(
         selected, left.point, right.point, turn, modes, work, tuple(samples), limit, path.status
     )

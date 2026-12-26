@@ -9,6 +9,23 @@ from scipy.sparse import csc_matrix
 from tensyl.shells.system.spans import Partition, scatter
 
 
+def test_many_ring_coordinates_check_both_interior_and_schur_sign(monkeypatch):
+    from tensyl.shells.system import spans
+
+    def unexpected(*args):
+        pytest.fail("A 416-coordinate ring block fits the direct sign check.")
+
+    monkeypatch.setattr(spans, "smallest", unexpected)
+    p = Partition((np.array([0]),), np.arange(1, 417))
+    a = np.eye(417)
+    a[0, 1] = a[1, 0] = 0.5
+    assert p.positive(csc_matrix(a))
+    a[1, 1] = 0.1
+    assert not p.positive(csc_matrix(a))
+    a[0, 0], a[1, 1] = -1.0, 1.0
+    assert not p.positive(csc_matrix(a))
+
+
 @pytest.mark.parametrize("order", [0, 1, 6])
 def test_three_ends_keep_same_orientation_contributions(order):
     rng = np.random.default_rng(75)

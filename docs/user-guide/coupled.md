@@ -333,7 +333,16 @@ order's fraction of **reference elastic** work. Order four carries the
 largest share here. `check.at(theta)` reconstructs the nodal displacement
 vector normalized by its largest absolute real Fourier coefficient.
 
-Tensyl forms a narrow reference band for each wave and factors it by
+When the two stiffness bands and their factor fit in 1 GiB, Tensyl
+solves directly in each requested space. It factors \(K(q)-sK_0\)
+with a shift \(s\) below the least work ratio and searches the inverse
+problem. A second positive factorization gives `check.bound`, a lower
+bound on the ratio in **this space**. It says nothing about omitted
+orders or an imbalance in the equilibrium. The denominator uses the
+unloaded acreage stiffness throughout, including under the lands.
+
+Larger problems use products and return `bound=None`. Tensyl forms
+a narrow reference band for each wave and factors it by
 Cholesky. Let \(T\) apply the inverse adjoint of these factors, including
 boundary constraints and the factor \(\sqrt{2}\) for sine and cosine
 normalization. Then \(T^T K_0 T=I\). The symmetric eigensolver requests
@@ -346,8 +355,8 @@ matrix to the independent perturbations in every copy. A tapered
 [land](lands.md) uses its own angle at each meridian station.
 
 The matrices belong to one equilibrium. Above 128 MiB of retained
-stiffness per operator, Tensyl uses directional differentiation of
-the residual instead. This limit excludes the mesh, solver workspace
+stiffness per operator, Tensyl evaluates the element tangents as it
+applies them. This limit excludes the mesh, solver workspace
 and compiled kernels. Tests compare the two products and check work
 against direct assembly including pole constraints. For an axisymmetric load the tests compare both sides
 of a pressure instability with the independent [order scan](stability.md).
@@ -358,7 +367,7 @@ On a diagonal test with spectrum zero followed by 359 values evenly
 spaced from 0.03 through 1.8, a one-vector search with relative
 tolerance \(10^{-7}\) returned 0.03. Its eigenpair residual was small.
 A similar omission occurred near a turning point of a six-land tube.
-Tensyl subtracts twice the identity in the unloaded acreage metric
+The matrix-free search subtracts twice the identity in the unloaded acreage metric
 during the smallest-eigenvalue iteration. This moves the critical
 eigenvalue near −2 while preserving ordering and eigenvectors. The
 reciprocal linear problem adds twice its sampled operator scale when
@@ -367,7 +376,7 @@ Always evaluate the final work and residual on the original operator.
 
 The spectrum of a lightly loaded panel can be tightly grouped near
 the unloaded ratio of one. If a restarted iteration stalls with at
-most 256 free coordinates, Tensyl retries with space for the entire
+most 768 free coordinates, Tensyl retries with space for the entire
 basis. A six-element barrel with one loaded arc checks this result
 against a dense symmetric eigensolve. When a stability check still
 fails, a sweep retains the service probes and marks that row as
@@ -501,9 +510,16 @@ witness. `"no_loss_sampled"` carries no multiplier.
 Supply `cyclic=True` to `model.buckling(...)` on a repeated Fourier
 model or `path.buckling(...)` after continuation. Then `angles` counts
 points per equilibrium sector, as in `cyclic_stability`. The solver
-reuses the elastic factors for each phase. The eigenproblem in each
-family is solved independently at each load sample. Inspect
-`sample.family_ratios` for the pairs of phase index and work ratio.
+reuses the elastic factors for each phase. Within the band storage
+limit, one Cholesky test per family gives the sign at each sample.
+Tensyl solves for the mode at the bracket. A family too large for
+the direct check needs an iterative solve to establish its sign.
+
+Use `result.sample_count` to count points. Reading `result.samples`
+also solves for any outstanding modes and retains their readings.
+Inspect `sample.family_ratios` for the pairs of phase index and work
+ratio. Automatic refinement requests this history to compare families
+as the test space grows.
 
 The reported `orders` cover the requested test space. Each witness
 contains its family's orders plus a constant column, so use `mode.at`

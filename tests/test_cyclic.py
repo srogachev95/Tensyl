@@ -5,11 +5,12 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
-from tensyl.shells.analysis.cyclic import blocks
+pytest.importorskip("numba")
+from tensyl.shells.analysis.cyclic import CyclicTangent, blocks
 from tensyl.shells.analysis.matrix_free import CoupledTangent
 from tensyl.shells.element import harmonics
 from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system import families
 
 METAL = ts.IsotropicMaterial(70e9, 0.3, density=2700)
 SKIN = ts.prepare(ts.Skin(material=METAL, thickness=0.006))
@@ -74,6 +75,71 @@ def test_spherical_poles_odd_sector_count_and_sparse_trial_orders():
         .solve(ts.Case(name="sphere", pressure=30000))
     )
     compare(s, (0, 1, 2, 3, 5, 6, 8, 10, 11), 10, uncached=False)
+
+
+@pytest.mark.parametrize("force, positive", [(-9e6, True), (-13e6, False)])
+def test_joint_arc_and_lands_before_and_after_a_loss(force, positive, monkeypatch):
+    def plate(t):
+        return ts.prepare(ts.Skin(material=ts.IsotropicMaterial(70e9, 0.0), thickness=t))
+
+    parts = {
+        name: ts.Shell(surface=ts.Cylinder(1.0, 1.5), section=plate(t), elements=3)
+        for name, t in (("aft", 0.006), ("front", 0.009))
+    }
+    base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    land = ts.Land(section=plate(0.009), count=3, width=0.2, angle=-0.13)
+    arcs = ts.Pattern(count=3, span=0.35, angle=0.17)
+    load = ts.RingLoad(at=ts.Joint("aft", "front"), pattern=arcs, cosine=(120, 10, 5))
+    model = base.with_regions({"aft": (land,)}).fourier(orders=(0, 3), loads=[load])
+    state = model.solve(ts.Case(name="compression", axial_force=force, caps=True), loads=[load])
+    full = CoupledTangent(state, range(9), angles=27)
+    cyclic = CyclicTangent(state, range(9), angles=9)
+    # Widening the trial basis reveals both an asymmetric loss and
+    # an equilibrium error. These ratios test the same discrete tangent.
+    assert state.positive_definite and full.equilibrium_residual > 1e-3
+    assert cyclic.equilibrium_residual == pytest.approx(full.equilibrium_residual, abs=1e-10)
+    direct = full.minimum(tolerance=1e-8, near=None)
+    assert direct.bound is not None and direct.bound < direct.ratio
+    assert (direct.ratio > 0) is positive and direct.dominant_order == 8
+    assert full.positive() is positive and cyclic.positive() is positive
+    assert all(op.products == 0 for op in cyclic.operators.values())
+    split = cyclic.minimum(tolerance=1e-8, near=None)
+    assert split.bound is not None and split.bound < split.ratio
+    assert split.ratio == pytest.approx(direct.ratio, abs=1e-7)
+    ratios = dict(cyclic.family_ratios)
+    # A cache folded onto one equilibrium sector is valid for
+    # products but the unrestricted band needs the full angular grid.
+    full.prepare()
+    assert full.minimum(near=direct).ratio == pytest.approx(direct.ratio, abs=1e-7)
+    monkeypatch.setattr(families, "band_bytes", lambda *a, **kw: 1024**3 + 1)
+    assert full.positive() is None and cyclic.positive() is None
+    for op in (full, cyclic):
+        iterative = op.minimum(tolerance=1e-8)
+        assert iterative.bound is None
+        assert iterative.ratio == pytest.approx(direct.ratio, abs=1e-7)
+        assert iterative.residual < 1e-7
+    assert dict(cyclic.family_ratios) == pytest.approx(ratios, abs=1e-7)
+
+
+def test_sparse_enriched_trial_keeps_an_alternating_edge_mode():
+    shell = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=SKIN, elements=3)
+    base = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    land = ts.Land(section=LAND, width=0.10, count=4, angle=0.12)
+    model = base.with_regions({"b": (land,)}).fourier(orders=(0, 4), enrichment="fixed")
+    orders = (0, 1, 4)
+    state = model.solve(ts.Case(name="compression", axial_force=-2e6))
+    report = state.cyclic_stability(orders=orders)
+    split = CyclicTangent(state, orders)
+    full = CoupledTangent(state, orders, angles=4 * report.angles)
+    assert sum(op.metric.size for op in split.operators.values()) == full.metric.size
+    assert report.governing.ratio == pytest.approx(full.minimum().ratio, abs=1e-7)
+    # No order two was requested. The edge columns still admit an
+    # alternating mode. Its zero constant slot cannot identify its phase.
+    assert report.table()["orders"].to_list() == [[0, 4], [1], []]
+    edge = report.modes[2]
+    assert edge.edge_fraction == 1.0
+    np.testing.assert_allclose(edge.at(np.pi / 2), -edge.at(0.0), atol=1e-10)
+    assert split.work(edge) == pytest.approx(edge.ratio, abs=1e-10)
 
 
 def test_governing_phase_can_break_the_repeat_and_matches_full_operator():

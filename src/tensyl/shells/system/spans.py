@@ -126,10 +126,15 @@ class Partition:
         """Test all physical coordinates, including modes with zero ring motion."""
         if not symmetric(a):
             raise ValueError("Nonsymmetric pressure work needs a divergence check.")
-        if len(self.rings) > 256:
+        # The sign check needs no back substitution. A 512 by 512
+        # Schur block costs 2 MiB in real arithmetic. Keep the sparse
+        # search for larger junctions and unusually long spans.
+        n = len(self.rings)
+        link_bytes = max(map(len, self.inside), default=0) * n * a.dtype.itemsize
+        if n > 512 or (n > 256 and 2 * link_bytes > 128 * 1024**2):
             return smallest(a)[0] > 0
         try:
-            S, _, _ = self.reduce(a)
+            S, _, _ = self.reduce(a.tocsc())
             if S.size:
                 np.linalg.cholesky(S)
         except np.linalg.LinAlgError:

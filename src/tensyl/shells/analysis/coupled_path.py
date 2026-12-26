@@ -13,6 +13,7 @@ from tensyl.shells.analysis.capability import verdict
 from tensyl.shells.analysis.cyclic import CyclicTangent
 from tensyl.shells.analysis.loss import bracket, combine
 from tensyl.shells.analysis.matrix_free import CoupledStability, CoupledTangent
+from tensyl.shells.analysis.signs import Sign
 from tensyl.shells.drawing.loads import Case, RingAction, RingLoad
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.system.fourier import orders_tuple
@@ -31,6 +32,27 @@ class StabilitySample:
     solve_residual: float
     family_ratios: tuple[tuple[int, float], ...]
     balance: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Sample:
+    factor: float
+    solve_residual: float
+    balance: float | None
+    sign: Sign
+
+    def detail(self) -> StabilitySample:
+        mode = self.sign.reading
+        return StabilitySample(
+            self.factor,
+            mode.ratio,
+            mode.residual,
+            self.sign.equilibrium_residual,
+            mode.dominant_order,
+            self.solve_residual,
+            mode.families,
+            self.balance,
+        )
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -53,7 +75,7 @@ class CoupledBuckling:
     lower_check: CoupledStability = field(repr=False)
     upper_check: CoupledStability | None = field(repr=False)
     lower_work: float | None
-    samples: tuple[StabilitySample, ...] = field(repr=False)
+    _history: tuple[_Sample, ...] = field(repr=False)
     rejected: tuple[tuple[float, str], ...] = field(repr=False)
     equilibrium_tolerance: float
     tolerance: float
@@ -77,9 +99,18 @@ class CoupledBuckling:
         )
 
     @property
+    def sample_count(self) -> int:
+        return len(self._history)
+
+    @property
+    def samples(self) -> tuple[StabilitySample, ...]:
+        """Resolve intermediate modal readings only when the history is requested."""
+        return tuple(s.detail() for s in self._history)
+
+    @property
     def max_residual(self) -> float:
         """Maximum Newton residual on the retained equilibrium harmonics."""
-        return max(sample.solve_residual for sample in self.samples)
+        return max(sample.solve_residual for sample in self._history)
 
     @property
     def status(self) -> Status:
@@ -87,9 +118,9 @@ class CoupledBuckling:
         if self.convergence and not self.convergence.resolved:
             return Status.UNRESOLVED_HARMONICS
         if any(
-            (s.equilibrium_residual if s.balance is None else s.balance)
+            (s.sign.equilibrium_residual if s.balance is None else s.balance)
             > self.equilibrium_tolerance
-            for s in self.samples
+            for s in self._history
         ):
             return Status.UNRESOLVED_EQUILIBRIUM
         if self.upper_check is None:
@@ -108,7 +139,7 @@ class CoupledBuckling:
 @dataclass(frozen=True, slots=True)
 class _Point:
     solution: Solution
-    check: CoupledStability
+    sign: Sign
     tangent: CoupledTangent | CyclicTangent
 
 
@@ -174,25 +205,17 @@ def scan(
         balance = audit(factor, solution) if audit else None
         tangent = operator(solution, orders, angles, metric=metric)
         metric = tangent.metric
-        check = tangent.minimum(tolerance=1.0e-8)
-        samples.append(
-            StabilitySample(
-                factor,
-                check.ratio,
-                check.residual,
-                check.equilibrium_residual,
-                check.dominant_order,
-                solution.residual,
-                tangent.family_ratios,
-                balance,
-            )
-        )
-        return _Point(solution, check, tangent), check.ratio <= 0.0
+        sign = Sign(solution, tangent, orders, angles)
+        samples.append(_Sample(factor, solution.residual, balance, sign))
+        return _Point(solution, sign, tangent), sign.failed
 
     lo, hi, left, right, _, rejected = bracket(test, max_factor, intervals, rtol)
+    lower = left.sign.resolve(left.tangent)
+    upper = None
     work = None
     if right is not None:
-        work = left.tangent.work(right.check)
+        upper = right.sign.resolve(right.tangent, near=lower)
+        work = left.tangent.work(upper)
     return CoupledBuckling(
         orders,
         preload,
@@ -203,8 +226,8 @@ def scan(
         hi,
         left.solution,
         right.solution if right is not None else None,
-        left.check,
-        right.check if right is not None else None,
+        lower,
+        upper,
         work,
         tuple(samples),
         rejected,

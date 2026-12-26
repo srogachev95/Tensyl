@@ -90,7 +90,12 @@ The nonlinear solves within a group run individually.
 At 40 and 320 elements, sparse direct corrections took about 0.07 and
 0.46 ms, compared with 0.65 and 1.35 ms for span elimination. The
 solver uses direct corrections through 2,048 free coordinates. It retains
-the separate interior and ring checks for stability. Setup, JAX compilation
+the separate interior and ring checks for stability. The sign test first
+factors each shell interior, then the condensed stiffness on up to 512
+ring coordinates. Above 256 ring coordinates, it also checks that two
+dense coupling arrays fit in 128 MiB. Beyond either limit it searches
+the full sparse matrix for its least eigenvalue. A mode confined to
+one interior can still govern. Setup, JAX compilation
 and each complete capability search have different costs. These timings
 are observations on one machine. Use the scripts on the target hardware
 before estimating an optimization campaign.

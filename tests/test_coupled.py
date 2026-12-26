@@ -8,7 +8,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 R = 2.0
 L = 16.0
 T = 0.01
@@ -337,3 +337,39 @@ def test_zero_mode_is_not_lost_to_a_well_resolved_second_eigenvalue():
         )
         assert abs(v[0]) == pytest.approx(1.0, abs=1.0e-10)
         assert abs(v @ (op @ v)) < 1.0e-12
+
+
+def test_previous_tensile_mode_cannot_hide_a_lower_compression_mode():
+    from tensyl.shells.analysis.matrix_free import CoupledTangent
+
+    model = beam(6).fourier(orders=(0, 2))
+    tension = model.solve(ts.Case(name="tension", axial_force=2e6))
+    prior = tension.stability(orders=range(7))
+    compression = model.solve(ts.Case(name="compression", axial_force=-2e6))
+    tangent = CoupledTangent(compression, range(7))
+    warm = tangent.minimum(near=prior)
+    cold = tangent.minimum()
+    assert prior.dominant_order == 6 and warm.dominant_order == cold.dominant_order == 4
+    assert tangent.work(prior) > cold.ratio
+    assert warm.bound is not None and warm.bound < cold.ratio
+    assert warm.ratio == pytest.approx(cold.ratio, abs=1e-7)
+    assert warm.residual < 1e-7
+
+
+def test_four_pad_stage_sign_agrees_with_dense_tangent_ratio():
+    from scipy.linalg import eigvalsh
+
+    from tensyl.shells.analysis.spectrum import Spectrum
+    from tests.test_pads import sleeve
+
+    # Pad springs act on relative motions at the offset joint. Keep
+    # those coordinates in both members of the constrained pencil.
+    stage, _ = sleeve(0.23)
+    model = stage.fourier(range(3))
+    reference = Spectrum(model.solve()).block(0).K.toarray()
+    for force, positive in ((-1e6, True), (-10e6, False)):
+        state = model.solve(loads=[ts.Action("b.end", axial=force)])
+        current = Spectrum(state).block(0).K.toarray()
+        ratio = eigvalsh(current, reference, subset_by_index=(0, 0))[0]
+        assert bool(ratio > 0) is positive
+        assert state.stability(orders=range(3)).positive_definite is positive

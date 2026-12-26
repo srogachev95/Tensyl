@@ -9,13 +9,11 @@ unrestricted comparisons in the coupled shell guide.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import gcd
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
@@ -24,11 +22,12 @@ from tensyl.shells.analysis.matrix_free import (
     CoupledTangent,
     ModalCoordinates,
     minimum,
+    positive,
 )
 from tensyl.shells.element import harmonics
-from tensyl.shells.element.kernel import energy_density
 from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system import families
 from tensyl.shells.system.fourier import orders_tuple, restriction
 
 if TYPE_CHECKING:
@@ -89,49 +88,6 @@ class CyclicStability:
         )
 
 
-def _basis(orders, theta, repeats, k):
-    """Phase quadrature for one nonzero residue pair on an arbitrary sector grid."""
-    b = harmonics.basis(orders, theta)
-    b[..., 0] = 0.0
-    if 2 * k == repeats:
-        # Alternating sign. Second variation has the same value on every sector.
-        return np.expand_dims(b, axis=-4)
-    signs = np.where(np.asarray(orders[1:]) % repeats == k, 1.0, -1.0)
-    quadrature = np.zeros_like(b)
-    quadrature[..., 1::2] = -signs * b[..., 2::2]
-    quadrature[..., 2::2] = signs * b[..., 1::2]
-    # Average of cos² or sin² over the R rotations is one half.
-    return np.stack((b, quadrature), axis=-4) / np.sqrt(2.0)
-
-
-def _directional(q, v, shape, ref, weights, abd, thermal, p, phi, basis):
-    """Uncached second variation. Trial and equilibrium spaces have different sizes."""
-
-    def physical(data, values):
-        a = jnp.einsum("qijv,vw->qijw", shape, data.reshape(12, -1))
-        return harmonics.fields(a[:, None], values, jnp)
-
-    state = physical(q, phi)
-
-    def energy(a):
-        # basis has axes (meridian point, phase, angle, derivative, wave)
-        # or just (phase, angle, derivative, wave) for a fixed arc.
-        values = jnp.moveaxis(basis, 0, 1) if basis.ndim == 5 else basis[:, None]
-        field = state + physical(a, values)
-        density = energy_density(field, ref[:, None, :], abd, thermal, p)
-        if weights.ndim == 2:
-            return jnp.sum(weights * density)
-        return jnp.dot(weights, jnp.mean(density, axis=-1).sum(axis=0))
-
-    return jax.jvp(jax.grad(energy), (jnp.zeros_like(v),), (v,))[1]
-
-
-_PRODUCTS = (
-    jax.jit(jax.vmap(_directional, in_axes=(0, 0, 0, 0, 0, 0, 0, 0, None, None))),
-    jax.jit(jax.vmap(_directional)),
-)
-
-
 @dataclass(slots=True)
 class _Direct:
     local: np.ndarray
@@ -139,10 +95,7 @@ class _Direct:
     basis: np.ndarray
 
     def product(self, v):
-        with jax.enable_x64():
-            return np.asarray(
-                _PRODUCTS[self.basis.ndim == 6](self.local, v, *self.args, self.basis)
-            )
+        return tangent_action.phase_product(self.local, v, self.args, self.basis)
 
 
 def _term(local, args, basis, cached):
@@ -162,12 +115,9 @@ class _Block(ModalCoordinates, LinearOperator):
         repeats = state.model.repeats
         if metric is not None and state.case.axial_force and 1 in orders:
             restriction(base, state.case, 1)
-        self.space = (
-            zero.space.extend(
-                self.orders, zero.angles * repeats, 1, cutoff=zero.space.cutoff, phase=k
-            )
-            if zero.space.knots
-            else None
+        self._zero = zero
+        self.space = zero.space.extend(
+            self.orders, zero.angles * repeats, 1, cutoff=zero.space.cutoff, phase=k
         )
         self.metric = (
             Metric(base, state.case, self.orders, omit_constant=True, space=self.space)
@@ -182,11 +132,7 @@ class _Block(ModalCoordinates, LinearOperator):
         theta = zero.space.theta
 
         def projected(a):
-            return (
-                self.space.phases(a, repeats, k)
-                if self.space
-                else _basis(self.orders, a, repeats, k)
-            )
+            return self.space.phases(a, repeats, k)
 
         basis = projected(theta)
         self.joint = None
@@ -212,6 +158,9 @@ class _Block(ModalCoordinates, LinearOperator):
             self.strips.append((span, terms))
         super().__init__(np.dtype(float), (self.metric.size,) * 2)
 
+    def bands(self, *, current_only=False):
+        return self._zero.bands(space=self.space, current_only=current_only)
+
     def _matvec(self, x):
         self.products += 1
         q = self.metric.expand(x.ravel())
@@ -234,10 +183,13 @@ def blocks(state, orders, angles, *, metrics=None):
         raise ValueError("Use stability() for an equilibrium without rotational repetition.")
     orders = tuple(sorted(orders_tuple(orders)))
     harmonics.columns(state.model.orders, orders)
-    groups = {}
-    for n in orders:
-        k = min(n % repeats, (-n) % repeats)
-        groups.setdefault(k, []).append(n)
+    groups = families.split(orders, repeats)
+    if state.model.space.knots:
+        # Translated edges still span phases that have no ordinary
+        # wave in a sparse request. Keep the requested period.
+        repeat = gcd(*orders)
+        for k in range(1, repeats // repeat // 2 + 1):
+            groups.setdefault(k * repeat, ())
     required = max(state.model.angles, 2 * (orders[-1] + state.model.orders[-1]) // repeats + 1)
     if angles is None:
         angles = required
@@ -272,19 +224,29 @@ class CyclicTangent:
         self.metric = {k: op.metric for k, op in self.operators.items()}
         self.zoned = bool(state.model.regions)
         self.family_ratios = ()
+        self.equilibrium_residual = self.operators[0].equilibrium_residual
 
-    def minimum(self, *, tolerance, max_iterations=200):
+    def positive(self) -> bool | None:
+        """Test every family without retaining its bands or recovering a mode."""
+        signs = [positive(op) for op in self.operators.values()]
+        return None if None in signs else all(signs)
+
+    def minimum(self, *, tolerance, max_iterations=200, near=None):
         modes = {
-            k: minimum(op, tolerance, max_iterations, self.zoned, family=True)
+            k: minimum(op, tolerance, max_iterations, self.zoned, family=True, near=near)
             for k, op in self.operators.items()
         }
         self.family_ratios = tuple((k, q.ratio) for k, q in modes.items())
-        return min(modes.values(), key=lambda q: q.ratio)
+        winner = min(modes.values(), key=lambda q: q.ratio)
+        # A lower bound for the whole trial space needs one for
+        # every family, including any that required iteration.
+        bounds = [q.bound for q in modes.values() if q.bound is not None]
+        bound = min(bounds) if len(bounds) == len(modes) else None
+        return replace(winner, bound=bound)
 
     def work(self, witness):
         """Use the family of the upper witness even after an exchange of minima."""
-        n = witness.dominant_order
-        k = min(n % self.repeats, (-n) % self.repeats)
+        k = witness._space.phase
         operator = self.operators[k]
         if operator.orders != witness.orders:
             raise ValueError("Keep the same Fourier orders on both sides of the bracket.")

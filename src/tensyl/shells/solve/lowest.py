@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.linalg import cholesky_banded, get_blas_funcs
-from scipy.sparse.linalg import ArpackError, LinearOperator, eigsh
+from scipy.sparse.linalg import ArpackError, ArpackNoConvergence, LinearOperator, eigsh
 
 dsbmv, dtbmv, dtbsv = get_blas_funcs(("sbmv", "tbmv", "tbsv"), dtype=float)
 
@@ -76,6 +76,26 @@ class _Shifted(LinearOperator):
         return dtbsv(d, self.L, _product(self.B, right), lower=1, overwrite_x=1)
 
 
+def _largest(op, v, tolerance, max_iterations):
+    # Near the unloaded state many modes have nearly equal work.
+    # Allow a wider restart space before declaring the search unresolved.
+    # Small systems can afford an unrestarted solve (at most 4.5 MiB).
+    n = len(v)
+    wide = min(n, 72, max(12, (64 * 1024**2) // v.nbytes))
+    sizes = [min(12, n), wide]
+    if n <= 768:
+        sizes.append(n)
+    for size in dict.fromkeys(sizes):
+        try:
+            _, vectors = eigsh(
+                op, k=1, which="LA", ncv=size, v0=v, tol=tolerance * 0.1, maxiter=max_iterations
+            )
+            return vectors[:, 0]
+        except ArpackNoConvergence:
+            if size == sizes[-1]:
+                raise
+
+
 def _lanczos(L, B, start, tolerance, max_iterations):
     n = L.shape[1]
     d = len(L) - 1
@@ -86,12 +106,10 @@ def _lanczos(L, B, start, tolerance, max_iterations):
     if n == 1:
         return np.ones(1), 0
     try:
-        _, vectors = eigsh(
-            op, k=1, which="LA", ncv=min(12, n), v0=v, tol=tolerance * 0.1, maxiter=max_iterations
-        )
+        vector = _largest(op, v, tolerance, max_iterations)
     except ArpackError as exc:
         raise ArithmeticError("The shifted band search did not converge.") from exc
-    return dtbsv(d, L, vectors[:, 0], lower=1, trans=1), op.products
+    return dtbsv(d, L, vector, lower=1, trans=1), op.products
 
 
 def _check(A, B, v, reference):

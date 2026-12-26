@@ -3,14 +3,50 @@
 import numpy as np
 from scipy.linalg import cholesky_banded, get_blas_funcs
 
+from tensyl.core.compiled import jit
 from tensyl.shells.element import harmonics
 from tensyl.shells.system.band import Band
 from tensyl.shells.system.fourier import evaluate, polynomial, restriction
 
-dtbsv = get_blas_funcs("tbsv", dtype=np.float64)
-ztbsv = get_blas_funcs("tbsv", dtype=np.complex128)
 dtbmv = get_blas_funcs("tbmv", dtype=np.float64)
 ztbmv = get_blas_funcs("tbmv", dtype=np.complex128)
+
+
+@jit
+def _triangular(L, x, transpose):
+    # Lower band stored by column. For the adjoint solve the current
+    # entry is final before it updates the rows below it.
+    n, width = L.shape
+    if transpose:
+        for j in range(n - 1, -1, -1):
+            value = x[j]
+            for d in range(1, min(width, n - j)):
+                value -= L[j, d].conjugate() * x[j + d]
+            x[j] = value / L[j, 0].real
+    else:
+        for j in range(n):
+            x[j] /= L[j, 0].real
+            for d in range(1, min(width, n - j)):
+                x[j + d] -= L[j, d] * x[j]
+
+
+@jit
+def _apply(q, constant, waves, extra, transpose):
+    _triangular(constant, q[:, 0], transpose)
+    x = np.empty(len(q), dtype=np.complex128)
+    for j in range(len(waves)):
+        c = 1 + j * 2
+        for i in range(len(q)):
+            x[i] = complex(q[i, c], -q[i, c + 1])
+        _triangular(waves[j], x, transpose)
+        for i in range(len(q)):
+            q[i, c] = np.sqrt(2.0) * x[i].real
+            q[i, c + 1] = -np.sqrt(2.0) * x[i].imag
+    if extra is not None:
+        tail = q[:, 1 + 2 * len(waves) :]
+        y = tail.flatten()
+        _triangular(extra, y, transpose)
+        tail[:] = y.reshape(tail.shape)
 
 
 class Metric:
@@ -28,6 +64,8 @@ class Metric:
         self.columns = self.core if space is None else space.width
         self.raw = (m.size, self.columns)
         self.blocks = []
+        self.waves = np.empty((len(orders) - 1, m.size, base._band.width), complex)
+        self.ties = []
         free = np.ones(self.raw, dtype=bool)
         for j, n in enumerate(orders):
             conditions = restriction(base, case, n)
@@ -35,7 +73,13 @@ class Metric:
             L = cholesky_banded(band, lower=True, check_finite=True)
             c = 2 * j - 1 if j else 0
             free[conditions.fixed, c : c + (2 if j else 1)] = False
-            self.blocks.append((conditions, np.asfortranarray(L)))
+            if j:
+                self.waves[j - 1] = L.T
+                L = self.waves[j - 1].T
+                for a, b, ratio in conditions.ties:
+                    self.ties.append((c, a, b, ratio.imag))
+            self.blocks.append(L)
+        self.constant = self.blocks[0].T
         self.extra = None
         if space is not None and space.knots:
             # Every added function is L2-orthogonal to the retained waves.
@@ -58,16 +102,10 @@ class Metric:
     def expand(self, v):
         q = np.zeros(self.raw)
         q[self.free] = v
-        for j, (bc, L) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                x = ztbsv(len(L) - 1, L, q[:, c] - 1j * q[:, c + 1], lower=1, trans=2)
-                x = bc.expand(x) * np.sqrt(2.0)
-                q[:, c] = x.real
-                q[:, c + 1] = -x.imag
-            else:
-                q[:, 0] = dtbsv(len(L) - 1, L, q[:, 0], lower=1, trans=1)
-        self._tail(q, 1)
+        _apply(q, self.constant, self.waves, self.extra.T if self.extra is not None else None, True)
+        for c, a, b, r in self.ties:
+            q[b, c] = r * q[a, c + 1]
+            q[b, c + 1] = -r * q[a, c]
         return q
 
     def reduce(self, amplitude):
@@ -76,7 +114,7 @@ class Metric:
         # Pole ties have already been condensed into the free stiffness.
         # Drop their dependent values before multiplying by its factor.
         q[~self.free] = 0.0
-        for j, (_, L) in enumerate(self.blocks):
+        for j, L in enumerate(self.blocks):
             if j:
                 c = 2 * j - 1
                 x = ztbmv(len(L) - 1, L, q[:, c] - 1j * q[:, c + 1], lower=1, trans=2)
@@ -89,35 +127,20 @@ class Metric:
             z[:] = dtbmv(len(L) - 1, L, z.ravel(), lower=1, trans=1).reshape(z.shape)
         return q[self.free]
 
-    def _tail(self, q, trans):
-        L = self.extra
-        if L is not None:
-            z = q[:, self.core :]
-            z[:] = dtbsv(len(L) - 1, L, z.ravel(), lower=1, trans=trans).reshape(z.shape)
-
     def constrain(self, w, *, keep_fixed=False):
         w = w.copy()
-        for j, (bc, _) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                for a, b, ratio in bc.ties:
-                    w[a, c + 1] += ratio.imag * w[b, c]
-                    w[a, c] -= ratio.imag * w[b, c + 1]
+        for c, a, b, r in self.ties:
+            w[a, c + 1] += r * w[b, c]
+            w[a, c] -= r * w[b, c + 1]
         if not keep_fixed:
             w[~self.free] = 0.0
         return w
 
     def adjoint(self, w):
         y = self.constrain(w)
-        for j, (_, L) in enumerate(self.blocks):
-            if j:
-                c = 2 * j - 1
-                x = np.sqrt(2.0) * ztbsv(len(L) - 1, L, y[:, c] - 1j * y[:, c + 1], lower=1)
-                y[:, c] = x.real
-                y[:, c + 1] = -x.imag
-            else:
-                y[:, 0] = dtbsv(len(L) - 1, L, y[:, 0], lower=1)
-        self._tail(y, 0)
+        _apply(
+            y, self.constant, self.waves, self.extra.T if self.extra is not None else None, False
+        )
         return y[self.free]
 
     def squares(self, v):

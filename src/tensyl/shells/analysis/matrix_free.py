@@ -1,4 +1,4 @@
-"""Matrix-free curvature of the total potential about a bent equilibrium."""
+"""Tangent work about a bent equilibrium, by lower bands or matrix-free products."""
 
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
+from tensyl.shells.solve.lowest import lowest
 from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import action as tangent_action
+from tensyl.shells.system import families, fourier
 from tensyl.shells.system.angular import Angular
 from tensyl.shells.system.fourier import orders_tuple, restriction
 from tensyl.shells.system.projection import Projection
@@ -93,9 +95,10 @@ class HarmonicShape:
 class CoupledStability(HarmonicShape):
     """Lowest computed ratio of current to unstressed elastic tangent work.
 
-    A negative ratio witnesses instability. Positive Ritz values are
-    estimates in the tested space. Check the residual on that wider
-    space before treating the input as an equilibrium.
+    A negative ratio witnesses instability. A finite bound gives a
+    lower bound on the ratio in the tested space. Matrix-free iteration
+    supplies no bound. Check the residual on that wider space before
+    treating the input as an equilibrium.
     """
 
     orders: tuple[int, ...]
@@ -111,6 +114,7 @@ class CoupledStability(HarmonicShape):
     _local: np.ndarray | None = field(repr=False)
     convergence: Convergence | None = None
     _space: Angular | None = field(default=None, repr=False)
+    bound: float | None = None
 
 
 class ModalCoordinates:
@@ -324,12 +328,14 @@ def extremal_vector(operator, *, largest, scale, start, tolerance, max_iteration
 
 
 class CoupledTangent(TrialSpace, LinearOperator):
-    """Apply Tᵀ K(current) T, with no global pairwise harmonic matrix."""
+    """Apply Tᵀ K(current) T or assemble its constrained physical pencil."""
 
     def __init__(self, state: Solution, orders, angles=None, *, metric=None, cutoff=None):
         if state.geometry != "nonlinear":
             raise ValueError("Use a nonlinear equilibrium before testing stability.")
         super().__init__(state, orders, angles, metric=metric, cutoff=cutoff)
+        self._base = state.model.base if state.model.coupled else state.model
+        self._case = state.case
         LinearOperator.__init__(self, np.dtype(float), (self.metric.size,) * 2)
 
     family_ratios: tuple[tuple[int, float], ...] = ()
@@ -364,24 +370,68 @@ class CoupledTangent(TrialSpace, LinearOperator):
         )
         return self.metric.adjoint(self._scatter(actions))
 
-    def minimum(self, *, tolerance: float = 1.0e-7, max_iterations: int = 200) -> CoupledStability:
-        self.prepare()
-        return minimum(self, tolerance, max_iterations, bool(self._projection.strips))
+    def bands(self, *, current_only=False, space=None):
+        """Constrain a trial family to the same free motion as the acreage metric."""
+        space = self.space if space is None else space
+        band = self._base._band
+        if families.band_bytes(band.size, space.width, span=band.width) > 1024**3:
+            return None
+        fixed, ties = families.constraints(
+            self._base, self._case, space, omit_constant=bool(space.phase)
+        )
+        # A folded cache repeats the Hessian over several sectors. Band
+        # assembly pairs each basis row with its own integration weight.
+        return tangent_action.bands(
+            self._projection,
+            self.local,
+            self.args,
+            self._temperature,
+            self._base._args(self._case, 0.0),
+            self._indices,
+            space,
+            fixed,
+            ties,
+            joint=self.joint,
+            force=self.raw,
+            cache=self._action if self._copies == 1 else None,
+            acreage=True,
+            current_only=current_only,
+        )
+
+    def positive(self) -> bool | None:
+        """Test the tangent sign without computing a mode if the band fits."""
+        return positive(self)
+
+    def minimum(
+        self,
+        *,
+        tolerance: float = 1.0e-7,
+        max_iterations: int = 200,
+        near: CoupledStability | None = None,
+    ) -> CoupledStability:
+        return minimum(self, tolerance, max_iterations, bool(self._projection.strips), near=near)
 
 
-def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
-    """Find one least-work direction and check it against the unshifted operator."""
-    if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
-        raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
+def positive(operator) -> bool | None:
+    bands = operator.bands(current_only=True)
+    return None if bands is None else fourier.positive(bands[0])
+
+
+def _iterate(operator, tolerance, max_iterations, zoned, family, near):
+    if isinstance(operator, CoupledTangent):
+        operator.prepare()
     v0 = np.random.default_rng(1343).standard_normal(operator.shape[0])
+    if near is not None:
+        # Keep a component in every order even if the previous mode
+        # belongs to an invariant subspace of the new tangent.
+        v = operator.metric.reduce(near._amplitude)
+        v0 = v + 0.01 * np.linalg.norm(v) * v0 / np.linalg.norm(v0)
     # Close groups of sector modes can stall the default 20-vector
     # Lanczos restart. Give them more room on a zoned shell while
     # limiting the extra retained basis on a large problem.
     subspace = None
     if zoned:
         subspace = min(operator.shape[0], 72, max(20, (64 * 1024**2) // v0.nbytes))
-    if operator.shape[0] < 2:
-        raise ValueError("Too few unconstrained perturbations. Refine the meridian.")
 
     def search(width):
         return extremal_vector(
@@ -413,11 +463,45 @@ def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
         widths = [operator.shape[0]]
     for width in widths:
         try:
-            v = search(width)
-            break
+            return search(width)
         except ArithmeticError as exc:
             if width == widths[-1] or not isinstance(exc.__cause__, ArpackNoConvergence):
                 raise
+
+
+def minimum(operator, tolerance, max_iterations, zoned, *, family=False, near=None):
+    """Find one least-work direction and check it against the unshifted operator."""
+    if not 0.0 < tolerance < 1.0 or type(max_iterations) is not int or max_iterations < 1:
+        raise ValueError("Use 0 < tolerance < 1 and a positive iteration limit.")
+    if operator.shape[0] < 2:
+        raise ValueError("Too few unconstrained perturbations. Refine the meridian.")
+    metric = operator.metric
+    if near is not None and (
+        near.orders != operator.orders
+        or near._amplitude.shape != metric.raw
+        or (near._space is not None and near._space.phase != operator.space.phase)
+    ):
+        near = None
+    bands = operator.bands()
+    bound = None
+    if bands is None:
+        v = _iterate(operator, tolerance, max_iterations, zoned, family, near)
+    else:
+        mode = lowest(
+            *bands,
+            # Lightly loaded modes cluster at the unloaded quotient.
+            # A higher starting shift is safe because lowest tests it.
+            below=near.ratio if near is not None else 1.0 - 1e-6,
+            start=near._amplitude[metric.free] if near is not None else None,
+            tolerance=min(1e-9, 0.1 * tolerance),
+            max_iterations=max_iterations,
+        )
+        bound = mode.bound
+        operator.products += mode.products
+        amplitude = np.zeros(metric.raw)
+        amplitude[metric.free] = mode.vector
+        v = metric.reduce(amplitude)
+        del bands
     work = operator @ v
     ratio = float(np.dot(v, work) / np.dot(v, v))
     error = float(np.linalg.norm(work - ratio * v) / max(1.0, abs(ratio)))
@@ -437,4 +521,5 @@ def minimum(operator, tolerance, max_iterations, zoned, *, family=False):
         _readonly(v),
         local,
         _space=getattr(operator, "space", None),
+        bound=bound,
     )
