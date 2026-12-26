@@ -18,6 +18,45 @@ def lower(matrix, width):
     return band
 
 
+def test_compensated_product_includes_both_triangles_and_ignores_padding():
+    from math import fsum
+
+    A = np.array(
+        [
+            [3.0, 1e16, 0.0, 0.0],
+            [1e16, 1.0, -1e16, 0.0],
+            [0.0, -1e16, 2.0, 2.0],
+            [0.0, 0.0, 2.0, 1.0],
+        ]
+    )
+    band = lower(A, 2)
+    band[1, -1] = np.nan
+    v = np.array([1.0, 1.0, 1.0, -0.25])
+    expected = [fsum(row * v) for row in A]
+    assert expected[1] == 1.0
+    np.testing.assert_array_equal(search._compensated(band, v), expected)
+
+
+def test_correct_a_small_residual_and_certify_the_new_quotient(monkeypatch):
+    A = lower(np.diag([-2.0, 1.0, 3.0]), 1)
+    B = lower(np.eye(3), 1)
+    monkeypatch.setattr(search, "_lanczos", lambda *_: (np.array([1.0, 1e-6, 0.0]), 1))
+    result = lowest(A, B, below=-2.00001)
+    assert result.products == 7 and result.factorizations == 3
+    assert result.value == pytest.approx(-2, abs=1e-12)
+    assert result.bound < -2
+    assert result.residual <= 1e-9
+    assert np.linalg.norm((A[0] - result.value) * result.vector) < 2e-9
+
+
+def test_residual_correction_cannot_certify_a_higher_invariant_subspace(monkeypatch):
+    A = lower(np.diag([-2.0, -1.0, 3.0]), 1)
+    B = lower(np.eye(3), 1)
+    monkeypatch.setattr(search, "_lanczos", lambda *_: (np.array([0.0, 1.0, 1e-6]), 1))
+    with pytest.raises(ArithmeticError, match="certify"):
+        lowest(A, B, below=-2.00001)
+
+
 def test_lowest_ignores_a_misleading_start():
     rng = np.random.default_rng(325)
     n = 400

@@ -478,6 +478,23 @@ search backs off. The final bound gets a fresh factorization and the
 residual uses the original pencil. The split full-circle comparison
 uses the same procedure.
 
+### What if the residual stops falling?
+
+On a very fine meridian, bending forces at adjacent nodes can nearly
+cancel. If the residual misses its tolerance, sum the rows of \(Gv\)
+and \(Kv\) with [Neumaier compensation](https://doi.org/10.1002/zamm.19740540106).
+For an approximate reciprocal \(\theta\) in \(Gv=\theta Kv\), use
+the positive factor already available at \(s<\theta\) to solve
+
+\[
+ (G-sK)d=Gv-\theta Kv.
+\]
+
+Then \(v-d=(\theta-s)(G-sK)^{-1}Kv\), one step of inverse iteration.
+Normalize again, recompute the quotient and residual in the original
+pencil and factor the new lower shift. An accurate vector in a higher
+family can still miss the first buckle.
+
 ### Where the extra slopes belong
 
 In the [linear shell energy](../theory/shell-energy.md) a bonded
@@ -834,6 +851,20 @@ length test at the next order. This took 510 solves against 666 for
 the earlier successful runs. The final meshes, order, pickup and both
 force readings agreed on every drawing. The largest load change was
 less than a millionth of a kip.
+
+### Can two similar peak forces hide a change?
+
+On inward Design 1, the minimum panel force at 24 elements was
+−1,434.87 lbf/in, one element from a cut. At 48 elements the minimum
+was −1,431.88 lbf/in at a cut beside the weld. The minima differ by
+0.21%, but the coarse mesh gave only −1,372.63 lbf/in at the second
+station. The difference there is 4.13% of the larger peak magnitude.
+
+I check both fields at both locations and again wherever halving the
+reporting spacing puts the minimum. At 384 elements the last changes
+on inward Design 1 were still 1.21% on the land and 1.47% in the
+panel. Both exceed the 0.5% target. The midspan checks above give
+no basis for quoting a peak at the end of this seam.
 
 ### Could the polynomial degrees hide a lower load?
 

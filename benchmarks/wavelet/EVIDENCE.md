@@ -494,6 +494,16 @@ beside the strip. At the latter station the coarse mesh gave
 fails the 0.5% comparison. The first search stopped at 384 elements
 when the solver could not certify the lowest mode.
 
+All five searches on the first block gave a residual above
+10⁻⁹. Scaling by the elastic diagonal alone also failed. I
+[repeated the three searches](results/fold/corrected.jsonl)
+after adding [one correction](../../docs/validation/wavelet-lands.md#what-if-the-residual-stops-falling)
+with the existing shifted factor and summing the band rows with
+compensation. On the 384-element inward mesh the largest family
+residual was 4.35 × 10⁻¹⁰ or less. The bracket was 2,692.32917 to
+2,692.32945 kip. The land and panel peaks still changed by 1.21%
+and 1.47%. The combined request stopped at the mesh limit.
+
 On outward Design 1 the last doubling to 384 elements changed the
 land and panel peaks by 1.34% and 1.49%. Keep those readings open.
 On outward Design 2 with the reversed 8 × 0.180 in strip, the
