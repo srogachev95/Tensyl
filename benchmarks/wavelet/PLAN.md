@@ -504,13 +504,15 @@ or a finite-width average, with the point value explicitly unresolved.
   signed curvature, rigid translations and rotations. Use a physical ring
   or an explicit unsupported result at a corner. Reject a sharp apex until
   it has its own end condition.
-- [ ] At a smooth pole constrain the Cartesian limits before evaluating
+- [x] At a smooth pole constrain the Cartesian limits before evaluating
   terms containing `1/r`. Test orders 0, 1 and 2 explicitly, including
   transverse translation and tilt. Start with a regular Fourier cap.
   Taper polynomial amplitudes and their slopes to zero at its boundary, then
   shrink the cap and test sensitivity. A fixed physical strip cannot run
   unchanged to zero radius. Require a defined termination. For the
-  smoothness issue see [Toshniwal et al.](https://www.sciencedirect.com/science/article/pii/S004578251631533X).
+  [polar comparison](EVIDENCE.md#does-a-smaller-polar-cap-change-the-answer)
+  I stopped the stock at the quarter meridians and tested four cap
+  sizes at fixed physical width. For the smoothness issue see [Toshniwal et al.](https://www.sciencedirect.com/science/article/pii/S004578251631533X).
 - [x] For width `w` follow the true span `w/r(s)` at every quadrature
   station. First use fixed angular supports on short meridian spans.
   Benchmark moving supports for steep tapers. Differentiate center and

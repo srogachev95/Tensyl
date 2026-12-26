@@ -630,6 +630,33 @@ material. These linear comparisons measure compliance on the same
 mesh. They give no buckling or seam stress tolerance. A strip of
 fixed physical width needs a defined termination before the pole.
 
+### What happens at a smooth pole?
+
+On a sphere of radius 1.5 m I stopped the six strips at the quarter
+points on the meridian. The local displacement continues past each
+strip. Its value and slope vanish at the start of the Fourier cap.
+Only the regular harmonics continue to the axis. The test uses the
+Cartesian limits in `system/fourier.py` for those harmonics.
+
+Under +100 kPa, shrinking both caps from one eighth to one sixteenth
+of the meridian changed the polar diameter by less than 0.000001 µm
+at order 24. Raising the angular order from 24 to 72 on the same
+128 elements reduced the increase in diameter from 231.338 to
+230.199 µm. Always check the two effects separately.
+
+For the uniform sphere the [shell energy](../theory/shell-energy.md)
+gives equal strains \(d/R\) and changes of curvature \(d/R^2\)
+under a uniform outward displacement \(d\). Balancing both terms
+against the pressure work gives
+
+\[
+d=\frac{pR^2(1-\nu)}{2Et\,[1+t^2/(12R^2)]}.
+\]
+
+The linear check in `tests/test_moving_support.py` recovers this
+result for internal and external pressure. It gives no stability
+bound for external pressure.
+
 ### When harmonics already represent almost all of an edge function
 
 At high order the subtraction used to project a Bernoulli edge function

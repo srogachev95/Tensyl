@@ -122,11 +122,18 @@ def fixed(surface, strip, u):
     return tuple((v, 0, 0) for v, _, _ in strip.geometry(meridian(surface, u), u))
 
 
-def blocks_for(base, strip, *, path, degree=6, bands=2, points=18, extent=(0.0, 1.0)):
+def blocks_for(base, strip, *, path, degree=6, bands=2, points=18, extent=(0.0, 1.0), cap=0.0):
     """Use fitted elements at the physical ends of the stock."""
     stations = base.assembly.parts["wall"].stations
     if extent[0] >= extent[1] or not all(x in stations for x in extent):
         raise ValueError("Place each end of the land at its own meridian node.")
+    if cap and (
+        path != "moving"
+        or cap not in stations
+        or 1 - cap not in stations
+        or not 0 < cap <= extent[0] < extent[1] <= 1 - cap
+    ):
+        raise ValueError("Terminate the land at a fitted node before each Fourier cap.")
     m = base._mesh
     part = base.assembly.parts["wall"]
     n = 2 * bands + 1 + degree - 3
@@ -144,14 +151,22 @@ def blocks_for(base, strip, *, path, degree=6, bands=2, points=18, extent=(0.0, 
             raise ValueError("Choose middle, nodal or moving supports.")
         for j, x in enumerate(xi):
             u = ends[0] + (x + 1) / 2 * (ends[1] - ends[0])
-            g = meridian(part.surface, u)
-            edges = strip.geometry(g, u)
-            if path == "moving":
-                supports = [edges]
-            theta, w, inside = quadrature(edges, supports, points)
-            if not extent[0] < u < extent[1]:
-                inside[:] = False
-            functions = [angular(theta, support, degree, bands) for support in supports]
+            if u < cap or u > 1 - cap:
+                # Never evaluate a physical strip on the polar cap.
+                z, weight = rule(points)
+                theta, w = z * PERIOD / 2, weight / 2
+                phi = angular(theta, None, 3, bands)
+                functions = [np.pad(phi, ((0, 0), (0, 0), (0, degree - 3)))]
+                inside = np.zeros(points, dtype=bool)
+            else:
+                g = meridian(part.surface, u)
+                edges = strip.geometry(g, u)
+                if path == "moving":
+                    supports = [edges]
+                theta, w, inside = quadrature(edges, supports, points)
+                if not extent[0] < u < extent[1]:
+                    inside[:] = False
+                functions = [angular(theta, support, degree, bands) for support in supports]
             B = strain(m.shape[e, j], m.reference[e, j], functions)
             for pick, C in ((inside, LAND.abd), (~inside, PANEL.abd)):
                 values = B[pick].reshape(-1, 12 * n)

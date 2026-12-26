@@ -1295,6 +1295,44 @@ The comparison forms every element matrix before restricting the
 solve. It establishes no assembly speedup or stress tolerance near
 the end of a pad.
 
+## Does a smaller polar cap change the answer?
+
+A 200 mm strip cannot reach the pole of a sphere at constant width.
+I ended each of six strips at quarter points on the meridian of a
+sphere of radius 1.5 m. The stock occupies the middle half. The
+polynomial amplitudes extend past the two ends, with both value and
+slope zero where the Fourier cap starts. The [polar comparison](polar.py)
+never evaluates the strip aperture on the cap or a strain on the axis.
+
+At +100 kPa, 128 elements and order 24, shrinking each cap from
+one quarter to one eighth of the meridian changed the increase in
+polar diameter from 231.366 to 231.338 µm. Shrinking again to
+one sixteenth changed the increase by less than 0.000001 µm.
+Reversing pressure reversed both displacements and preserved the
+work. The axial coordinate fixed to remove translation carried less
+than 0.000002 N across [all 29 trials](results/moving/poles.jsonl).
+
+The small cap effect says little about the angular order. Here the
+cap occupies one sixteenth and the meridian has 128 elements.
+
+| Highest order | Increase in polar diameter, µm | Mean outward motion at equator, µm | Applied force times final displacement, J |
+| ---: | ---: | ---: | ---: |
+| 12 | 233.891 | 112.545 | 320.900 |
+| 24 | 231.338 | 113.598 | 321.927 |
+| 36 | 230.452 | 114.195 | 322.467 |
+| 48 | 230.252 | 114.381 | 322.628 |
+| 60 | 230.209 | 114.431 | 322.669 |
+| 72 | 230.199 | 114.443 | 322.680 |
+
+At order 72 the last two doublings to 512 elements each changed
+both displacements by less than 0.001%. The [tests](../../tests/test_moving_support.py)
+also remove the material contrast and check the uniform sphere,
+including the bending work of dilation, at both pressure signs.
+For orders 0, 1 and 2 the tests impose the Cartesian limits on
+both ends independently, including a transverse shift, tilt and
+the first derivative of a transverse extension. No calculation
+here covers an apex or a sharp curved bond.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -1387,6 +1425,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.seam audit
 uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.runout
+uv run --locked --extra solver python -m benchmarks.wavelet.polar
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

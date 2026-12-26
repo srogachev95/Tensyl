@@ -190,3 +190,73 @@ def test_never_round_a_land_or_a_support_to_the_nearest_node():
         trial.stiffness(base, trial.Strip(), path="moving", extent=(0.3, 0.5))
     with pytest.raises(ValueError, match="Fit both"):
         limits(base.assembly.parts["wall"].stations, (0.25, 0.51), 8, 5)
+
+
+@pytest.mark.parametrize("end", ("start", "end"))
+def test_cartesian_limits_leave_transverse_motion_and_tilt_at_a_pole(end):
+    from benchmarks.wavelet.moving import PANEL
+
+    from tensyl.shells.system.fourier import restriction
+
+    part = ts.Shell(
+        surface=ts.EllipsoidalHead(radius=1.5, depth=1.5, end=end), wall=PANEL, elements=4
+    )
+    base = ts.Assembly({"wall": part}).prepare(
+        start=ts.Edge.clamped() if end == "end" else None,
+        end=ts.Edge.clamped() if end == "start" else None,
+    )
+    case = ts.Case(name="unloaded")
+    m = base._mesh
+    pole = 0 if end == "start" else -1
+    x, r, tx, tr = m.nodes[pole]
+    assert abs(r) + abs(tx) < 1e-14
+
+    def expand(order, free):
+        v = np.zeros((len(m.nodes), 6), complex)
+        v[pole] = free
+        return restriction(base, case, order).expand(v.ravel()).reshape(-1, 6)[pole]
+
+    # The meridian tangent is radial at the pole. Axisymmetric axial
+    # motion and dilation may remain, but the axial slope vanishes.
+    np.testing.assert_allclose(expand(0, [2, 1, 9, 9, 9, 0]), [2, 1, 0, 0, 0, 0])
+    # Infinitesimal tilt about Z and a translation along Y have
+    # axial motion -tilt*r*cos(theta) and Y motion shift + tilt*x.
+    tilt = 0.17
+    shift = 0.43 + tilt * x
+    np.testing.assert_allclose(
+        expand(1, [9, 9, shift, tilt, 9, 9]), [0, 0, shift, tilt, 1j * shift, 0]
+    )
+    # Cartesian extension along Y and shortening along Z give
+    # u_r = r cos(2 theta), u_theta = -r sin(2 theta).
+    np.testing.assert_allclose(expand(2, [9, 1, 9, 9, 9, 9]), [0, 1, 0, 0, 0, 1j * tr])
+    np.testing.assert_array_equal(expand(3, np.ones(6)), 0)
+
+
+@pytest.mark.parametrize("pressure", (-1e5, 1e5))
+def test_fourier_cap_matches_uniform_sphere_with_bending(monkeypatch, pressure):
+    from benchmarks.wavelet import moving as trial
+    from benchmarks.wavelet.polar import R
+    from benchmarks.wavelet.polar import trial as polar
+
+    monkeypatch.setattr(trial, "LAND", trial.PANEL)
+    row = polar(16, 1 / 8, pressure=pressure, bands=2)
+    # Uniform dilation has strain d/R and change of curvature d/R²
+    # in both directions. Include both terms in the area energy.
+    d = pressure * R**2 * (1 - 0.27) / (2 * 0.01 * 70e9) / (1 + 0.01**2 / (12 * R**2))
+    assert row["diameter"] == pytest.approx(2 * d, rel=1e-10, abs=0)
+    assert row["radial"] == pytest.approx(d, rel=1e-10, abs=0)
+    assert row["work"] == pytest.approx(4 * np.pi * R**2 * pressure * d, rel=1e-10)
+    assert abs(row["axial_reaction"]) < 1e-5
+
+
+def test_shrink_the_fourier_cap_with_the_same_terminated_land():
+    from benchmarks.wavelet.polar import trial
+
+    a, b, c = [trial(32, cap, bands=2) for cap in (1 / 4, 1 / 8, 1 / 16)]
+    assert a["coordinates"] < b["coordinates"] < c["coordinates"]
+    assert a["work"] < b["work"]
+    assert b["work"] == pytest.approx(c["work"], rel=1e-7)
+    assert b["diameter"] == pytest.approx(c["diameter"], rel=1e-6)
+    assert abs(c["axial_reaction"]) < 1e-6
+    with pytest.raises(ValueError, match="Terminate"):
+        trial(16, 0.375)
