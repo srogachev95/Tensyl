@@ -223,21 +223,24 @@ A missing feature nulls only the affected probe and adds a diagnostic.
 Include every required case when ranking candidates. Removing failed rows
 before grouping can turn an incomplete design into an apparent winner.
 
-For a large study iterate over `trade.chunks(...)` with the same arguments.
-`start` and `stop` select a half-open interval of design IDs, which makes
-a slice repeatable on another worker. In a plain shell sweep, `size`
-limits each output table to that many design and case pairs. It defaults
-to 1,024. The final table can be shorter. Changing the number of rows
-does not require recompiling the solver. With explicit rings, patterned
-walls or harmonic loads, `size` counts designs. Each design keeps
-all its cases together.
+For a large study, iterate over `trade.chunks(...)`. Set `start` and `stop`
+to repeat the same design IDs on another worker. The range includes
+`start` and excludes `stop`. In a plain shell sweep, `size` limits the
+number of design and case pairs per chunk. Both `chunks` and `solve`
+default to 1,024 pairs. The final chunk can be shorter. Changing the
+number of rows does not require recompiling the solver.
 
-Each worker takes one pair through the load steps, Newton corrections
-and requested Fourier orders. The worker keeps just that pair's bands.
-A larger chunk still takes more space for inputs, displacements, probe
-recovery and the table. No numerical factor crosses a design or Newton
-iteration. Load stepping and convergence limits are the same as for a
-single nonlinear equilibrium.
+With explicit rings, patterned walls or any ring load, including order
+zero, `size` counts designs. Each design keeps all its cases together.
+Here `chunks` defaults to 32 designs and `solve` passes 1,024 designs
+per chunk unless you set `size`.
+
+In a plain sweep, each worker takes one pair through the load steps,
+Newton corrections and requested Fourier orders. The worker keeps just
+that pair's bands. A larger chunk still takes more space for inputs,
+displacements, probe recovery and the table. No numerical factor crosses
+a design or Newton iteration. Load stepping and convergence limits are
+the same as for a single nonlinear equilibrium.
 
 Set `NUMBA_NUM_THREADS` before starting Python to limit the worker pool.
 The first call compiles the kernels if the cache is empty. Set
@@ -312,11 +315,11 @@ elements on the barrel and a quarter on each head.
 
 | Elements | Relative equilibrium residual | Nonpositive orders |
 |---:|---:|---|
-| 48 | 1.6 × 10⁻¹⁴ | None |
-| 96 | 1.9 × 10⁻¹² | 0, 1, 2 |
-| 160 | 3.9 × 10⁻¹² | 0, 1, 2, 3 |
-| 240 | 3.6 × 10⁻¹² | 0, 1, 2, 3 |
-| 320 | 2.9 × 10⁻¹² | 0, 1, 2, 3 |
+| 48 | 1.37 × 10⁻¹⁴ | None |
+| 96 | 1.92 × 10⁻¹² | 0, 1, 2 |
+| 160 | 3.87 × 10⁻¹² | 0, 1, 2, 3 |
+| 240 | 3.71 × 10⁻¹² | 0, 1, 2, 3 |
+| 320 | 2.93 × 10⁻¹² | 0, 1, 2, 3 |
 
 The shortest solve has the smallest force residual and misses the
 loss. Establish adequate resolution on limiting designs before trusting
