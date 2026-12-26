@@ -16,14 +16,14 @@ from .study import CHECK, Barrel, Case, Space, emit, solve
 MULTIPLICITY = (1, 2, 2, 1)
 
 
-def count(state, gap):
+def count(state, gap, *, blocks=False):
     base = state.families[0]
     stress = base.barrel.stress(state.q, base.phi, base.theta)
     result = []
     for family in state.families:
         K = family.K
         G = family.geometric(stress)
-        result.append(negative_count(K + (gap / 1000) * G, K[0]))
+        result.append(negative_count(K + (gap / 1000) * G, K if blocks else K[0]))
     return result
 
 

@@ -102,6 +102,12 @@ and phase searches share the same slope restrictions in
 before reducing a conjugate pair. The periodic and alternating phases
 retain both parities. Smooth calculations keep the existing harmonics.
 
+The cylinder experiment in `analysis/cluster.py` uses the same
+constrained bands to count crossings at a prescribed load.
+`solve/inertia.py` counts negative directions by block elimination.
+`solve/spectrum.py` compares that count with an independent mode
+search and checks each mode in the original elastic metric.
+
 `analysis/linear_check.py` compares equilibrated angular and meridian
 meshes under axial compression. It retains the attempted meshes,
 individual phase shifts and probe changes. It withholds the multiplier

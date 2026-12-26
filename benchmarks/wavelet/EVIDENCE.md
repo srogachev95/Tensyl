@@ -151,7 +151,36 @@ on a common quadrature by the smallest squared principal cosine.
 These are **sector** comparisons with fitted order 36 and split 10/28
 through 192 elements, then split 12/36 at 256. The gaps are study
 choices. A near-singular intermediate pivot invalidates the count.
-Complete cluster extraction in the common search is still due.
+
+### Does the same group appear in the common solve?
+
+The [common calculation](groups.py) now extracts every real direction
+below the same gap and checks a witness above it in each phase. For
+the other development drawings I grouped adjacent split loads while
+their ±0.1% windows overlapped and used the midpoint of the first
+clear gap. Inertia counts the dimension independently. I normalized
+each shape to unit elastic work and checked mutual orthogonality.
+With residual `r = Gv − θKv`, the norm `sqrt(rᵀ K⁻¹ r)` bounds the
+distance to the nearest eigenvalue by the symmetric reduction in
+[step 3](PLAN.md#3-find-the-first-buckle-including-modes-we-did-not-predict).
+An interval touching the shift leaves the comparison open.
+
+Two [initial split counts](results/reflection/groups.jsonl) had
+ambiguous pivots on inward Design 3, at widths 0.75 and 1 in. I repeated
+each at the **same load** with the local elastic block as metric.
+If the Schur block is S and the elastic block is H, choose V with
+VᵀHV = I and VᵀSV = D. Then S⁻¹ = VD⁻¹Vᵀ, so the next elimination
+uses the same update. The relative pivot threshold stays at 10⁻¹⁰.
+The [repeated counts](results/reflection/blocks.jsonl) were nine and
+one. All 70 real multiplicities match. The least squared radial
+cosine was 0.99999576 and the largest residual in the inverse elastic
+metric was 1.18 × 10⁻¹⁰ or less. This compares the two finite spaces.
+
+The [wide comparisons](results/reflection/wide_groups.jsonl) recover
+the counts in the sector table through 256 elements. The least squared
+cosine there was 0.99999630. A separate [test at 2,680 kip](results/reflection/gauges.jsonl)
+gave two negative directions in phase zero at 0.300 in and none at
+0.325 in at both 24 and 96 elements.
 
 ## Which changes survived refinement?
 
@@ -313,7 +342,7 @@ solving these drawings.
 | Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
-exchanging prestress fields across the bond models, a shared mode cluster search,
+exchanging prestress fields across the bond models, automatic cluster selection,
 controlled support lengths, automatic detail selection and speed.
 Finite rotation, curved profiles, histories, gradients and sizing
 remain behind those checks.
@@ -344,6 +373,10 @@ done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
+for suite in gauges sweep wide
+do
+    uv run --locked --extra solver python -m benchmarks.wavelet.groups "$suite"
+done
 uv run --locked --extra solver python -m benchmarks.wavelet.score
 uv run --locked --extra solver python -m benchmarks.wavelet.cost
 ```

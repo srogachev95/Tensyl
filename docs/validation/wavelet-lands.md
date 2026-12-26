@@ -464,13 +464,24 @@ the reconstructed mode residual was \(2.4\times10^{-10}\).
 With the parent functions alone, the common solver recovered the
 0.00654% worst load difference and 68 individual radial matches.
 The two changes of first mode occur on wide strips with reversed
-offsets. In the **sector benchmark**, independent counts below a gap
-and comparisons of the radial subspaces agree for both groups. The
-smallest squared principal cosine exceeded 0.999998. The common solver
-still returns one governing vector. A higher-degree split calculation
-also failed on one narrow strip. A graded full circle with 252 angular
+offsets. The experimental group search now counts real modes below
+a gap in each phase and extracts one more mode above it. The groups
+contain 12 and 7 real modes on the two drawings. Across all 70 drawings
+the counts agree with split 10/28 and the smallest squared principal
+cosine of the radial subspaces is 0.99999576. Two split counts needed
+elastic block scaling at the same shift. The usual prediction still
+returns one governing vector.
+
+At 2,680 kip the constrained tangent has two negative directions for
+the 0.300 in gauge, both in phase zero, and none for the 0.325 in gauge.
+The counts agree at 24 and 96 elements. These signs concern the
+fixed-reference pencil on those meshes.
+
+A higher-degree split calculation failed on one narrow strip.
+A graded full circle with 252 angular
 cells gave 686.243 kip against 686.145 kip for split 10/28 there.
-That supports the load while leaving the mode group open. Keep all
+That supports the load while leaving an independent full-circle
+check of the mode group open. Keep all
 70 in the comparison.
 
 I tried a cheaper start on the six Design 3 drawings where order 24

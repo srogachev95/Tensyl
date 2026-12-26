@@ -29,6 +29,32 @@ def read(name):
     return rows(f"common/{name}")
 
 
+def group_summary(expected):
+    original = rows("reflection/groups")
+    check_set(original, expected)
+    failed = [key(r) for r in original if "diagnostic" in r]
+    retries = rows("reflection/blocks")
+    check_set(retries, failed)
+    data = [r for r in original if "diagnostic" not in r] + retries
+    check_set(data, expected)
+    for r in data:
+        for k, n in enumerate(r["split_counts"]):
+            phase = r["phases"][k]
+            if phase["phase"] != k or phase["real"] != (1, 2, 2, 1)[k] * n:
+                raise ValueError("The reference and common phase counts differ.")
+            if len(phase["kip"]) != n + 1 or not phase["kip"][-1] > r["gap_kip"]:
+                raise ValueError("Missing separated mode beyond the gap.")
+            if n and not phase["kip"][-2] < r["gap_kip"]:
+                raise ValueError("Incomplete group below the gap.")
+    return dict(
+        retried=len(retries),
+        passed=sum(r["min_squared_cosine"] >= 0.99 for r in data),
+        least=min(r["min_squared_cosine"] for r in data),
+        worst_error=max(p["error"] for r in data for p in r["phases"]),
+        real_modes=sorted(set(r["multiplicity"] for r in data)),
+    )
+
+
 def timings(archive="common"):
     timing = rows(f"{archive}/timing")[1:]
     names = ("common", "split6", "split8")
@@ -108,6 +134,7 @@ def score():
         raise ValueError("Check the original drawing lists.")
     data = read("common")
     print("common", summary(data, expected))
+    print("common groups", group_summary(expected))
     for name in ("split10", "split12", "wider48"):
         trial = [r for r in read("references") if r["name"] == name]
         print(name, summary(trial, expected))

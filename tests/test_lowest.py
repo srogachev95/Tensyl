@@ -162,5 +162,11 @@ def test_band_inertia_in_a_clear_gap(width):
     actual = negative_count(lower(a, width), diagonal)
     expected = np.count_nonzero(np.linalg.eigvalsh(a / np.sqrt(diagonal[:, None] * diagonal)) < 0)
     assert actual == expected
+    elastic = np.eye(size)
+    if width > 1:
+        off = np.diag(np.full(size - 1, 0.3), 1)
+        elastic += off + off.T
+    elastic *= np.sqrt(diagonal[:, None] * diagonal)
+    assert negative_count(lower(a, width), lower(elastic, width)) == expected
     with pytest.raises(ArithmeticError, match="Indeterminate"):
         negative_count(np.zeros((width, size)), diagonal)

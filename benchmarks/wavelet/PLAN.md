@@ -331,7 +331,7 @@ tested. This bounds a load in one finite space only. Rebalancing can
 move it in either direction. Replacing the linear pencil by a tangent
 along a nonlinear path invalidates this argument.
 
-- [ ] At a specified sizing load, screen directly by definiteness in the
+- [x] At a specified sizing load, screen directly by definiteness in the
   checked space. A negative-work direction establishes failure there.
   Compute the full crossing for close margins and finalists. Condense
   interior coordinates only with their inertia accounted for. A Ritz
