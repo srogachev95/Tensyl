@@ -511,3 +511,52 @@ def test_unloaded_metric_matches_pointwise_elastic_work(study, repeat):
     work = np.einsum("ei,eij,ej->", local, K, local)
     assert work == pytest.approx(x @ x, rel=2e-9)
     np.testing.assert_allclose(metric.reduce(q), x, atol=1e-9)
+
+
+@pytest.mark.parametrize("radii", [(1.0, 2.0), (2.0, 1.0)])
+def test_fixed_detail_integrates_physical_edge_derivatives(radii):
+    from dataclasses import replace
+
+    import tensyl as ts
+
+    steel = ts.IsotropicMaterial(70e9, 0.26)
+    panel = ts.Wall(ts.Sheet(0.01, steel))
+    strip = ts.Land(wall=ts.Wall(ts.Sheet(0.014, steel)), width=0.2, count=6, angle=0.01)
+    part = ts.Shell(surface=ts.ConicalFrustum(*radii, length=3.0), wall=panel, elements=4)
+    base = ts.Assembly({"wall": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    from tensyl.shells.system.compact import Fit
+
+    fit = Fit(stock=3, reach=0, sharp=False, details=(("wall/land:0:stock", 0, 0),))
+    space = base.with_regions({"wall": (strip,)}).fourier((0, 6, 12), enrichment=fit).space
+    # Move the material limits while holding the approximation fixed.
+    # The derivative of a Gram matrix depends only on its two end traces.
+    for r in base._mesh.reference[..., 0].ravel():
+        endpoints = strip.angle + np.array([-0.5, 0.5]) * strip.width / r
+        values = space.at(endpoints)[:, 0]
+        left, right = values[:, :, None] * values[:, None, :] / space.period
+        for key, expected in (("width", (left + right) / (2 * r)), ("angle", right - left)):
+            h = 1.0e-6
+            a = replace(strip, **{key: getattr(strip, key) + h})
+            b = replace(strip, **{key: getattr(strip, key) - h})
+            actual = (space.gram(a, r) - space.gram(b, r)) / (2 * h)
+            assert np.linalg.norm(actual - expected) <= 2.0e-7 * np.linalg.norm(expected)
+
+
+def test_rounded_nodal_and_bernoulli_records_span_the_same_motion(study):
+    from tensyl.shells.system.angular import Angular
+
+    base = study.drawing(study.Case(elements=4))
+    fit = study.Fit(stock=3, reach=0, sharp=False, details=(("wall/land:0:stock", 0, 0),))
+    new = base.fourier((0, 6, 12), enrichment=fit).space
+    assert new.nodal
+    saved = Angular.from_record(new.record())
+    np.testing.assert_array_equal(saved.phi, new.phi)
+    old = Angular.from_record(dict(new.record(), version=2))
+    assert not old.nodal
+    t = np.r_[np.linspace(-0.2, 1.1, 175), new.knots]
+    x = np.random.default_rng(341).normal(size=old.width)
+    for side in ("left", "right"):
+        expected = old.at(t, side=side) @ x
+        actual = new.at(t, side=side) @ new.transfer(old, x)
+        for a, b in zip(actual.T, expected.T, strict=True):
+            assert np.linalg.norm(a - b) < 1e-7 * np.linalg.norm(b)

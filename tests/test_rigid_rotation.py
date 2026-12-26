@@ -24,6 +24,9 @@ def _rotation(x, r):
 @pytest.mark.parametrize(
     "surface",
     [
+        ts.Cylinder(1.0, 3.0),
+        ts.ConicalFrustum(1.0, 2.0, 3.0),
+        ts.ConicalFrustum(2.0, 1.0, 3.0),
         ts.Sphere(1.2),
         ts.SphericalCap(1.9, 0.78),
         ts.EllipsoidalHead(radius=1.8, depth=0.4, end="start"),
@@ -48,6 +51,11 @@ def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface, clus
     q = np.empty((len(m.nodes), 6, 5))
     for row, (x, r, tx, tr) in zip(q, m.nodes, strict=True):
         row[::2] = _rotation(x, r)
+        # Translate the rotated shell by (0.8, 0.3, 0.2) in Cartesian
+        # coordinates. The two transverse components use order one.
+        row[0, 0] += 0.8
+        row[2, 1:3] += [0.3, 0.2]
+        row[4, 1:3] += [0.2, -0.3]
         v = _rotation(tx, tr)
         row[1] = tx * v[0] + tr * v[1]
         row[3] = -tr * v[0] + tx * v[1]

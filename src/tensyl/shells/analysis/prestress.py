@@ -6,7 +6,7 @@ sections 2 and 6. See the handbook for the precise prestress convention.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil, gcd
 
 import numpy as np
@@ -326,6 +326,21 @@ def _family(state, zero, space, below, tol, max_iterations, starts, axis):
     prior = starts.get(space)
     if prior is not None and len(prior.vector) != G.shape[1]:
         prior = None
+    scaling = None
+    if space.nodal:
+        # Closely spaced edges can put many orders of magnitude between
+        # the bending work of two unit columns. Apply the same positive
+        # congruence to both bands before testing the shifted factors.
+        if not np.all(K[0] > 0):
+            raise ArithmeticError("The reference stiffness must be positive definite.")
+        scaling = 1 / np.sqrt(K[0])
+        for j in range(min(len(K), K.shape[1])):
+            cols = len(scaling) - j
+            weight = scaling[j:] * scaling[:cols]
+            G[j, :cols] *= weight
+            K[j, :cols] *= weight
+        if prior is not None:
+            prior = replace(prior, vector=prior.vector / scaling)
     settings = dict(tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
     if prior is None:
         mode = lowest(G, K, below=below, **settings)
@@ -336,6 +351,10 @@ def _family(state, zero, space, below, tol, max_iterations, starts, axis):
             mode = lowest(G, K, below=below, **settings)
     a = dsbmv(len(G) - 1, -1.0, G, mode.vector, lower=1)
     b = dsbmv(len(K) - 1, 1.0, K, mode.vector, lower=1)
+    if scaling is not None:
+        mode = replace(mode, vector=mode.vector * scaling)
+        a /= scaling
+        b /= scaling
     scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
     return _Candidate(space, mode, ties, a, b, scale, pair)
 

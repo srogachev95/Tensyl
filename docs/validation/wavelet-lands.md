@@ -463,8 +463,36 @@ then fits these polynomials with a weighted QR factorization. The
 in-plane slopes stay in a separate block. The integration rule splits
 at every polynomial break and physical edge. The taper checks this
 transfer against a dense full circle. With a cubic detail active, the
-relative error in the first reciprocal was \(2.6\times10^{-14}\) and
-the reconstructed mode residual was \(2.4\times10^{-10}\).
+relative error in the first reciprocal was below \(2\times10^{-12}\)
+in both taper directions.
+
+### When several edge angles almost coincide
+
+On a curved generator a fixed physical width can put the edge angles
+at the middle and end stations close together. Subtracting global
+Bernoulli polynomials then lost accuracy in the full-circle projection.
+For the experimental rounded bond I use an equivalent basis. Each
+piece of the third and fourth Bernoulli polynomials is at most quartic.
+Its fourth derivative is the same on every interval. On \([a,b]\)
+subtract a common multiple of \((\theta-a)^2(\theta-b)^2\) to remove
+that fourth derivative. The remainder is a cubic with the original
+end values and slopes. Periodic Hermite interpolation reproduces it.
+The constant already belongs to the Fourier field, leaving room for
+the one quartic coefficient. A nonzero phase cancels that coefficient.
+The rounded slope functions stay in the field. Version 3 of the compact
+record identifies these coordinates. Version 2 replays the earlier ones.
+
+The circular arc also required scaling both bands by the same inverse
+square roots of the elastic diagonal before checking the shifted
+factors. The original first-load test and the dense residual limits
+still apply. The arc, both frusta and the truncated ellipsoidal head
+all passed. Across the four detailed cases the largest relative
+differences were \(1.61\times10^{-9}\) in preload measured in the
+elastic norm and \(5.78\times10^{-10}\) in first reciprocal load.
+The largest reconstructed mode residual was \(1.05\times10^{-9}\).
+The independent rule wraps both strip limits through zero on the
+head. These comparisons cover four meridian elements and a rounded
+edge. They leave the pole and sharp curved bond open.
 
 ### When harmonics already represent almost all of an edge function
 

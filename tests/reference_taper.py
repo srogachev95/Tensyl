@@ -27,12 +27,12 @@ else:
     import jax_reference as ref
 
 
-def drawing():
+def drawing(surface=None):
     metal = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
     sheet = ts.Wall(ts.Sheet(0.01, metal))
     seam = ts.Wall(ts.Sheet(0.014, replace(metal, nu=0.27)), offset=-0.002)
     land = ts.Land(wall=seam, count=6, width=0.2, angle=0.13)
-    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), wall=sheet, elements=4)
+    cone = ts.Shell(surface=surface or ts.ConicalFrustum(1.0, 2.0, 3.0), wall=sheet, elements=4)
     base = ts.Assembly({"wall": cone}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
     )
@@ -44,7 +44,9 @@ def rule(space, land, radius):
     period = 2 * np.pi / land.count
     half = land.width / (2 * radius)
     centers = land.angle + period * np.arange(land.count)
-    cuts = np.unique(np.r_[0.0, space.breaks, centers - half, centers + half, 2 * np.pi])
+    # A fixed-width strip can cross zero as the head radius decreases.
+    edges = np.r_[centers - half, centers + half] % (2 * np.pi)
+    cuts = np.unique(np.r_[0.0, space.breaks, edges, 2 * np.pi])
     a, b = cuts[:-1], cuts[1:]
     x, w = roots_legendre(18)
     theta = ((a + b)[:, None] / 2 + (b - a)[:, None] / 2 * x).ravel()
@@ -110,8 +112,9 @@ def assemble(model, land, space, free, q=None):
     return result
 
 
-def check(*, details=False):
-    model, land = drawing()
+def check(*, details=False, surface=None):
+    model, land = drawing(surface)
+    print(model.base.assembly.parts["wall"].surface, "detail", details)
     if details:
         fit = Fit(stock=3, reach=0, sharp=False, details=(("wall/land:0:stock", 0, 0),))
         model = model.base.fourier(orders=model.orders, enrichment=fit)
@@ -153,6 +156,10 @@ def check(*, details=False):
     print("dense relative eigenpair residual", dense_error)
     assert dense_error < 1e-9
     state = model.solve(case, geometry="linear")
+    transferred = space.transfer(model.space, state.q.reshape(-1, model.width))
+    preload = norm(L.T @ ((transferred - q)[free] / D)) / norm(L.T @ (q[free] / D))
+    print("preload difference in the dense elastic metric", preload)
+    assert preload < 1e-7
     mode = state.linear_buckling(orders=range(7))
     value_error = abs(mode.reciprocal / eigen[0] + 1)
     mode_error = residual(mode._amplitude[free] / D, mode.reciprocal)
@@ -166,5 +173,17 @@ def check(*, details=False):
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profiles", action="store_true")
+    options = parser.parse_args()
     check()
     check(details=True)
+    if options.profiles:
+        for surface in (
+            ts.ConicalFrustum(2.0, 1.0, 3.0),
+            ts.CircularArc(radius_start=1.0, radius=2.0, angle_start=-0.4, angle_end=0.2),
+            ts.EllipsoidalHead(radius=1.6, depth=2.4, end="end", cut_radius=0.5),
+        ):
+            check(details=True, surface=surface)

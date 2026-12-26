@@ -22,6 +22,7 @@ from scipy.linalg import qr, solve_triangular
 from scipy.special import roots_legendre
 
 from tensyl.shells.element import harmonics
+from tensyl.shells.element.mesh import hermite_basis
 from tensyl.shells.system import edge_tail
 from tensyl.shells.system.compact import Interval
 
@@ -247,6 +248,37 @@ def jets(x, knots, period, rounding=0.0, *, side=None, tail=0):
     return np.concatenate([main, smooth], axis=-1)
 
 
+def _nodal_jets(theta, knots, period, rounding, phase, side):
+    """Span B3 and B4 with periodic C1 cubics and a common fourth derivative.
+
+    Differences of nearly coincident Bernoulli columns lose precision on
+    a curved strip. Interpolate their values and slopes locally instead.
+    The constant already belongs to the Fourier block. In the periodic
+    family replace one nodal value with the missing quartic bubble. The
+    common fourth derivative vanishes under nonzero phase projection.
+    """
+    x = np.asarray(theta)
+    k = np.asarray(knots)
+    n = len(k)
+    offset = (x[..., None] - k) % period
+    tol = 16 * np.finfo(float).eps * period
+    hit = np.minimum(offset, period - offset) < tol
+    offset = np.where(hit, period if side == "left" else 0.0, offset)
+    h = np.diff(np.r_[k, k[0] + period])
+    active = offset <= h + tol if side == "left" else offset < h - tol
+    t = np.where(active, np.minimum(1, offset / h), 0.0)
+    H = np.stack(hermite_basis(t, 0.0), axis=-3)
+    H *= (active[..., None, :] * h ** (-np.arange(3.0)[:, None]))[..., None]
+    values = H[..., 0] + np.roll(H[..., 2], 1, axis=-1)
+    slopes = h * H[..., 1] + np.roll(h * H[..., 3], 1, axis=-1)
+    if not phase:
+        z = t * (1 - t)
+        bubble = np.stack([z * z * h**4, 2 * z * (1 - 2 * t) * h**3, (2 - 12 * z) * h**2], axis=-2)
+        values[..., 0] = (bubble * active[..., None, :]).sum(axis=-1)
+    smooth = jets(theta, knots, period, rounding, side=side)[..., 2 * n :]
+    return np.concatenate((values, slopes, smooth), axis=-1)
+
+
 def _legacy_transform(q):
     r = np.linalg.qr(q, mode="r")
     # Dependence is a test of column directions. Raw Bernoulli
@@ -299,6 +331,7 @@ class Angular:
         owners=(),
         intervals=(),
         tail=None,
+        nodal=None,
     ):
         self.intervals = tuple(intervals)
         self.floor = max((2 * i.degree + 2 for i in intervals), default=0)
@@ -325,6 +358,9 @@ class Angular:
             self.breaks = unique(
                 [v + d * self.rounding for v in self.knots for d in (-1, 0, 1)], self.period
             )
+        self.nodal = bool(self.rounding and self.intervals) if nodal is None else nodal
+        if self.nodal and not (self.rounding and self.intervals):
+            raise ValueError("Unsupported angular record version for these edges.")
         if self.intervals:
             if not self.knots:
                 raise ValueError("Fit compact intervals to a drawing with edges.")
@@ -410,8 +446,10 @@ class Angular:
         self.drift = np.linalg.lstsq(x * w, q @ self.high, rcond=None)[0]
 
     def _columns(self, theta, side="right"):
-        edge = (
-            jets(
+        if self.nodal:
+            raw = _nodal_jets(theta, self.knots, self.period, self.rounding, self.phase, side)
+        else:
+            raw = jets(
                 theta,
                 self.knots,
                 self.period,
@@ -419,8 +457,7 @@ class Angular:
                 side=side if self.intervals else None,
                 tail=self.tail,
             )
-            @ self.mixing
-        )
+        edge = raw @ self.mixing
         if not self.intervals:
             return edge
         # Keep all in-plane slope releases last. No normal motion may
@@ -446,7 +483,11 @@ class Angular:
         """Inputs for reconstructing the current angular approximation."""
         return dict(
             **(
-                dict(version=2, intervals=[i.record() for i in self.intervals], tail=self.tail)
+                dict(
+                    version=3 if self.nodal else 2,
+                    intervals=[i.record() for i in self.intervals],
+                    tail=self.tail,
+                )
                 if self.intervals
                 else {}
             ),
@@ -466,7 +507,7 @@ class Angular:
     @classmethod
     def from_record(cls, record):
         """Rebuild a recorded basis including the quadrature of a cyclic block."""
-        if record.get("version", 1) != (2 if "intervals" in record else 1):
+        if record.get("version", 1) not in ((2, 3) if "intervals" in record else (1,)):
             raise ValueError("Unsupported angular record version.")
         intervals = tuple(
             Interval(
@@ -491,6 +532,7 @@ class Angular:
             owners=record["owners"],
             intervals=intervals,
             tail=record.get("tail", 0),
+            nodal=record.get("version") == 3,
             sector=None if sector is None else cls.from_record(sector),
         )
         if (result.width, len(result.theta), result.rounding) != (
@@ -570,6 +612,7 @@ class Angular:
                 and old.knots == self.knots
                 and old.repeat == self.repeat
                 and old.phase == self.phase
+                and old.nodal == self.nodal
                 and old.intervals == self.intervals
                 and np.array_equal(old.theta, self.theta)
             ):

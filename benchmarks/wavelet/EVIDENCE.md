@@ -64,6 +64,21 @@ across four phases and two rules on the four-element inward cylinder.
 
 These estimates depend on the scaling. They give no convergence rate.
 
+## Can the taper comparison follow a curved generator?
+
+The circular arc initially failed the angular projection test at
+3.1 × 10⁻⁵. A local cubic representation with one common quartic
+term recovered that span. The original stiffness coordinates still
+failed to certify first loss after five shifts. Scaling by the
+unloaded diagonal recovered the bracket. On the ellipsoid a strip
+crossed zero and exposed a separate error in the dense reference
+rule. Wrapping the integration cuts kept its weights at unit sum.
+The [handbook](../../docs/validation/wavelet-lands.md#when-several-edge-angles-almost-coincide)
+gives the resulting errors. The test of width and rotation derivatives
+holds the field fixed and moves the material boundary. It compares
+the two endpoint products with centered differences at every
+meridian station of both frusta.
+
 ## Can one edge carry the section actions?
 
 I clamped the start of the inward Design 1 cylinder, left the other
@@ -629,7 +644,7 @@ work on the machine.
 
 ```bash
 export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1
-uv run --locked --extra solver --group reference python tests/reference_taper.py
+uv run --locked --extra solver --group reference python tests/reference_taper.py --profiles
 for suite in sweep uniform
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.integration "$suite"
