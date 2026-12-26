@@ -22,6 +22,8 @@ from tensyl.shells.system.fourier import orders_tuple, restriction
 from tensyl.shells.system.projection import Projection
 from tensyl.walls.state import _readonly
 
+AngularCache = angular.AngularCache
+
 if TYPE_CHECKING:
     from tensyl.shells.analysis.continuation import EquilibriumPath
     from tensyl.shells.analysis.coupled_path import CoupledBuckling
@@ -114,7 +116,7 @@ def initialize(
         if self.enrichment == "off"
         else angular.edges(base, self.repeats, self.pattern_loads, owners=owners)
     )
-    self.space = angular.Angular(self.orders, self.repeats, angles, knots, owners=owners)
+    self.space = angular.space(self.orders, self.repeats, angles, knots, owners=owners)
     self.width = self.space.width
     self._phi = self.space.phi
     self.regions = base.assembly.region_map

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import ceil, gcd
+from weakref import ref
 
 import numpy as np
 from scipy.special import roots_legendre
@@ -11,6 +12,7 @@ from scipy.special import roots_legendre
 from tensyl.shells.drawing.lands import Land
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.mesh import interpolate
+from tensyl.shells.system import angular
 
 
 @dataclass(slots=True)
@@ -69,6 +71,51 @@ class _Strip:
         )
 
 
+def _arc(space, land, radius, degree):
+    """Split the physical land at the fixed knots of each meridian station."""
+    if np.ndim(radius) == 0:
+        return space.arc(land, radius, degree)
+    rules = [space.arc(land, x, degree) for x in radius.ravel()]
+    n = max(len(a) for a, _ in rules)
+    theta = np.zeros((len(rules), n))
+    weights = np.zeros_like(theta)
+    for i, (a, v) in enumerate(rules):
+        theta[i, : len(a)] = a
+        weights[i, : len(a)] = v
+    return theta.reshape(*radius.shape, n), weights.reshape(*radius.shape, n)
+
+
+def _rule(land, radius, orders, repeat, degree, space):
+    """Share only the angular rule. A change in gauge still changes the section."""
+    cache = angular._active.get()
+    if cache is not None:
+        key = (
+            None if space is None else ref(space),
+            tuple(orders),
+            repeat,
+            degree,
+            land.count,
+            land.angle,
+            land.width,
+            land.span,
+            radius.shape,
+            radius.tobytes(),
+        )
+        if (saved := cache.get(key)) is not None:
+            return saved
+    if space is not None and space.knots:
+        theta, weights = _arc(space, land, radius, degree)
+    else:
+        t, w = roots_legendre(degree)
+        theta = land._points(radius, repeat, "land", t)
+        weights = np.tile(w, land.count // repeat)
+    phi = harmonics.basis(orders, theta) if space is None else space.at(theta)
+    result = theta, weights, phi
+    if cache is not None:
+        cache.keep(key, result, sum(a.nbytes for a in result) + radius.nbytes)
+    return result
+
+
 def _strip(mesh, name, land, orders, cutoff, space):
     span = mesh.spans[name]
     shape, ref, meridional = mesh.shape[span], mesh.reference[span], mesh.weights[span]
@@ -97,29 +144,13 @@ def _strip(mesh, name, land, orders, cutoff, space):
     # 4*n_max*aperture/2. A conservative starting rule for the Fourier
     # moments. Increase the minimum order to test nonlinear bending.
     degree = max(land.quadrature, 8 + ceil(2 * cutoff * float(np.max(aperture))))
-    t, w = roots_legendre(degree)
-    copies = land.count // repeat
     r = radius[0, 0] if np.ptp(aperture) == 0 else radius
-    theta = land._points(r, repeat, "land", t)
-    phi = harmonics.basis(orders, theta) if space is None else space.at(theta)
+    theta, w, phi = _rule(land, r, orders, repeat, degree, space)
     # Work per radian on a sector of angular extent 2*pi/repeat.
-    weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * np.tile(w, copies)
     if space is not None and space.knots:
-        if np.ndim(r) == 0:
-            theta, w = space.arc(land, r, degree)
-            weights = meridional[..., None] * w
-        else:
-            # At each station split the physical land at the fixed knots.
-            rules = [space.arc(land, x, degree) for x in r.ravel()]
-            n = max(len(a) for a, _ in rules)
-            theta = np.zeros((len(rules), n))
-            q = np.zeros_like(theta)
-            for i, (a, v) in enumerate(rules):
-                theta[i, : len(a)] = a
-                q[i, : len(a)] = v
-            theta = theta.reshape(*r.shape, n)
-            weights = meridional[..., None] * q.reshape(theta.shape)
-        phi = space.at(theta)
+        weights = meridional[..., None] * w
+    else:
+        weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * w
     layer = land.section.thermal
     thermal = np.zeros(6) if layer is None else layer.equivalent_load(1.0)[:6]
     return _Strip(

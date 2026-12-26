@@ -123,6 +123,21 @@ equilibrium calculation. A patterned wall, a ring load or an explicit
 connection calls the individual model for each valid candidate. Both paths
 preserve the requested candidate order and report invalid rows.
 
+For a chain with lands, Tensyl visits the designs in each chunk in
+order of increasing mass. With one gauge varying, the next drawing
+usually differs by just one gauge step. The solver can reuse the
+angular quadrature and basis on an unchanged layout. A new land width
+changes that integration even on the same meridian mesh. The cache
+belongs to one sweep and stores no material stiffness.
+
+On an updated stability check the last converged mode for the same
+case and basis provides a starting direction. Each new design still
+has to pass its own equilibrium and stability checks. In the direct
+search a positive factor below the candidate work ratio guards against
+following a mode past a lower one. Above the band storage limit the
+iterative estimate carries no such bound. Tensyl works on one landed
+design at a time so the large factors never multiply by the chunk size.
+
 `trade.candidates(start=4, stop=8)` returns a slice of the Polars table.
 `candidate` is a global, zero-based C-order index. Columns such as
 `aft.thickness` identify the drawing dimensions. `valid` and `diagnostic`

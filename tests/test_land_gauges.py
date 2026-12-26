@@ -1,10 +1,132 @@
 """Independent angular discretizations of NASA/TM-2010-216876, Design 1."""
 
 import csv
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+import tensyl as ts
+
+
+def _landed(*, thickness=0.03, surface=None, enrichment="fixed", graph=False, **changes):
+    material = ts.IsotropicMaterial(70e9, 0.25, density=2700, alpha=23e-6)
+    wall = ts.prepare(ts.Skin(thickness=0.02, material=material))
+    weld = ts.prepare(ts.Skin(thickness=thickness, material=material))
+    band = ts.Pattern(count=3, width=0.1).region("seam", weld)
+    shell = ts.Shell(
+        surface=surface or ts.Cylinder(1.0, 2.0),
+        elements=3,
+        section=wall,
+        regions=(replace(band, **changes),),
+    )
+    if graph:
+        base = ts.Assembly({"b": shell}, rings={}).prepare(
+            supports={"b.start": ts.Edge.clamped(), "b.end": ts.Edge()}
+        )
+    else:
+        base = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    return base.fourier(orders=(0, 3, 6), enrichment=enrichment)
+
+
+@pytest.fixture
+def angular_cache():
+    pytest.importorskip("numba")
+    from tensyl.shells.analysis.coupled import AngularCache
+
+    return AngularCache()
+
+
+@pytest.mark.parametrize("graph", [False, True])
+def test_angular_cache_reuses_geometry_across_gauges(angular_cache, graph):
+    with angular_cache.activate():
+        a = _landed(graph=graph)
+        family = a.space.extend((0, 1, 2, 4, 5), 65, 1, phase=1)
+    with angular_cache.activate():
+        b = _landed(thickness=0.04, graph=graph)
+        wider = _landed(width=0.13, graph=graph)
+        assert b.space.extend((0, 1, 2, 4, 5), 65, 1, phase=1) is family
+    assert a.space is b.space
+    assert wider.space is not a.space
+    x, y, z = (model._projection.strips[0] for model in (a, b, wider))
+    assert x.phi is y.phi and x.theta is y.theta
+    assert not np.array_equal(z.phi, x.phi)
+    assert not np.array_equal(x.abd, y.abd)
+    assert not np.array_equal(x.thermal, y.thermal)
+
+
+def test_angular_cache_distinguishes_owners_and_cyclic_spaces(angular_cache):
+    with angular_cache.activate():
+        model = _landed()
+        space = model.space
+        renamed = _landed(name="joint").space
+        assert renamed.knots == space.knots
+        assert renamed.record()["owners"][0]["owner"] == "b/joint"
+        other = model.base.fourier(orders=(0, 3), enrichment="fixed").space
+        full = space.extend(range(7), 65, 1)
+        assert full.sector_record["orders"] == [0, 3, 6]
+        assert other.extend(range(7), 65, 1).sector_record["orders"] == [0, 3]
+        assert space.extend(range(7), 66, 1).minimum == 66
+        assert space.extend(range(7), 65, 1, cutoff=9).cutoff == 9
+        assert space.extend(range(7), 65, 1, phase=1).phase == 1
+
+
+@pytest.mark.parametrize("enrichment", ["off", "fixed"])
+def test_angular_cache_follows_cut_taper_and_quadrature(angular_cache, enrichment):
+    def strip(radius=1.4, length=2.0, start=0.17, **changes):
+        return _landed(
+            surface=ts.ConicalFrustum(1.0, radius, length),
+            enrichment=enrichment,
+            start=start,
+            end=0.79,
+            **changes,
+        )._projection.strips[0]
+
+    with angular_cache.activate():
+        original = strip()
+        for change in (
+            dict(radius=1.5),
+            dict(start=0.22),
+            dict(angle=0.12),
+            dict(quadrature=60),
+            dict(width=0.12),
+            dict(width=None, span=0.1),
+        ):
+            altered = strip(**change)
+            assert not np.array_equal(original.theta, altered.theta)
+        longer = strip(length=3.0)
+        assert original.phi is longer.phi
+        assert not np.array_equal(original.weights, longer.weights)
+    independent = strip(length=3.0)
+    np.testing.assert_array_equal(longer.weights, independent.weights)
+    np.testing.assert_array_equal(longer.phi, independent.phi)
+
+
+def test_angular_cache_is_local_even_after_an_exception(angular_cache):
+    from tensyl.shells.analysis.coupled import AngularCache
+
+    with angular_cache.activate():
+        space = _landed().space
+        with pytest.raises(ValueError, match="overlap"), AngularCache().activate():
+            assert _landed().space is not space
+            _landed(width=3.0)
+        assert _landed().space is space
+    assert _landed().space is not space
+
+
+def test_angular_cache_releases_old_strip_geometry(angular_cache):
+    from weakref import ref
+
+    with angular_cache.activate():
+        model = _landed()
+        space = ref(model.space)
+        phi = ref(model._projection.strips[0].phi)
+        del model
+        assert space() is not None and phi() is not None
+        for width in np.linspace(0.11, 0.19, 65):
+            _landed(width=width)
+        assert space() is None and phi() is None
 
 
 def samples():

@@ -9,8 +9,12 @@ rotations. Derivatives are with respect to the positive physical azimuth.
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from math import ceil
+from weakref import ref
 
 import numpy as np
 from scipy.linalg import solve_triangular
@@ -19,6 +23,70 @@ from scipy.special import roots_legendre
 from tensyl.shells.element import harmonics
 
 TAU = 2 * np.pi
+
+
+class AngularCache:
+    """Keep the angular geometry between neighboring designs in one sweep.
+
+    A tapered land can need a different rule at every meridian station.
+    Limit both the number of geometries and the bytes in their arrays.
+    """
+
+    def __init__(self):
+        self._entries = OrderedDict()
+        self._bytes = 0
+
+    @contextmanager
+    def activate(self):
+        token = _active.set(self)
+        try:
+            yield self
+        finally:
+            _active.reset(token)
+
+    def get(self, key):
+        if key in self._entries:
+            self._entries.move_to_end(key)
+            return self._entries[key][0]
+        return None
+
+    def keep(self, key, value, size):
+        budget = 64 * 1024**2
+        if size > budget:
+            return
+        while len(self._entries) >= 64 or self._bytes + size > budget:
+            _, (_, used) = self._entries.popitem(last=False)
+            self._bytes -= used
+        self._entries[key] = value, size
+        self._bytes += size
+
+
+_active: ContextVar[AngularCache | None] = ContextVar("angular_cache", default=None)
+
+
+def space(orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0, owners=()):
+    """Reuse a trial space only when its quadrature and edge record agree."""
+    cache = _active.get()
+    if cache is not None:
+        key = (
+            tuple(orders),
+            repeat,
+            angles,
+            tuple(knots),
+            cutoff,
+            None if sector is None else ref(sector),
+            phase,
+            tuple(tuple(row.items()) for row in owners),
+        )
+        if (saved := cache.get(key)) is not None:
+            return saved
+    result = Angular(
+        orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase, owners=owners
+    )
+    if cache is not None:
+        size = sum(a.nbytes for a in vars(result).values() if isinstance(a, np.ndarray))
+        cache.keep(key, result, size)
+    return result
 
 
 def policy(value):
@@ -290,7 +358,7 @@ class Angular:
         knots = [k + j * self.period for j in range(self.repeat // repeat) for k in self.knots]
         sector = None
         if self.knots and self.repeat > repeat:
-            sector = Angular(
+            sector = space(
                 self.orders,
                 self.repeat,
                 ceil(angles * repeat / self.repeat),
@@ -302,7 +370,7 @@ class Angular:
             for j in range(self.repeat // repeat)
             for row in self.owners
         ]
-        return Angular(
+        return space(
             orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase, owners=owners
         )
 

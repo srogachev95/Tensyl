@@ -271,7 +271,7 @@ class _Candidate:
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 
-def _family(state, zero, space, below, tol, max_iterations):
+def _family(state, zero, space, below, tol, max_iterations, starts):
     base = state.model.base
     fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
     G, K = tangent_action.bands(
@@ -289,7 +289,19 @@ def _family(state, zero, space, below, tol, max_iterations):
         cache=zero._action,
         geometric=True,
     )
-    mode = lowest(G, K, below=below, tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
+    # Only identical angular spaces share a previous family. The
+    # certificate is still checked against the complete new pencil.
+    prior = starts.get(space)
+    if prior is not None and len(prior.vector) != G.shape[1]:
+        prior = None
+    settings = dict(tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
+    if prior is None:
+        mode = lowest(G, K, below=below, **settings)
+    else:
+        try:
+            mode = lowest(G, K, below=prior.value, start=prior.vector, **settings)
+        except ArithmeticError:
+            mode = lowest(G, K, below=below, **settings)
     a = dsbmv(len(G) - 1, -1.0, G, mode.vector, lower=1)
     b = dsbmv(len(K) - 1, 1.0, K, mode.vector, lower=1)
     scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
@@ -324,12 +336,13 @@ def _spaces(state, orders, angles):
     return zero, full, groups
 
 
-def _direct(state, spaces, tol, max_iterations, limit):
+def _direct(state, spaces, tol, max_iterations, limit, starts):
     zero, full, groups = spaces
     zero._action = tangent_action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations)
+    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations, starts)
+    current = {zero.space: winner.mode}
     bound = winner.mode.bound
     products = winner.mode.products
     below = winner.mode.value
@@ -338,7 +351,8 @@ def _direct(state, spaces, tol, max_iterations, limit):
         space = zero.space.extend(
             (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
         )
-        candidate = _family(state, zero, space, below, tol, max_iterations)
+        candidate = _family(state, zero, space, below, tol, max_iterations, starts)
+        current[space] = candidate.mode
         below = candidate.mode.value
         bound = min(bound, candidate.mode.bound)
         scale = max(scale, candidate.scale)
@@ -356,7 +370,7 @@ def _direct(state, spaces, tol, max_iterations, limit):
     if full.knots and any(s.theta.ndim > 1 for s in zero._projection.strips):
         wide = TrialSpace(state, full.orders, full.minimum)
         balance = max(balance, wide.equilibrium_residual)
-    return LinearBuckling(
+    result = LinearBuckling(
         full.orders,
         full.minimum,
         state.case,
@@ -374,9 +388,15 @@ def _direct(state, spaces, tol, max_iterations, limit):
         _unresolved_preload=bool(state.convergence and not state.convergence.resolved),
         bound=bound,
     )
+    starts.clear()
+    if result.factor is not None:
+        starts.update(current)
+    return result
 
 
-def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolerance):
+def predict(
+    state, orders, angles, tolerance, max_iterations, equilibrium_tolerance, *, starts=None
+):
     """Solve -G v = mu K v. A positive largest mu gives the first positive factor."""
     if state.geometry != "linear":
         raise ValueError('Use geometry="linear" for a frozen prestress estimate.')
@@ -388,5 +408,7 @@ def predict(state, orders, angles, tolerance, max_iterations, equilibrium_tolera
     if state.model.coupled and state.model.regions:
         spaces = _spaces(state, orders, angles)
         if spaces is not None:
-            return _direct(state, spaces, tol, max_iterations, limit)
+            return _direct(
+                state, spaces, tol, max_iterations, limit, {} if starts is None else starts
+            )
     return _matrix_free(state, orders, angles, tol, max_iterations, limit)

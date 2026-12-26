@@ -91,3 +91,84 @@ def test_failed_screen_keeps_equilibrated_readings():
     assert row["status"] == "error" and not row["converged"]
     assert "equilibrium orders" in row["diagnostic"] and row["orders_positive"] is None
     assert row["seam"] == pytest.approx(seam(model.solve(case, loads=[action])), rel=1e-8)
+
+
+def test_landed_neighbors_preserve_every_candidate_and_case(monkeypatch):
+    from tensyl.shells.analysis import matrix_free
+    from tests.test_accuracy import models
+
+    template, _ = models(contrast=1.0001)
+    gauges = np.linspace(0.019999, 0.020001, 12)
+    sweep = template.designs(
+        {"b": ts.SkinSweep(template.assembly.parts["b"].section.wall, thickness=gauges)}
+    )
+    case = ts.Case(name="service", axial_force=-2e5)
+    accuracy = ts.Accuracy(max_pairs=4)
+    probe = ts.Probe("b", "N11", u=0.5, region="seam")
+    orders = range(13)
+    expected = []
+    for i in range(len(sweep)):
+        s = sweep.design(i).solve(case, accuracy=accuracy, probes={"seam": probe})
+        expected.append((probe(s), s.stability(orders=orders).ratio))
+
+    original = matrix_free.CoupledTangent.minimum
+    checks = []
+
+    def record(op, **kwargs):
+        result = original(op, **kwargs)
+        checks.append((kwargs.get("near"), result))
+        return result
+
+    monkeypatch.setattr(matrix_free.CoupledTangent, "minimum", record)
+    for ids in (range(12), range(11, -1, -1), np.random.default_rng(7).permutation(12)):
+        checks.clear()
+        rows = sweep.solve(
+            case, accuracy=accuracy, probes={"seam": probe}, orders=orders, candidates=ids, size=12
+        )
+        assert rows["candidate"].to_list() == list(ids)
+        assert rows["converged"].all(), rows["diagnostic"]
+        assert rows["orders_positive"].all()
+        assert len(checks) == 12
+        assert checks[0][0] is None
+        assert all(checks[i][0] is checks[i - 1][1] for i in range(1, 12))
+        np.testing.assert_allclose(rows["seam"], [expected[i][0] for i in ids], rtol=1e-9)
+        np.testing.assert_allclose(
+            [check.ratio for _, check in checks], [r for _, r in expected], rtol=1e-9
+        )
+
+
+def test_frozen_gauges_reuse_certified_families(monkeypatch):
+    import importlib
+    from pathlib import Path
+
+    from tensyl.shells.analysis import _stage_sweep, prestress
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "benchmarks"))
+    w = importlib.import_module("weld_lands")
+    gauges = np.linspace(0.20, 0.40, 12)
+
+    def prepare(gauge):
+        wall = w.drawing("inward", thickness=gauge, order=12, elements=4)
+        return wall.base.fourier(orders=wall.orders, enrichment="fixed")
+
+    def solve(gauge):
+        state = prepare(gauge).solve(w.INCREMENT, geometry="linear")
+        return state.linear_buckling(orders=range(13)).reciprocal
+
+    expected = [solve(t) for t in gauges]
+    original = prestress.lowest
+    warm = []
+
+    def record(*args, **kwargs):
+        warm.append(kwargs.get("start") is not None)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(prestress, "lowest", record)
+    for idx in (range(12), range(11, -1, -1), np.random.default_rng(9).permutation(12)):
+        warm.clear()
+        modes = _stage_sweep.frozen(
+            gauges[list(idx)], prepare, w.INCREMENT, range(13), lambda m: (m.bound, m.reciprocal)
+        )
+        assert all(bound is not None for bound, _ in modes)
+        np.testing.assert_allclose([mu for _, mu in modes], [expected[i] for i in idx], rtol=1e-9)
+        assert warm == [False] * 4 + [True] * 44

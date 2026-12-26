@@ -7,9 +7,30 @@ from itertools import batched
 import numpy as np
 
 from tensyl.shells.analysis.capability import path_evidence, search_reading
+from tensyl.shells.analysis.coupled import AngularCache
+from tensyl.shells.analysis.matrix_free import CoupledTangent
+from tensyl.shells.analysis.prestress import predict
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import readings
 from tensyl.walls.population import _check_index
+
+
+def frozen(gauges, prepare, case, orders, read):
+    """Read one quantity per frozen landed design, in the supplied order.
+
+    prepare builds a fixed-order model from one gauge. Keep only the
+    last set of family starts between designs. A failed equilibrium or
+    a changed basis cannot seed the next search.
+    """
+    trial = tuple(orders)
+    starts = {}
+    out = [None] * len(gauges)
+    with AngularCache().activate():
+        for j in np.argsort(gauges, kind="stable"):
+            state = prepare(gauges[j]).solve(case, geometry="linear")
+            check = predict(state, trial, None, 1e-5, 1200, 1e-5, starts=starts)
+            out[j] = read(check)
+    return out
 
 
 def chunks(
@@ -30,6 +51,57 @@ def chunks(
 
     ids, cases, loads = _selection(self, cases, loads, size, candidates, start, stop)
     probes = probes or {}
+    trial = options.pop("orders", None) if test is None else None
+    if trial is not None:
+        trial = tuple(trial)
+    if options.get("orders") is not None:
+        options["orders"] = tuple(options["orders"])
+    cache = AngularCache()
+    previous = {}
+    for group in batched(ids, size):
+        batch = self._batch(np.asarray(group))
+        sequence = _sequence(self.model, batch)
+        columns = batch.columns()
+        with cache.activate():
+            out = [[] for _ in group]
+            for j in sequence:
+                i = group[j]
+                model = None
+                for case in cases:
+                    data = _row(columns, j, case, probes, trial, test, options)
+                    out[j].append(data)
+                    if not data["valid"]:
+                        continue
+                    try:
+                        if model is None:
+                            model = self.design(i)
+                        f = loads.get(case.name, ())
+                        if test is None:
+                            state = _service(model, case, f, probes, options, data)
+                        else:
+                            state = _test(model, test, case, f, options, data)
+                        if state is not None:
+                            _read(data, state, probes, trial, previous)
+                    except (
+                        ArithmeticError,
+                        RuntimeError,
+                        KeyError,
+                        ValueError,
+                        np.linalg.LinAlgError,
+                    ) as exc:
+                        data.update(status="error", diagnostic=str(exc), converged=False)
+        # Exit the cache before the caller receives a chunk.
+        rows = [row for design in out for row in design]
+        yield pl.DataFrame(rows, infer_schema_length=None, nan_to_null=True)
+
+
+def _sequence(model, batch):
+    if not model.is_graph and model.assembly.patterned:
+        return np.argsort(batch.mass, kind="stable")
+    return range(len(batch.ids))
+
+
+def _row(columns, j, case, probes, trial, test, options):
     reserved = {
         "force",
         "motion",
@@ -41,66 +113,33 @@ def chunks(
         "knots",
         "columns",
     }
-    trial = options.pop("orders", None) if test is None else None
+    data = {key: v[j] for key, v in columns.items()}
+    data.update(
+        case=case.name,
+        converged=False,
+        status="invalid",
+        iterations=None,
+        residual=None,
+        positive_definite=None,
+    )
     if trial is not None:
-        trial = tuple(trial)
-    if options.get("orders") is not None:
-        options["orders"] = tuple(options["orders"])
-    for group in batched(ids, size):
-        batch = self._batch(np.asarray(group))
-        columns = batch.columns()
-        out = []
-        for j, i in enumerate(group):
-            model = None
-            for case in cases:
-                data = {key: v[j] for key, v in columns.items()}
-                data.update(
-                    case=case.name,
-                    converged=False,
-                    status="invalid",
-                    iterations=None,
-                    residual=None,
-                    positive_definite=None,
-                )
-                if trial is not None:
-                    data.update(checked_orders=[], nonpositive_orders=None, orders_positive=None)
-                if test is not None:
-                    data.update(
-                        critical=None,
-                        prediction=None,
-                        bound=None,
-                        stable=None,
-                        orders=[],
-                        findings=[],
-                        rejected=0,
-                        method=options.get("method", "nonlinear"),
-                    )
-                if (set(data) | reserved) & probes.keys():
-                    raise ValueError("Probe name collides with a result column.")
-                for name in probes:
-                    data[name] = None
-                out.append(data)
-                if not data["valid"]:
-                    continue
-                try:
-                    if model is None:
-                        model = self.design(i)
-                    f = loads.get(case.name, ())
-                    if test is None:
-                        state = _service(model, case, f, probes, options, data)
-                    else:
-                        state = _test(model, test, case, f, options, data)
-                    if state is not None:
-                        _read(data, state, probes, trial)
-                except (
-                    ArithmeticError,
-                    RuntimeError,
-                    KeyError,
-                    ValueError,
-                    np.linalg.LinAlgError,
-                ) as exc:
-                    data.update(status="error", diagnostic=str(exc), converged=False)
-        yield pl.DataFrame(out, infer_schema_length=None, nan_to_null=True)
+        data.update(checked_orders=[], nonpositive_orders=None, orders_positive=None)
+    if test is not None:
+        data.update(
+            critical=None,
+            prediction=None,
+            bound=None,
+            stable=None,
+            orders=[],
+            findings=[],
+            rejected=0,
+            method=options.get("method", "nonlinear"),
+        )
+    if (set(data) | reserved) & probes.keys():
+        raise ValueError("Probe name collides with a result column.")
+    for name in probes:
+        data[name] = None
+    return data
 
 
 def _service(model, case, f, probes, options, data):
@@ -174,7 +213,7 @@ def _test(model, test, case, f, options, data):
     return sample.state if sample is not None else None
 
 
-def _read(data, state, probes, trial):
+def _read(data, state, probes, trial, previous):
     data.update(
         iterations=state.iterations,
         residual=state.residual,
@@ -186,7 +225,7 @@ def _read(data, state, probes, trial):
         for axis in ("u", "theta", "fiber", "member", "side"):
             data[f"{key}.{axis}"] = getattr(location, axis)
     if trial is not None:
-        check = state.stability(orders=trial)
+        check = _stability(state, trial, previous)
         data.update(
             checked_orders=list(check.orders),
             orders_positive=bool(check.ratio > 0)
@@ -209,6 +248,27 @@ def _read(data, state, probes, trial):
                 status="unresolved_equilibrium",
                 diagnostic="unresolved_equilibrium",
             )
+
+
+def _stability(state, trial, previous):
+    if state.model.is_graph or not state.model.coupled:
+        return state.stability(orders=trial)
+    case = state.case.name
+    near = previous.get(case)
+    op = CoupledTangent(state, trial, None)
+    if near is not None and near._space is not op.space:
+        near = None
+    try:
+        check = op.minimum(near=near)
+    except ArithmeticError:
+        if near is None:
+            raise
+        check = op.minimum()
+    if check.equilibrium_residual <= 1e-5 and (
+        state.convergence is None or state.convergence.resolved
+    ):
+        previous[case] = check
+    return check
 
 
 def _selection(self, cases, loads, size, candidates, start, stop):

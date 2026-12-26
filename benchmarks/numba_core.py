@@ -28,7 +28,7 @@ SWEEPS = {
     "memory160": (40, 128, 256, range(81)),
 }
 STAGES = {"stage_uniform": "uniform", "stage_lands": "seams", "stage_pads": "single"}
-CASES = (*SWEEPS, "lands48", *STAGES, "sizing")
+CASES = (*SWEEPS, "lands48", "gauges12", *STAGES, "sizing")
 
 
 def sweep(case):
@@ -66,6 +66,28 @@ def lands():
         return 1
 
     return buckle
+
+
+def gauges():
+    from weld_lands import INCREMENT, drawing
+
+    from tensyl.shells.analysis._stage_sweep import frozen
+
+    def prepare(t):
+        wall = drawing("inward", thickness=t)
+        return wall.base.fourier(orders=wall.orders, enrichment="fixed")
+
+    thickness = [0.2, 0.225, 0.25, 0.275, 0.3, 0.31, 0.32, 0.325, 0.33, 0.35, 0.375, 0.4]
+
+    def series(first):
+        factors = frozen(thickness, prepare, INCREMENT, range(49), lambda result: result.factor)
+        if not all(value and math.isfinite(value) for value in factors):
+            raise ArithmeticError("Unresolved landed gauge.")
+        if not math.isclose(1000 * factors[7], 2693.05, rel_tol=0, abs_tol=0.02):
+            raise ArithmeticError("Check the 0.325 in gauge.")
+        return len(factors)
+
+    return series
 
 
 def stage(variant):
@@ -111,6 +133,8 @@ def sizing():
 def measure(case):
     if case in SWEEPS:
         run = sweep(case)
+    elif case == "gauges12":
+        run = gauges()
     elif case in STAGES:
         run = stage(STAGES[case])
     else:

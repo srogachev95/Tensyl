@@ -109,7 +109,7 @@ def initialize(
             else angular.edges(self, repeat, self.pattern_loads, owners=owners)
         )
         angle_count = 8 * (max(self.orders) // repeat) + 1
-        space = angular.Angular(self.orders, repeat, angle_count, knots, owners=owners)
+        space = angular.space(self.orders, repeat, angle_count, knots, owners=owners)
     self.space = space
     self.repeats = space.repeat
     self.phi = space.phi
