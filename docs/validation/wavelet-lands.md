@@ -594,6 +594,35 @@ in ten billion of the free cap work. See
 the pressure reversal and the combined torque and pressure tests.
 This comparison applies to the finite cylinder reference only.
 
+### Can the ring transmit the same actions?
+
+A free, closed vessel needs one axial coordinate held still so the
+calculation has a unique answer. The reaction there should vanish.
+With three lands on the cylinder and pressure at −20 or +80 kPa, the
+reaction and the two ring imbalances stayed below 10 µN. The shared
+nodes and the explicit rings gave the same forces and moments within
+the tolerances in `tests/test_shell_equivalence.py`. The comparison
+also covers a heated barrel under bending, torque and axial pull.
+
+The partly filled tank makes a different check. At a fixed level of
+7/6 m the calculation gave 3.142921 m³ of liquid. At 900 kg/m³ and
+9.81 m/s² the support carried 27.749 kN. Raising or lowering the gas
+pressure in the adjacent cavity by 5 kPa reversed the pressure on the
+common dome. The pressure tangent agreed with two differences of
+applied force within one part per million. These tests use the
+continuous slope transition at each land edge. The separate sharp
+bond calculation above covers a straight cylinder.
+
+If you rotate a short doubler, the local polynomials move with it.
+Even a small rotation can change which polynomial the QR factorization
+chooses first. Before differencing two neighboring drawings I align the
+local functions by their overlap and carry the forces back by virtual
+work. On a clamped cylinder with a closed far end pulled by 200 kN,
+the direct and adjoint changes of axial resultant with doubler span and
+angle agreed with fresh solves within 0.02% on both assemblies. The
+probe stayed in the doubler. A moving edge crossing a fixed probe can
+change the section there discontinuously.
+
 ### When several edge angles almost coincide
 
 On a curved generator a fixed physical width can put the edge angles

@@ -29,6 +29,16 @@ def _trial(state, model, q):
     return replace(state, model=model, q=q, evaluation=e)
 
 
+def _aligned(state, model):
+    rotation = model.space.alignment(state.model.space)
+    if rotation is None:
+        sample = _trial(state, model, state.q)
+        return sample, sample.evaluation.residual
+    sample = _trial(state, model, state.q @ rotation.T)
+    residual = sample.evaluation.residual.reshape(-1, model.width)
+    return sample, (residual @ rotation).ravel()
+
+
 def _parameters(state):
     """Prescribed actions vary independently at fixed mesh, closures and pad locations."""
     values = {}
@@ -163,9 +173,10 @@ def linearize(state, probes, wrt, step, method):
 
             if location(minus) != location(plus):
                 raise ValueError(f"A moving region edge crosses {p!r}.")
-        a, b = _trial(left, minus, state.q), _trial(right, plus, state.q)
+        a, ra = _aligned(left, minus)
+        b, rb = _aligned(right, plus)
         direct[:, j] = (read(b) - read(a)) / (2 * h)
-        R[:, j] = T.T @ (b.evaluation.residual - a.evaluation.residual) / (2 * h)
+        R[:, j] = T.T @ (rb - ra) / (2 * h)
     correction, error = _redistribution(tangent, G, R, method)
     jac = direct + correction
     if not np.isfinite(jac).all() or not np.isfinite(error) or error > 1.0e-6:

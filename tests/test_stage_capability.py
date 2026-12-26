@@ -95,3 +95,38 @@ def test_mechanical_and_bending():
     )
     assert b.bound == 2000
     assert b.last_stable.state.model.orders == (0, 1, 2)
+
+
+def test_automatic_windows_keep_the_doubler_when_testing_a_bound():
+    from dataclasses import replace
+
+    from tensyl.shells.system.compact import Fit
+
+    base, test = fixture(elements=3)
+    cap = base.assembly.parts["cap"]
+    land = ts.Land(
+        wall=ts.Wall(ts.Sheet(0.00205, cap.wall.layers[0].material)),
+        count=1,
+        span=0.25,
+        start=0.3,
+        end=0.85,
+    )
+    stage = ts.Assembly({"cap": replace(cap, regions=(land,))}, rings={}).prepare(
+        supports={"cap.end": ts.Edge.clamped()}
+    )
+    model = stage.fourier((0, 1), enrichment=Fit(stock=4, panel=4, sharp=False))
+    result = model.capability(
+        replace(test, through=-10000),
+        steps=1,
+        accuracy=ts.Accuracy(max_pairs=3, max_order=3, guard=1),
+    )
+    assert result.bound == -10000
+    assert result.critical is None and result.bracket is None
+    assert [h["orders"][-1] for h in result.convergence.history] == [2, 3]
+    for row in result.convergence.history:
+        assert row["equilibria"]
+        for check in row["equilibria"]:
+            for key in ("basis", "test_basis"):
+                space = check[key]
+                assert space["columns"] == 2 * len(space["orders"]) - 1 + 9
+                assert space["intervals"] == model.space.record()["intervals"]

@@ -252,3 +252,54 @@ def test_fixed_plane_at_an_element_boundary():
         y = PressureWork(m.boundary, case, q + h * d[:, None])
         slope = (y.force - work.force).ravel() / h
         assert np.linalg.norm(slope - analytic) / np.linalg.norm(analytic) < 1e-5
+
+
+def test_fixed_level_pressure_work_on_a_common_dome_with_local_polynomials():
+    from tensyl.shells.system.compact import Fit
+    from tensyl.shells.system.pressure import PressureWork
+
+    drawing = tank()
+    shell = drawing.parts["first"]
+    stock = ts.Wall(ts.Sheet(0.013, shell.wall.layers[0].material))
+    strip = ts.Pattern(span=0.15, angle=0.42).region("land", stock)
+    parts = {**drawing.parts, "first": replace(shell, regions=(strip,))}
+    base = replace(drawing, parts=parts).prepare(supports={"base": ts.Edge.clamped()})
+    fit = Fit(stock=4, panel=4, sharp=False)
+    model = base.fourier((0, 1, 2), enrichment=fit)
+    assert model.width == 14 and len(model.space.intervals) == 3
+    with pytest.raises(ValueError, match="continuous local polynomials"):
+        base.fourier((0, 1, 2), enrichment=Fit())
+    # The atmospheric reference and both pressure faces are distinct.
+    # Raising cavity b above a should reverse the signed dome pressure.
+    fuel = ts.Fill(level=7 / 6, density=900, ullage_pressure=150000)
+    for bias in (-5000.0, 5000.0):
+        case = ts.Case(name="wet", acceleration=9.81, cavities={"a": fuel, "b": 150000 + bias})
+        state = model.solve(case)
+        liquid = state.liquids["a"]
+        assert liquid.level == fuel.level
+        assert 2 * np.pi * state.connection("base").reaction[0, 0] == pytest.approx(
+            fuel.density * liquid.volume * case.acceleration, rel=1e-7
+        )
+        p = state.pressure("dome", u=0.4, theta=0.4)
+        assert p["total"] == pytest.approx(bias)
+        assert p["faces"]["b"] - p["faces"]["a"] == pytest.approx(bias)
+
+    work = state.evaluation.work
+    T, _ = model.coordinates.restriction(model.space.constraints)
+    assert T.shape[0] == model.coordinates.size * model.width
+    v = (
+        state.evaluation.mapping.derivative()
+        @ T
+        @ np.random.default_rng(42).normal(size=T.shape[1])
+    )
+    assert np.linalg.norm(v.reshape(-1, model.width)[:, -1]) > 0
+
+    def force(h):
+        return PressureWork(
+            model.boundary, case, work.raw + h * v.reshape(work.raw.shape)
+        ).force.ravel()
+
+    exact = work.derivative() @ v
+    for h in (1e-6, 1e-7):
+        central = (force(h) - force(-h)) / (2 * h)
+        assert np.linalg.norm(central - exact) < 1e-6 * np.linalg.norm(exact)

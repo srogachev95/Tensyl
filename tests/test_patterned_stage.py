@@ -112,3 +112,35 @@ def test_patterned_wet_stage_roundtrip_and_reaction():
     mass = s.model.assembly.mass + 150 + sum(v.mass for v in s.liquids.values())
     axial = s.connection("skirt.start").reaction[0, 0] * 2 * np.pi
     assert axial == pytest.approx(mass * 9.80665 + 1500, rel=1e-7)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_moving_polynomials_differentiate_the_same_closed_cylinder(explicit):
+    from tensyl.shells.system.compact import Fit
+
+    base = models()[int(explicit)]
+    model = base.fourier((0, 3, 6), enrichment=Fit(stock=4, panel=4, sharp=False))
+    probe = ts.Probe("wall", "N11", theta=0.49, u=0.34, region="doubler")
+
+    def solve(m):
+        if explicit:
+            load = ts.Case(
+                "pull", walls={"wall": 0.0}, ends={"wall.start": "closed", "wall.end": "closed"}
+            )
+            return m.solve(load, loads=[ts.Action("wall.end", axial=2e5)], tolerance=1e-10)
+        return m.solve(ts.Case("pull", axial_force=2e5, caps=True), tolerance=1e-10)
+
+    state = solve(model)
+    keys = ["wall.doubler.span", "wall.doubler.angle"]
+    gradients = [
+        state.linearize({"force": probe}, wrt=keys, method=method).gradient("force")
+        for method in ("direct", "adjoint")
+    ]
+    for key in keys:
+        x = model.dimensions[key]
+        h = 1e-4 * x
+        left, right = [probe(solve(model.resize({key: x + step}))) for step in (-h, h)]
+        slope = (right - left) / (2 * h)
+        assert slope == pytest.approx(-130865.24 if key.endswith("span") else 2832.075, rel=1e-5)
+        for g in gradients:
+            assert g[key] == pytest.approx(slope, rel=2e-4)

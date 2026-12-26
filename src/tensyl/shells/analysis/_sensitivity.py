@@ -14,7 +14,8 @@ from tensyl.shells.results.sampling import base_model
 class System:
     """Physical coordinates and pullback at a fixed equilibrium and discretization."""
 
-    def __init__(self, state):
+    def __init__(self, state, rotation=None):
+        self.rotation = rotation
         self.state = state
         self.model = state.model
         self.base = base_model(state)
@@ -49,7 +50,11 @@ class System:
     def nearby(self, variable):
         """Re-evaluate operators at the nominal q. Neither trial state is equilibrated."""
         for model in (variable.minus, variable.plus):
-            trial = System(replace(self.state, model=model))
+            rotation = model.space.alignment(self.model.space) if self.coupled else None
+            q = self.state.q
+            if rotation is not None:
+                q = (q.reshape(-1, self.width) @ rotation.T).reshape(q.shape)
+            trial = System(replace(self.state, model=model, q=q), rotation)
             trial.base._check_case(trial.state.case)
             if self.state.case.delta_temperature and any(
                 land.wall.thermal is None for land in trial.lands.values()
@@ -77,7 +82,10 @@ class System:
             force = force + projection.product(
                 point, self.physical, self.base._args(case, 0.0), 0.0
             )
-        return self.scatter(force) - self.model._forces(case, self.state.loads)
+        residual = self.scatter(force) - self.model._forces(case, self.state.loads)
+        if self.rotation is not None:
+            residual = (residual.reshape(-1, self.width) @ self.rotation).ravel()
+        return residual
 
     def forces(self, p, abd, thermal, gradient=0.0):
         """Partial derivative at fixed physical displacement.

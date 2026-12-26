@@ -543,7 +543,9 @@ where the numerical answer has settled.
   cases through shared nodes and explicit rings. Include a rigid coordinate
   that carries zero reaction. The [finite pressure tests](EVIDENCE.md#does-the-cap-carry-the-pressure-on-its-deformed-area)
   compare the actual skin and cap work against the pressure potential
-  under both signs, with and without torque. The liquid and common
+  under both signs, with and without torque. The [rounded bond](EVIDENCE.md#do-the-same-polynomials-work-through-a-ring)
+  passed the signed vessel, zero frame reaction, heated barrel and
+  fixed-level common dome tests through rings. The liquid and common
   dome still need the same checks with the finite strip.
 - [ ] Freeze the space during a Newton correction and a stability bracket.
   If the guard fails, transfer and re-equilibrate at both ends, recheck
@@ -555,6 +557,8 @@ where the numerical answer has settled.
   constraint derivatives. Check wall gauge, angle, width, radius, load and
   temperature against step-size sweeps. At a mode crossing, rank change or
   active-set change report the event and compare the competing branches.
+  The short doubler now passes span and angle checks on both meridian
+  assemblies after aligning the QR columns before taking differences.
 - [ ] Group repeated cases by geometry, constraints and basis. Reuse
   symbolic structure, multiple right-hand sides and modal starts. Reuse
   a numeric factor only for an unchanged operator. Vary a single input at

@@ -291,7 +291,7 @@ class _Candidate:
         if zero.joint:
             # The linearized slope correction is the identity at zero.
             c = amplitude[zero._indices]
-            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+            local = harmonics.complex_columns(c)
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 

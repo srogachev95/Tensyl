@@ -10,6 +10,13 @@ from tensyl.shells.element import energy
 from tensyl.shells.element.kinematics import measures
 
 
+def complex_columns(a):
+    """Pack real columns for modal output, keeping a lone last polynomial real."""
+    if a.shape[-1] % 2 == 0:
+        a = np.pad(a, [(0, 0)] * (a.ndim - 1) + [(0, 1)])
+    return np.concatenate((a[..., :1], a[..., 1::2] - 1j * a[..., 2::2]), axis=-1)
+
+
 def columns(retained, orders):
     """Columns of a full harmonic vector corresponding to the retained subspace."""
     lookup = {n: i for i, n in enumerate(orders)}

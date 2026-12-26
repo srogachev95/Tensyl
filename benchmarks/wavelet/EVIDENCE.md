@@ -1436,6 +1436,50 @@ now include a cubic on uniform and clustered nodes. A nonzero
 pressure offset on a cubic still needs a check of curvature extrema
 inside each span. The common solver rejects that combination.
 
+## Do the same polynomials work through a ring?
+
+A closed tank can translate as a whole. Holding that translation for
+the solve must cost no force. With three lands, the axial reaction
+stayed below 10 µN under both −20 and +80 kPa. The explicit ring
+balances met the same limit. End domes and cylinder agreed in force
+and moment with the shared nodes. The heated barrel comparison adds
+8 K, a 700 N m bending moment, 230 N m torque and a 3 kN pull. It
+checks the support actions about the same datum at degrees 4/4 and
+5/4. The nine local functions in one sector at 4/4 each need one
+real coordinate. Packing the last one as the real part of a complex
+amplitude preserves the complete displacement and the work at the ring.
+
+For the common dome, the liquid level is fixed at 7/6 m, density
+900 kg/m³ and acceleration 9.81 m/s². With both gas pressures at
+150 kPa the computed volume was 3.1429210604 m³ and the base
+carried 27,748.85004 N, equal to the liquid weight. Raising degree
+from 4/4 to 6/7 moved that reaction by less than 3 µN. Changing the
+second pressure by ±5 kPa reversed the pressure on the dome. Two
+centered differences of the applied forces reproduced the pressure
+tangent to one part in a million for a displacement that moves the
+last polynomial as well as the Fourier terms.
+
+On the cylinder with three short doublers, differentiating a fixed
+array of coefficients initially gave the wrong sign for the angle.
+QR had changed pivots. I now align the nearby local functions by the
+orthogonal factor of their weighted overlap and transform residuals
+by virtual work. The Fourier terms and separately constrained slopes
+stay in their own spaces. For the closed cylinder under +200 kN the
+axial resultant at u = 0.34, θ = 0.49 rad changes by −130,865 N/m
+per radian of span and +2,832 N/m per radian of rotation. Direct and
+adjoint calculations on both assemblies agree with fresh solves
+within 0.02%. A change of support topology stops the derivative.
+
+The automatic cap search also keeps the supplied fit. Under −10 kPa
+it rebuilt the path through orders two and three. Each sample tested
+one further order, retaining all nine local functions. The result is
+a tested bound. It supplies neither a first loss nor a bracket.
+
+The checks in `tests/test_shell_equivalence.py`, `tests/test_stage_fluids.py`
+`tests/test_stage_capability.py` and `tests/test_patterned_stage.py`
+use the continuous, rounded edge
+field. The sharp finite bond still needs a separate liquid work test.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`

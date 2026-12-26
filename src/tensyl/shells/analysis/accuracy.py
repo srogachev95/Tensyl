@@ -326,7 +326,7 @@ def evidence(state, orders, previous=None):
     # Their magnitudes guide selection only. The test above uses the
     # full positive quadratic form including every cross term.
     contribution = np.sum(r * d, axis=0)
-    pairs = np.abs(contribution[1:].reshape(-1, 2).sum(axis=1))
+    pairs = np.abs(contribution[1 : space.core].reshape(-1, 2).sum(axis=1))
     omitted = [j for j, n in enumerate(orders[1:]) if n not in state.model.orders]
     priority = max(omitted, key=pairs.__getitem__) if omitted else None
     return Evidence(

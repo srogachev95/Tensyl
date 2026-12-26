@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import ceil
 from weakref import ref
@@ -27,6 +27,18 @@ from tensyl.shells.system import edge_tail
 from tensyl.shells.system.compact import Interval
 
 TAU = 2 * np.pi
+
+
+@dataclass(frozen=True, slots=True)
+class FieldConstraints:
+    """Only Fourier orders occur in cosine and sine pairs.
+
+    Local functions each carry one real coefficient. All take the
+    regular pole limits of harmonics of order three or higher.
+    """
+
+    orders: tuple[int, ...]
+    local: int
 
 
 class AngularCache:
@@ -382,7 +394,7 @@ class Angular:
                 elif tail is not None and tail != self.tail:
                     raise ValueError("Unsupported edge remainder in the recorded angular space.")
             self._fit()
-        self.constraints = (*self.orders, *(3 for _ in range((self.width - self.core) // 2)))
+        self.constraints = FieldConstraints(self.orders, self.width - self.core)
         self.phi = self.at(self.theta)
         self.project = self.phi[:, 0] * self.weights[:, None]
         self.project[:, 1:] *= 2.0
@@ -610,6 +622,54 @@ class Angular:
         g = self.at(theta + TAU / repeat)
         g[..., 0] = 0.0
         return np.stack([f, (g - np.cos(a) * f) / np.sin(a)], axis=-4) / np.sqrt(2.0)
+
+    def alignment(self, old):
+        """Map nominal coefficients into a nearby, independently pivoted frame.
+
+        The orthogonal polar factor of the weighted overlap follows the
+        physical field through permutations and sign flips. Keep the rigid
+        motions and the separately constrained slope traces in their blocks.
+        The residual uses the transpose map by virtual work.
+        """
+        if self is old or (not self.intervals and not old.intervals):
+            return None
+
+        def topology(space):
+            supports = sorted(
+                (i.owner, i.degree, i.cells, i.release, i.shared_end) for i in space.intervals
+            )
+            return (
+                space.orders,
+                space.repeat,
+                space.phase,
+                space.width,
+                space.released,
+                space.nodal,
+                len(space.knots),
+                supports,
+            )
+
+        if topology(self) != topology(old):
+            raise ValueError("Enrichment topology changed across the derivative step.")
+        if (
+            self.knots == old.knots
+            and self.intervals == old.intervals
+            and np.array_equal(self.high, old.high)
+        ):
+            return None
+        prior = old.at(self.theta)[:, 0]
+        rotation = np.eye(self.width)
+        split = self.width - self.released
+        for start, stop in ((self.core, split), (split, self.width)):
+            if start == stop:
+                continue
+            block = slice(start, stop)
+            overlap = self.project[:, block].T @ prior[:, block]
+            u, cosines, vh = np.linalg.svd(overlap, full_matrices=False)
+            if cosines[-1] < 0.5:
+                raise ValueError("Angular supports changed too far across the derivative step.")
+            rotation[block, block] = u @ vh
+        return rotation
 
     def transfer(self, old, q):
         """Project the same physical motion onto the refined basis."""

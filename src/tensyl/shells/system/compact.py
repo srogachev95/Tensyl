@@ -188,8 +188,10 @@ class Fit:
     reflect: bool = False
 
     def intervals(self, base, repeat, owners):
-        if base.is_graph or len(base.assembly.parts) != 1 or base.start is None or base.end is None:
-            raise ValueError("Fit currently needs a single shell with two open cuts.")
+        if self.sharp and (
+            base.is_graph or len(base.assembly.parts) != 1 or base.start is None or base.end is None
+        ):
+            raise ValueError("The sharp bond needs a single shell with two open cuts.")
         if self.sharp and np.ptp(base._mesh.reference[..., 0]) != 0:
             raise ValueError("Use continuous slopes on a taper. The sharp bond needs a cylinder.")
         if not 0 <= self.reach < 0.5 or not 0 < self.cap < np.pi:
