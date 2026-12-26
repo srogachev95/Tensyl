@@ -1489,6 +1489,37 @@ The checks in `tests/test_shell_equivalence.py`, `tests/test_stage_fluids.py`
 use the continuous, rounded edge
 field. The sharp finite bond still needs a separate liquid work test.
 
+### Where does the cap turn?
+
+A 2 mm spherical cap of radius 1 m has a clamped rim at a half
+angle of 0.16 rad. A single strip of thickness 2.05 mm covers
+0.25 rad from 30% to 85% of the meridian. The [pressure test](cap_path.py)
+applies external pressure on the open cap. Each comparison starts
+at zero, holds the field fixed through the Newton solves and
+bracket, and continues three steps past the event. The direction
+of travel matters at a turn. The pressures at the two ends of the
+bracket can be almost equal even as the modal work changes sign.
+
+| Meridian elements | Last harmonic | Land and panel degree | First turn, Pa | Highest harmonic flagged |
+| ---: | ---: | ---: | ---: | --- |
+| 5 | 3 | 4 | −256,727.252 | Yes |
+| 5 | 5 | 4 | −256,550.469 | Yes |
+| 5 | 7 | 4 | −256,549.794 | No |
+| 5 | 9 | 4 | −256,549.802 | No |
+| 5 | 7 | 5 | −256,549.795 | No |
+| 10 | 7 | 4 | −256,334.930 | No |
+| 20 | 7 | 4 | −256,320.294 | No |
+
+Raising the cutoff from seven to nine or increasing degree to
+five moved the turn by less than 0.01 Pa. Doubling the meridian
+mesh moved it by 215 Pa, then by 14.64 Pa on the next doubling.
+On the last two meshes the sampled peak switched between π/2 and
+3π/2. These positions are mirror images about the doubler. Keep
+both as candidates when placing a probe. The [search records](results/finite/cap.jsonl)
+include both ends, modal work, failed corrections and the peak
+location. The five-element comparisons show why a small angular
+change alone cannot certify this load.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -1524,11 +1555,10 @@ solving these drawings.
 | Saved files, CLI, inspection and unsupported cases | Source units, named probes, modes, failure diagnostics and distinct following jobs | `test_study_capture.py`, `test_study_run.py`, `test_inspection.py` |
 | Unsupported v2 geometry and welds | Reject at input before solving | `test_drawing.py` |
 
-No study routing has changed. The next qualification work includes
-controlled support lengths, automatic
-detail selection and speed.
-Finite rotation, curved profiles, histories, gradients and sizing
-remain behind those checks.
+Study routing stays fixed. The new geometry, ring and pressure
+checks cover selected drawings. They leave the sharp finite bond on
+curved shells, material temperatures, restart histories and the
+complete sizing comparison open.
 
 ## Replay
 
@@ -1583,6 +1613,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.runout
 uv run --locked --extra solver python -m benchmarks.wavelet.polar
 uv run --locked --extra solver python -m benchmarks.wavelet.pressure
+uv run --locked --extra solver python -m benchmarks.wavelet.cap_path
 uv run --locked --extra solver python -m benchmarks.wavelet.batch
 uv run --locked --extra solver python -m benchmarks.wavelet.batch_time
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check

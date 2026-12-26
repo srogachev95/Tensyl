@@ -552,6 +552,9 @@ where the numerical answer has settled.
   the signs and rebuild the bracket. Exercise a fold with arc length and a
   branch that loses symmetry. Retain the last accepted state and cause of
   failure. Keep a tested bound distinct from a bracketed instability.
+  The [short doubler](EVIDENCE.md#where-does-the-cap-turn) now has
+  separate fresh arc length brackets at larger orders, degree and
+  mesh sizes. The −10 kPa control retains a tested bound alone.
 - [ ] Differentiate the equilibrium and isolated modes with a frozen
   selection of supports. Include changing integration limits, basis and
   constraint derivatives. Check wall gauge, angle, width, radius, load and
