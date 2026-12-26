@@ -125,6 +125,17 @@ def _dominant(order, label="Dominant order"):
     return "Edge-only mode" if order is None else f"{label} {order}"
 
 
+def _loss_mode(loss):
+    modes = loss["modes"]
+    if not modes:
+        return "No mode"
+    if len(modes) > 1:
+        return f"{len(modes)} modes"
+    if "dominant_order" in modes[0]:
+        return _dominant(modes[0]["dominant_order"], "order")
+    return f"order {loss['order']}"
+
+
 def _summary(data):
     if "error" in data:
         return data["error"]["message"]
@@ -195,9 +206,7 @@ def _summary(data):
                 lines.append(f"  Turn at factor {turn['factor']:.8g}")
         if "loss" in job:
             c = job["loss"]
-            lines.append(
-                f"  First loss {c['status']}    factor {c['factor']}    order {c['order']}"
-            )
+            lines.append(f"  First loss {c['status']}    factor {c['factor']}    {_loss_mode(c)}")
         if "stability" in job:
             c = job["stability"]
             if "nonpositive" in c:

@@ -99,3 +99,24 @@ def test_edge_only_summary_distinguishes_the_absent_order_from_zero():
     assert "Family 0    order 0" in s
     assert s.count("Edge-only mode") == 2
     assert "order None" not in s
+
+
+@pytest.mark.parametrize(
+    ("modes", "order", "label"),
+    [
+        ([{"dominant_order": None}], None, "Edge-only mode"),
+        ([], None, "No mode"),
+        ([{"dominant_order": 0}], 0, "order 0"),
+        ([{"order": 0}], 0, "order 0"),
+        ([{"order": 2}, {"order": 3}], None, "2 modes"),
+    ],
+)
+def test_traced_loss_summary(modes, order, label):
+    from tensyl.study.cli import _summary
+
+    status = "bracketed" if modes else "no_loss_sampled"
+    loss = dict(status=status, factor=1.0 if modes else None, order=order, modes=modes)
+    job = dict(kind="trace", status="computed", loss=loss)
+    s = _summary(dict(id="tube", units="SI", status="computed", sections={}, jobs={"trial": job}))
+    assert f"First loss {status}    factor {loss['factor']}    {label}" in s
+    assert "order None" not in s
