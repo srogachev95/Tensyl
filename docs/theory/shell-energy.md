@@ -247,3 +247,20 @@ azimuth `theta` in radians. In a linear solve it reports the infinitesimal
 rotation mismatch. A small gap checks compatibility only. Refine the
 orders, angular samples and meridional mesh and compare the quantities
 that govern the design.
+
+## Transverse shear and buckling
+
+The shell energy omits transverse shear, so sandwich buckling loads are
+high when core shear matters. To estimate the effect on one wave, let
+its slope $q$ be shared between bending rotation $b$ and shear $q-b$.
+Minimizing $D_{\rm wave} k^2 b^2 + S(q-b)^2$ over $b$ leaves the fraction
+$1/(1+D_{\rm wave} k^2/S)$ of the original bending stiffness. Use the
+[relaxed wave stiffness](wall.md#shear-from-equilibrium) for this check.
+
+For a uniform axisymmetric cylinder wave with hoop restoring coefficient
+$C$, write $y=D_{\rm wave}k^2$ and $N_0=2\sqrt{C D_{\rm wave}}$.
+Minimize $y/(1+y/S)+N_0^2/(4y)$ over positive $y$. For $N_0<2S$ the
+stationary point is $y=N_0/(2-N_0/S)$ and the minimum is
+$N_0(1-N_0/(4S))$. At the original optimum the fractional loss is half
+the shear ratio. This estimate assumes one freely varying wave number.
+It does not supply a correction for a general shell mode.

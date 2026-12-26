@@ -292,3 +292,12 @@ unconverged mode raises an error. A repeated or nearby eigenvalue can
 change the shape substantially. Check an independent range of trial orders
 and mesh sizes. The [STAGS comparison](../validation/orthogrid-cylinders.md)
 illustrates the distinction between a prediction and a design limit.
+
+## Sandwich shells
+
+The solver omits transverse shear, so a flexible core makes the reported
+sandwich buckling load high. Check [the shear ratios](resolution.md#check-the-shear-stiffness)
+for each participating part. A ratio of 0.05 corresponds to about 2.5%
+loss for the [axisymmetric cylinder estimate](../theory/shell-energy.md#transverse-shear-and-buckling).
+If the mode needs shear flexibility, check the load with a model that
+includes it before sizing the faces.

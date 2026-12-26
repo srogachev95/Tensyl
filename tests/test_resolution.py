@@ -98,3 +98,41 @@ def test_peak_at_grid_change_and_mode_localization():
     left, right = mode_resolution(m, [8], q, ts.SpacingLimits())
     assert right.participation == 0 and right.half_wave is None
     assert right.findings == ("response_unresolved",)
+
+
+def test_axisymmetric_sandwich_needs_shear():
+    face = ts.Sheet(0.001, AL)
+
+    def report(wall):
+        mesh = tube(wall)._mesh
+        q = np.zeros((mesh.size, 1))
+        x = mesh.nodes[:, 0]
+        q[2::6, 0] = np.sin(np.pi * x)
+        q[3::6, 0] = np.pi * np.cos(np.pi * x)
+        return mode_resolution(mesh, (0,), q, ts.SpacingLimits())[0]
+
+    soft = ts.sandwich(face, ts.Core(0.03, G13=1e7, G23=3e7), face)
+    stiff = ts.sandwich(face, ts.Core(0.03, G13=1e10, G23=3e10), face)
+    np.testing.assert_array_equal(soft.abd, stiff.abd)
+    result = report(soft)
+    assert "transverse_shear" in result.findings
+    assert result.shear_ratio == pytest.approx(
+        (np.pi**2 * soft.wave_bending[0] / soft.shear[0], 0), rel=1e-6
+    )
+    assert "transverse_shear" not in report(stiff).findings
+    assert report(ts.Section(soft.abd)).shear_ratio is None
+    assert report(ts.Section(soft.abd, shear=soft.shear)).shear_ratio == pytest.approx(
+        result.shear_ratio
+    )
+
+
+def test_shear_loss_at_the_optimum_wave_number():
+    from scipy.optimize import minimize_scalar
+
+    D, S, C = 320.0, 8200.0, 7200.0
+    n0 = 2 * np.sqrt(D * C)
+    direct = minimize_scalar(
+        lambda k: D * k * k / (1 + D * k * k / S) + C / (k * k), bounds=(0.1, 20), method="bounded"
+    )
+    assert direct.success
+    assert direct.fun == pytest.approx(n0 * (1 - n0 / (4 * S)), rel=1e-10)

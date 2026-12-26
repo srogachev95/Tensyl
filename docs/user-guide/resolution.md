@@ -111,3 +111,17 @@ the same part using the same norm and peak. A large jump calls for
 mesh refinement. Changes across a part boundary are kept separate.
 This finite sampling can underresolve a sharp gradient. Check
 convergence before relying on a small ratio.
+
+## Check the shear stiffness
+
+Sandwich buckling loads are high when the core is flexible because the
+shell omits transverse shear. Read `shear_ratio` in the meridional and
+hoop directions. For each mode use $k=\pi/L$ with the reported half wave
+$L$. For a strain field use the reciprocal variation length directly.
+Each ratio is $D_{\rm wave} k^2/S$. The
+[wall calculation](../theory/wall.md#shear-from-equilibrium) lets the
+neutral surface move before it computes $D_{\rm wave}$.
+
+Either ratio reaching `SpacingLimits.shear` (0.05 by default) adds the
+`transverse_shear` finding. A missing ratio means that the wave length
+or shear stiffness is unknown. The finding leaves the load unchanged.

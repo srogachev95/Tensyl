@@ -20,7 +20,9 @@ def _array(values, shape, name):
     a = np.asarray(values)
     if a.shape != shape or a.dtype.kind not in "iuf" or not np.isfinite(a).all():
         raise ValueError(f"{name} must contain finite real values of shape {shape}.")
-    if name in ("shear", "pitch") and (a < 0).any():
+    if name == "shear" and (a <= 0).any():
+        raise ValueError("Supply positive shear stiffness along each axis.")
+    if name == "pitch" and (a < 0).any():
         raise ValueError(f"{name} cannot be negative.")
     return readonly(a.astype(float, copy=True))
 

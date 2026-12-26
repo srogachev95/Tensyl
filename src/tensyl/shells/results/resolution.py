@@ -19,9 +19,10 @@ class SpacingLimits:
     h_over_R: float = 0.05
     p_over_R: float = 0.05
     p_over_L_response: float = 0.05
+    shear: float = 0.05
 
     def __post_init__(self):
-        for name in ("h_over_R", "p_over_R", "p_over_L_response"):
+        for name in ("h_over_R", "p_over_R", "p_over_L_response", "shear"):
             object.__setattr__(self, name, positive_number(getattr(self, name), name=name))
 
 
@@ -62,6 +63,7 @@ class Resolution:
     findings: tuple[str, ...]
     strain_jump: float | None = None
     region: str | None = None
+    shear_ratio: tuple[float, float] | None = None
 
     @property
     def half_wave(self) -> tuple[float, float] | None:
@@ -156,6 +158,13 @@ def _report(
                 findings.append(
                     f"{axis}_pitch_over_{'half_wave' if response == 'mode' else 'strain_length'}"
                 )
+    shear_ratio = None
+    if variation is not None and section.shear is not None:
+        k = np.asarray(variation) * (np.pi if response == "mode" else 1.0)
+        ratio = section.wave_bending * k**2 / section.shear
+        shear_ratio = (float(ratio[0]), float(ratio[1]))
+        if max(shear_ratio) >= thresholds.shear:
+            findings.append("transverse_shear")
     return Resolution(
         part,
         response,
@@ -172,6 +181,7 @@ def _report(
         tuple(dict.fromkeys(findings)),
         strain_jump,
         region,
+        shear_ratio,
     )
 
 
