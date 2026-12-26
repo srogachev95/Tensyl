@@ -16,8 +16,10 @@ from . import circle, groups
 from .cluster import overlap
 from .gap import MULTIPLICITY, count
 from .integration import Case, Fit, run
-from .peer import SAMPLES, radial
+from .peer import SAMPLES, cases, radial
+from .review import key, rows
 from .study import CHECK, SIDES, Barrel, Space, emit, quadrature, solve
+from .symmetry import PAIRED
 from .timing import interleave
 
 FIT = Fit(stock=3, panel=3, reach=0, reflect=True)
@@ -110,9 +112,35 @@ def comparisons():
             emit(drawing=drawing, name=name, degrees=degrees, order=order, gap_kip=gap, **data)
 
 
+def sweep():
+    """Challenge the cheap trial on the development set before any routing change."""
+    expected = cases("holdout") + cases("matrix")
+    archive = rows("common/common")
+    refs = {key(r): r for r in archive}
+    if len(expected) != len(set(expected)) or len(refs) != 70 or len(archive) != len(expected):
+        raise ValueError("Use all 70 distinct development drawings.")
+    for case in expected:
+        ref = refs[key(asdict(case))]
+        for order, fit in ((18, FIT), (36, PAIRED)):
+            try:
+                _, mode, data = run(case, fit, order)
+                if mode.factor_interval is None:
+                    raise ArithmeticError("Missing first-load bracket.")
+                data.update(
+                    error_pct=100 * (data["kip"] / ref["split_kip"] - 1),
+                    pickup_error=abs(data["pickup"] / ref["split_pickup"] - 1),
+                    previous_kip=ref["kip"],
+                )
+            except ERRORS as exc:
+                data = dict(diagnostic=str(exc))
+            emit(**asdict(case), order=order, **data)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["groups"]:
         comparisons()
+    elif sys.argv[1:] == ["sweep"]:
+        sweep()
     elif sys.argv[1:] == ["timing"]:
         pairs = [(drawing, name) for drawing in ORDERS for name in methods(drawing)]
         interleave(pairs, timed, "benchmarks.wavelet.assembly")

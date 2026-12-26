@@ -573,6 +573,21 @@ script](assembly_score.py) includes each failed drawing in the results.
 All searches are on the same 24-element meridian. Mode comparisons
 run outside the clock for both methods.
 
+#### Would the cheaper trial work across the sweep?
+
+No. In the [70 development drawings](results/assembly/sweep.jsonl) the
+cubic order-18 trial passed the load tolerance on 40 and the midspan
+section balance on 63. Only 35 passed both. On outward Design 2 with the
+8 in strip and reversed offset, it gave 4,630.569 kip against 3,860.157
+kip from order 36 with degrees 6/7. The load error against split 10/28
+was 19.97% despite an accurate pickup.
+
+I repeated all 70 with the wider field and the faster assembly. The
+largest change from the earlier common solver was less than 0.000001 kip.
+All loads passed. The same seven section checks still needed meridian
+refinement. A successful fixed timing on one drawing cannot justify a
+default for this set.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -711,6 +726,7 @@ do
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly groups
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
 for suite in sweep groups cheaper
