@@ -3,11 +3,10 @@
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.linalg import cho_solve_banded, cholesky_banded
 
 from tensyl.shells.analysis.cluster import _prepared
 from tensyl.shells.analysis.prestress import _bands
-from tensyl.shells.solve.lowest import _product
+from tensyl.shells.solve.spectrum import lower_factor, upper_witness
 from tensyl.shells.system import families
 
 
@@ -45,24 +44,6 @@ def _project(candidate, state, space, pair):
     return np.delete(q.ravel(), fixed)
 
 
-def _witness(G, K, factor, v, upper):
-    for corrections in range(2):
-        kv, gv = _product(K, v), _product(G, v)
-        elastic, geometric = float(v @ kv), float(v @ gv)
-        if not np.isfinite([elastic, geometric]).all() or elastic <= 0:
-            break
-        if geometric < 0 and elastic + upper * geometric < 0:
-            # Require negative work beyond dot-product cancellation.
-            magnitude = abs(v)
-            work = magnitude @ (_product(abs(K), magnitude) + upper * _product(abs(G), magnitude))
-            rounding = 4 * (len(v) + 2 * len(K)) * np.finfo(float).eps * work
-            if elastic + upper * geometric < -rounding:
-                return -elastic / geometric, corrections
-        if not corrections:
-            v = cho_solve_banded((factor, True), kv, check_finite=False)
-    return None, corrections
-
-
 def check_window(state, orders, candidate, *, tolerance=0.001, equilibrium_tolerance=1e-5):
     """Screen a first load after a fresh preload on the same meridian.
 
@@ -94,29 +75,15 @@ def check_window(state, orders, candidate, *, tolerance=0.001, equilibrium_toler
         G, K, ties, pair = _bands(state, zero, space, axis)
         if ties:
             raise ValueError("Use a sharp strip on a cylinder with two open cuts.")
-        try:
-            elastic = cholesky_banded(K, lower=True, check_finite=True)
-            threshold = 64 * len(K) * np.finfo(float).eps * K[0]
-            if not np.all(elastic[0] ** 2 > threshold):
-                raise ArithmeticError("Ambiguous unloaded stiffness in the wider space.")
-            del elastic
-        except np.linalg.LinAlgError as exc:
-            raise ArithmeticError("Nonpositive unloaded stiffness in the wider space.") from exc
-        work = np.empty_like(K, order="F")
-        np.multiply(G, lower, out=work)
-        work += K
-        try:
-            factor = cholesky_banded(work, lower=True, overwrite_ab=True, check_finite=True)
-        except np.linalg.LinAlgError:
-            factor = None
-        if factor is None or not np.all(factor[0] ** 2 > threshold):
+        factor = lower_factor(G, K, lower)
+        if factor is None:
             return Window(
                 lower, upper, tuple(tested), witness, corrections, "lower_unresolved", space.phase
             )
         tested.append(space.phase)
         if space.phase == phase:
             v = _project(candidate, state, space, pair)
-            witness, corrections = _witness(G, K, factor, v, upper)
-        del G, K, factor, work
+            witness, corrections = upper_witness(G, K, factor, v, upper)
+        del G, K, factor
     reason = "bounded" if witness is not None and lower < witness <= upper else "upper_unresolved"
     return Window(lower, upper, tuple(tested), witness, corrections, reason)

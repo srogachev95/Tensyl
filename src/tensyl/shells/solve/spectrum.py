@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.linalg import cholesky_banded
+from scipy.linalg import cho_solve_banded, cholesky_banded
 from scipy.sparse.linalg import ArpackError, eigsh
 
 from .inertia import negative_count
@@ -19,6 +19,47 @@ class Spectrum:
     residuals: np.ndarray
     errors: np.ndarray
     bound: float
+
+
+def lower_factor(G, K, lower):
+    """Require positive elastic work. An uncertain lower shift supplies no bound."""
+    try:
+        elastic = cholesky_banded(K, lower=True, check_finite=True)
+        threshold = 64 * len(K) * np.finfo(float).eps * K[0]
+        if not np.all(elastic[0] ** 2 > threshold):
+            raise ArithmeticError("Ambiguous unloaded stiffness in the wider space.")
+        del elastic
+    except np.linalg.LinAlgError as exc:
+        raise ArithmeticError("Nonpositive unloaded stiffness in the wider space.") from exc
+    work = np.empty_like(K, order="F")
+    np.multiply(G, lower, out=work)
+    work += K
+    try:
+        factor = cholesky_banded(work, lower=True, overwrite_ab=True, check_finite=True)
+    except np.linalg.LinAlgError:
+        factor = None
+    if factor is None or not np.all(factor[0] ** 2 > threshold):
+        return None
+    return factor
+
+
+def upper_witness(G, K, factor, v, upper):
+    """Find negative work at the upper load, trying at most one inverse step."""
+    for corrections in range(2):
+        kv, gv = _product(K, v), _product(G, v)
+        elastic, geometric = float(v @ kv), float(v @ gv)
+        if not np.isfinite([elastic, geometric]).all() or elastic <= 0:
+            break
+        if geometric < 0 and elastic + upper * geometric < 0:
+            # Require negative work beyond dot-product cancellation.
+            magnitude = abs(v)
+            work = magnitude @ (_product(abs(K), magnitude) + upper * _product(abs(G), magnitude))
+            rounding = 4 * (len(v) + 2 * len(K)) * np.finfo(float).eps * work
+            if elastic + upper * geometric < -rounding:
+                return -elastic / geometric, corrections
+        if not corrections:
+            v = cho_solve_banded((factor, True), kv, check_finite=False)
+    return None, corrections
 
 
 def _count(G, K, factor):

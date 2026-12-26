@@ -230,16 +230,14 @@ def test_rebalanced_window_needs_a_bound_in_every_phase(study, reflect):
 def test_shifted_correction_recovers_the_upper_witness():
     from scipy.linalg import cholesky_banded
 
-    from tensyl.shells.analysis.linear_guard import _witness
-
     K = np.ones((1, 2))
     G = np.array([[-1.0, -0.2]])
     L = cholesky_banded(K + 0.99 * G, lower=True)
     # Initial quotient 5/3 lies above the window. One shifted step suffices.
-    root, steps = _witness(G, K, L, np.ones(2), 1.01)
+    root, steps = spectrum.upper_witness(G, K, L, np.ones(2), 1.01)
     assert steps == 1 and 1 < root < 1.01
-    assert _witness(G, K, L, np.array([0.0, 1.0]), 1.01)[0] is None
-    assert _witness(G, K, L, np.array([1.0, 0.0]), 1.0)[0] is None
+    assert spectrum.upper_witness(G, K, L, np.array([0.0, 1.0]), 1.01)[0] is None
+    assert spectrum.upper_witness(G, K, L, np.array([1.0, 0.0]), 1.0)[0] is None
 
 
 @pytest.mark.parametrize("wide", [False, True])
