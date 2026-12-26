@@ -216,6 +216,50 @@ class Wall(Section):
             mass = mass + rho * fraction * k.thickness
         return mass
 
+    @cached_property
+    def shear(self):
+        """Directional shear stiffness from equilibrium of a long wave."""
+        if not any(isinstance(k, Sheet) for k in self.layers):
+            return None
+        if self.shape:
+            raise ValueError("Choose a scalar wall for a wave calculation.")
+        points, weights = np.polynomial.legendre.leggauss(3)
+        out = []
+        for i, pick in ((0, [0, 2]), (1, [2, 1])):
+            strain, curvature = self._wave(i)
+            flow = np.zeros(2)
+            force = twice_energy = 0.0
+            for j, (a, b) in enumerate(zip(self.faces[:-1], self.faces[1:], strict=True)):
+                group = [s for s in self.strips if s.layer == j]
+                law = np.sum([s.share * s.law for s in group], axis=0)[pick]
+                compliance = np.linalg.pinv(np.sum([s.share * s.transverse for s in group], axis=0))
+                # Equilibrium integrates a linear stress gradient to quadratic shear.
+                t = (points + 1) * (b - a) / 2
+                tau = (
+                    flow
+                    + t[:, None] * (law @ (strain + a * curvature))
+                    + t[:, None] ** 2 / 2 * (law @ curvature)
+                )
+                twice_energy += (b - a) / 2 * (weights @ np.sum((tau @ compliance) * tau, axis=1))
+                force += (b - a) / 2 * (weights @ tau[:, i])
+                flow += (b - a) * (law @ (strain + (a + b) / 2 * curvature))
+            out.append(force**2 / twice_energy)
+        return readonly(np.array(out))
+
+
+def sandwich(inner, core, outer):
+    """Place the datum at mid-depth. Each face can be one sheet or a layup."""
+
+    def face(value):
+        sheets = (value,) if isinstance(value, Sheet) else tuple(value)
+        if not sheets or not all(isinstance(s, Sheet) for s in sheets):
+            raise ValueError("A sandwich face needs at least one sheet.")
+        return sheets
+
+    if not isinstance(core, Core | Grid):
+        raise ValueError("Use a Core or Grid between faces.")
+    return Wall(*face(inner), core, *face(outer), datum="middle")
+
 
 def _machined(skin, total_height, material, side, ribs):
     if side not in ("inward", "outward"):

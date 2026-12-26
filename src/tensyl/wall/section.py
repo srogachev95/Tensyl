@@ -1,5 +1,7 @@
 """Stiffness and load resultants in wall axes 11, 22 and engineering 12."""
 
+from functools import cached_property
+
 import numpy as np
 
 from tensyl.core._validation import optional_nonnegative_number, positive_number
@@ -111,6 +113,23 @@ class Section:
         readonly(eta)
         readonly(forces)
         return SectionState(self, eta[..., :3], eta[..., 3:], forces[..., :3], forces[..., 3:], dt)
+
+    def _wave(self, i):
+        indices = [i, 2]
+        strain = np.zeros(3)
+        strain[indices] = _solve(self.A[np.ix_(indices, indices)], -self.B[indices, i])
+        return strain, np.eye(3)[i]
+
+    @cached_property
+    def wave_bending(self):
+        """Long-wave bending stiffness along each wall axis after in-plane relaxation."""
+        if self.shape:
+            raise ValueError("Choose a scalar wall for a wave calculation.")
+        out = []
+        for i in (0, 1):
+            strain, _ = self._wave(i)
+            out.append(self.D[i, i] + self.B[:, i] @ strain)
+        return readonly(np.array(out))
 
 
 def _solve(matrix, rhs):

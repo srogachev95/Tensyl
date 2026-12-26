@@ -80,6 +80,7 @@ nav:
       - Solver Handoff: user-guide/solver-handoff.md
       - SP-8007 Inputs: user-guide/sp8007-data-handoff.md
   - How the Model Works:
+      - Layered Walls: theory/wall.md
       - Plate Stiffness: theory/equivalent-stiffness.md
       - Energy Homogenization: theory/tangent-plane-homogenization.md
       - Axes and Reference Surface: theory/conventions.md

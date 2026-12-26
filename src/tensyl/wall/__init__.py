@@ -3,7 +3,7 @@
 from .layers import Core, Grid, Rib, Sheet, layup
 from .section import Section
 from .state import MissingFeature, SectionState, principal_stresses, von_mises
-from .wall import Wall, isogrid, orthogrid
+from .wall import Wall, isogrid, orthogrid, sandwich
 
 __all__ = [
     "MissingFeature",
@@ -19,4 +19,5 @@ __all__ = [
     "layup",
     "isogrid",
     "orthogrid",
+    "sandwich",
 ]
