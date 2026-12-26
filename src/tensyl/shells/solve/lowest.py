@@ -113,10 +113,14 @@ def lowest(A, B, *, below, start=None, tolerance=1e-9, max_iterations=None) -> L
     scale = float(np.max(abs(A[0] / B[0]))) or 1.0
     s = float(below)
     step = abs(s) * 0.02 if s else scale
+    # A nearby shift or a failed certificate can be arbitrarily close
+    # to zero. Leave enough room in the doubling search to reach the
+    # scale of the pencil without widening the certificate itself.
+    minimum_step = np.sqrt(np.finfo(float).eps) * scale
     products = 0
     factors = 1
     for _ in range(5):
-        s, L, cost = _below(A, B, s, step)
+        s, L, cost = _below(A, B, s, max(step, minimum_step))
         factors += cost
         v, count = _lanczos(L, B, start, tolerance, max_iterations)
         del L

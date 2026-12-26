@@ -6,6 +6,7 @@ import pytest
 pytest.importorskip("numba")
 from scipy.linalg import eigh
 
+from tensyl.shells.solve import lowest as search
 from tensyl.shells.solve.lowest import lowest
 from tensyl.shells.system import families
 
@@ -40,6 +41,30 @@ def test_lowest_when_every_value_is_negative():
     result = lowest(-B, B, below=0.0)
     assert result.value == pytest.approx(-1.0)
     assert result.bound < -1.0
+
+
+@pytest.mark.parametrize("below", [1e-20, -1e-20])
+def test_shift_near_zero_can_reach_a_negative_mode(below):
+    result = lowest(-np.ones((1, 1)), np.ones((1, 1)), below=below)
+    assert result.value == pytest.approx(-1.0)
+    assert result.bound < -1.0
+
+
+def test_retry_after_a_missed_mode_at_zero(monkeypatch):
+    # The coordinate quotients are all zero while the off-diagonal
+    # pair has eigenvalues ±1e8. Force an exact but noncritical first
+    # vector so the failed certificate restarts at nearly zero.
+    solve = search._lanczos
+
+    def missed(*args):
+        monkeypatch.setattr(search, "_lanczos", solve)
+        return np.array([0.0, 0.0, 1.0]), 0
+
+    monkeypatch.setattr(search, "_lanczos", missed)
+    A = np.array([[0.0, 0.0, 0.0], [1e8, 0.0, 0.0]])
+    result = lowest(A, lower(np.eye(3), 2), below=-2e8)
+    assert result.value == pytest.approx(-1e8)
+    assert result.bound < -1e8
 
 
 def test_lowest_rejects_an_indefinite_mass():

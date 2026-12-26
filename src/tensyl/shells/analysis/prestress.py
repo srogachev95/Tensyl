@@ -313,11 +313,11 @@ def _spaces(state, orders, angles):
         for k in range(1, copies // 2 + 1):
             groups.setdefault(k * repeat, ())
     count = model.space.width - model.space.core
+    band = model.base._band
     for k, group in groups.items():
         edges = count if not k or 2 * k == model.repeats else 2 * count
         width = 2 * len(group) + (1 if k else -1) + edges
-        mesh = model.base._mesh
-        if families.band_bytes(mesh.size, width, span=14 if mesh.joints else 12) > 1024**3:
+        if families.band_bytes(band.size, width, span=band.width) > 1024**3:
             return None
     zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
     full = model.space.extend(orders, angles, repeat)

@@ -11,7 +11,7 @@ import tensyl as ts
 
 pytest.importorskip("numba")
 
-from tensyl.shells.analysis.prestress import _Elastic, _Pencil
+from tensyl.shells.analysis.prestress import _Elastic, _Pencil, _spaces
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.system import action as tangent_action
@@ -234,6 +234,24 @@ def test_large_band_retains_the_unbounded_iteration(monkeypatch):
     fallback = state.linear_buckling(orders=range(5))
     assert fallback.bound is None
     assert fallback.reciprocal == pytest.approx(mode.reciprocal, rel=1e-7)
+
+
+def test_band_budget_includes_both_joints_of_a_single_element():
+    parts = {
+        name: ts.Shell(surface=ts.Cylinder(2.0, 1.0), section=SHEET, elements=count)
+        for name, count in (("aft", 50), ("bridge", 1), ("front", 51))
+    }
+    base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
+    model = base.with_regions({"bridge": (_land(1),)}).fourier(orders=(0, 1))
+    state = model.solve(ts.Case(name="external", pressure=-1000, caps=True), geometry="linear")
+    orders = tuple(range(36))
+    width = 2 * len(orders) - 1
+    # Independent slopes at both joints span 15 slots. Even after
+    # eliminating eight clamped coordinates, the three bands exceed 1 GiB.
+    assert model.base._mesh.size == 622 and model.base._band.width == 15
+    assert families.band_bytes(622, width, span=14) < 1024**3
+    assert families.band_bytes(622 - 8, width, span=15) > 1024**3
+    assert _spaces(state, orders, None) is None
 
 
 def test_moving_land_edges_on_an_enriched_frustum(monkeypatch):
