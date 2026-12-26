@@ -1118,10 +1118,41 @@ a thermal mismatch. Dropping the force times the second derivative
 of the constraint fails the mixed work check. The original stepped
 wall tests still carry 200 kN in tension and 90 kN m in torsion.
 
-This is a point check. Imposing the constraint at meridian nodes
-alone need not enforce it between them. The sharp land still rejects
-a nonlinear solve. The finite-strip balance and averaging checks
-remain open.
+### Can the plane hold along the full bond?
+
+The [finite strip assembly](finite.py) uses the [panel tangent
+plane](../../docs/theory/shell-energy.md#how-to-keep-the-plane-between-nodes)
+to correct the radial derivative inside each half of the land.
+The correction must vanish at midwidth and carry the required slope
+on the edge, even between meridian nodes. A constant support for the
+whole correction would leave a crease where the meridian curvature
+jumps. The part left after interpolating the two nodal values therefore
+loses its support at the ends. I split the integration at the new break.
+
+The [tests](../../tests/test_bond.py) compare normals on both edges at
+77 stations per element, including a change of element length. They
+check the spatial derivatives, the two first variations, mixed work
+with thermal mismatch, the assembled tangent and the signed reaction.
+The linear stiffness at rest agrees with the original strip to the
+test tolerance of 10⁻¹¹ relative.
+
+The [35 nonlinear equilibria](results/finite/balance.jsonl) include
+separate changes of quadrature, harmonic order, degree and meridian
+mesh. For [two centered tension tests](../../docs/validation/wavelet-lands.md#does-the-finite-strip-balance)
+the exact axial stretch reproduced the applied 200 kN within 0.001 N.
+I initially applied that formula to isotropic thermal expansion too.
+That omitted the restrained hoop expansion at the clamped end and
+missed by up to 879 N. The `heated` rows retain that comparison.
+The `thermal` rows use an axial expansion coefficient only.
+
+With a 2 mm offset I compared the clamp moment with the moment of
+the applied end traction about the displaced section. Across seven
+meshes the greatest relative imbalance was 1.70 × 10⁻⁸ in bending
+and 3.90 × 10⁻¹⁰ in twist. The first radial harmonic in bending
+changed from −0.131772 mm on two elements to −0.129789 mm on 16.
+The reference solves an equilibrium with no pressure. The installed
+sharp land still rejects a nonlinear solve. These end checks leave
+the one-sided seam readings and their finite-width averages open.
 
 ## What remains experimental
 
@@ -1205,6 +1236,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.length audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials cubic
+uv run --locked --extra solver python -m benchmarks.wavelet.finite_check
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

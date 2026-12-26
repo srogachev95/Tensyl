@@ -263,10 +263,60 @@ corresponding force and tangent in the eight coordinates are
 Only the two transverse normal slopes contribute a second derivative.
 The local test applies the shell energy on both sides, including an
 offset section and unequal thermal resultants. It checks the normals
-by cross products and the tangent by perturbing the force. This tests
-one point on a bond. The experimental sharp land still accepts only
-linear geometry. Its finite rotation must also hold between meridian
-nodes before a nonlinear calculation can use this constraint.
+by cross products and the tangent by perturbing the force.
+
+#### How to keep the plane between nodes
+
+A constraint at a node does not fix the relative rotation halfway
+along the edge. I tested the following extension in a separate
+cylinder equilibrium calculation. The installed sharp strip still
+requires linear geometry.
+
+Write the displacement components as \((u,v,h)\) in the axial,
+radial and positive azimuthal directions, and put \(y=R\theta\).
+The common tangent along the edge has increments
+\((a,d,z)=(h_s,v_s,u_s)\) in the edge frame. The transverse tangent
+on side \(i\) has increments \(e_i=h_{y,i}+v/R\), \(g_i=u_{y,i}\)
+and \(w_i=v_{y,i}-h/R\). The last terms in \(e_i\) and \(w_i\)
+account for rotation of the cylindrical basis.
+
+Let the panel be side 0. Recover its normal parameters from its actual
+tangents and correct only the land, side 1. With
+\(D=(1+z)(1+e_0)-a g_0\),
+
+\[
+ \beta=\frac{(1+z)w_0-dg_0}{D},\qquad
+ \psi=\frac{(1+e_0)d-a w_0}{D},\qquad
+ \Delta=w_1-w_0=\beta(e_1-e_0)+\psi(g_1-g_0).
+\]
+
+Require positive axial stretch and positive projected area on both
+sides. A smooth motion, including a rigid rotation, needs no correction.
+
+A second difficulty arises at the next meridian node. The cubic
+displacement has a continuous first derivative, but its second
+derivative can jump. Extending \(\Delta\) across the same width
+everywhere would then put a kink in the land.
+
+Let \(t\) run from zero to one along this meridian element, let \(b\)
+be half the land width and let \(r\) measure distance into the land.
+Interpolate the two end values of \(\Delta\) with a cubic \(B(t)\)
+having zero end slopes. With \(f(r,b)=r(1-r/b)^2\) inside \(0\le r<b\)
+and zero elsewhere, add the radial displacement
+
+\[
+ \operatorname{sign}(\mathrm d y/\mathrm d r)\,
+ \left[B f(r,b)+(\Delta-B) f(r,4bt(1-t))\right].
+\]
+
+The second term loses its support at a node. Its amplitude also
+vanishes there, so the displacement and first derivatives match
+the neighboring element. At the edge the transverse derivative of
+the correction is exactly \(\Delta\). At midwidth both halves meet
+with zero correction and zero slope. I split the integration at the
+moving break and differentiate both terms twice along the length.
+The [finite strip comparison](../validation/wavelet-lands.md#does-the-finite-strip-balance)
+checks the resulting forces, tangent and end work.
 
 ### Reading a circumferential joint
 

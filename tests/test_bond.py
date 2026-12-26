@@ -1,0 +1,209 @@
+"""Check a complete edge between nodes, including the nonlinear constraint work."""
+
+from importlib import import_module
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("numba")
+pytest.importorskip("scipy")
+
+from scipy.interpolate import CubicHermiteSpline
+from scipy.special import roots_legendre
+
+from tensyl.shells.element.bond import lift, traces
+from tensyl.shells.element.energy import hessian
+from tensyl.shells.element.kinematics import measures
+
+R = 1.7
+W = 0.28
+L = 1.12
+
+
+def random_data():
+    return np.random.default_rng(90).normal(scale=0.08, size=(3, 4, 8))
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_normals_between_nodes_on_both_edges(side, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    study = import_module("benchmarks.wavelet.integration")
+    base = study.drawing(study.Case(elements=2), angle=0.217)
+    model = base.fourier((0, 6, 12), enrichment=study.Fit())
+    strip = next(i for i in model.space.intervals if i.owner.endswith(":stock"))
+    theta = strip.start if side == 1 else strip.start + strip.length
+    panel, stock = [model.space.at(theta, side=k) for k in ("left", "right")][::side]
+    q = np.random.default_rng(38).normal(size=(3, 18, model.width))
+    q[:, 2::6, -model.space.released :] = 0
+    q[:, 3::6, -model.space.released :] = 0
+    q *= 0.025 / np.maximum(1.0, np.maximum(abs(panel[:2]), abs(stock[:2])).max(axis=0))
+    last = None
+    for i, length in enumerate((L, 0.77)):
+        local = q[:, 6 * i : 6 * i + 12]
+        data = traces(local, panel, stock, R)
+        s = np.linspace(0, length, 77)
+        correction = lift(data, R, length, W, s, 0, side=side)
+        trace = CubicHermiteSpline([0, length], data[0, ::2], data[0, 1::2])
+        edge = trace(s, 1)[:, :3] + [1, 0, 0]
+        _, w, v, raw, g0, h0, g1, h1 = trace(s).T
+        normals = []
+        for g, h, delta in ((g0, h0, 0), (g1, h1, correction[0, :, 3] / R)):
+            hoop = np.column_stack((g, raw - v / R + delta, 1 + h + w / R))
+            area = np.cross(hoop, edge)
+            assert np.min(area[:, 1]) > 0
+            normals.append(area / np.linalg.norm(area, axis=1)[:, None])
+        assert np.max(abs(correction[0, :, 3])) > 1e-5
+        np.testing.assert_allclose(*normals, atol=2e-13)
+        y = np.linspace(0, W, 27)
+        first = lift(data, R, length, W, 0, y, side=side)
+        if last is not None:
+            np.testing.assert_allclose(first[:, :, [0, 1, 3]], last[:, :, [0, 1, 3]], atol=1e-14)
+            near = lift(data, R, length, W, 1e-8, y, side=side)
+            np.testing.assert_allclose(near[:, :, [0, 1, 3]], last[:, :, [0, 1, 3]], atol=1e-7)
+        last = lift(data, R, length, W, length, y, side=side)
+    q[:, 2, -1] = 0.2
+    with pytest.raises(ValueError, match="normal slope"):
+        traces(q[:, :12], panel, stock, R)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_spatial_derivatives_and_both_variations(side):
+    data = random_data()
+    s = np.array([0.143, 0.27, 0.75, 0.96])
+    y = np.array([0.07, 0.23, 0.09, 0.21])
+
+    def sample(ds=0, dt=0):
+        return lift(data, R, L, W, s + ds, y + side * R * dt, side=side)
+
+    result = sample()
+    h = 2e-6
+    dx = (sample(ds=h) - sample(ds=-h)) / (2 * h)
+    dt = (sample(dt=h) - sample(dt=-h)) / (2 * h)
+    np.testing.assert_allclose(dx[:, :, [0, 1, 3]], result[:, :, [1, 2, 4]], rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(dt[:, :, [0, 1, 3]], result[:, :, [3, 4, 5]], rtol=1e-7, atol=1e-9)
+    for j in (1, 2):
+
+        def change(a, j=j):
+            points = data.copy()
+            points[0] += a * data[j]
+            return lift(points, R, L, W, s, y, side=side)
+
+        d = (change(h) - change(-h)) / (2 * h)
+        np.testing.assert_allclose(d[[0, 3 - j]], result[[j, 3]], rtol=1e-7, atol=1e-9)
+    np.testing.assert_array_equal(lift(data, R, L, W, s, W), 0)
+
+
+def test_smooth_motion_and_loss_of_area():
+    data = random_data()
+    data[..., 6:] = data[..., 4:6]
+    np.testing.assert_array_equal(lift(data, R, L, W, 0.51, 0.07), 0)
+    data = random_data()
+    data[0] = 0
+    correction = lift(data, R, L, W, 0.51, 0.07)
+    np.testing.assert_array_equal(correction[:3], 0)
+    assert np.linalg.norm(correction[3]) > 1e-4
+    # The two nodes are admissible but the axial tangent reverses at midspan.
+    data[0, 2, 0] = -L
+    with pytest.raises(ArithmeticError, match="positive projection"):
+        lift(data, R, L, W, L / 2, 0.0)
+
+
+def test_integrated_virtual_work_with_thermal_mismatch_and_offset():
+    nodes, w = roots_legendre(8)
+    t = (nodes + 1) / 2
+    x = np.repeat(t, 2 * len(t))
+    # Integrate each side of the moving polynomial break separately.
+    r = 4 * t * (1 - t)
+    y = np.column_stack((np.outer(r, t), r[:, None] + np.outer(1 - r, t))).ravel()
+    weights = L * W / 4 * np.column_stack((np.outer(w * r, w), np.outer(w * (1 - r), w))).ravel()
+    ref = np.array([R, 1, 0, 0, 0, 0])
+    thermal = np.array([0.1, 0.2, 0, 0.08, -0.09, 0])
+    transform = np.eye(6)
+    transform[:3, 3:] = 0.22 * np.eye(3)
+    C = transform.T @ np.diag([6.0, 6.0, 2.0, 0.3, 0.3, 0.1]) @ transform
+    data = random_data()
+
+    def response(step):
+        values = data.copy()
+        values[0] += step * data[2]
+        correction = lift(values, R, L, W, x * L, y * W)
+        # A linear transverse continuation of the same raw Hermite traces.
+        fields = np.zeros((4, len(x), 6, 3))
+        for i, row in enumerate(values):
+            curve = CubicHermiteSpline([0, L], row[::2], row[1::2])
+            for j in range(3):
+                traces = curve(x * L, j)
+                slopes = traces[:, [6, 3, 7]]
+                fields[i, :, j] = traces[:, :3] + (y * W)[:, None] * slopes
+                if j < 2:
+                    fields[i, :, 3 + j] = slopes * R
+        fields[:, :, :, 1] += correction
+        work = np.zeros(4)
+        for weight, point in zip(weights, fields.transpose(1, 0, 2, 3), strict=True):
+            strain = measures(point[0], ref)[0]
+            q, a, b, ab = point.reshape(4, 18)
+            g, H = np.empty(18), np.empty((18, 18))
+            hessian(q, ref, C, thermal, np.zeros(2), g, H)
+            work += weight * np.array(
+                [strain @ (0.5 * C @ strain - thermal), b @ g, a @ g, a @ H @ b + g @ ab]
+            )
+        return work
+
+    h = 2e-6
+    work = response(0)
+    diff = (response(h) - response(-h)) / (2 * h)
+    np.testing.assert_allclose(diff[[0, 2]], work[[1, 3]], rtol=1e-7, atol=1e-10)
+
+
+def test_equilibrium_and_assembled_tangent(monkeypatch):
+    from dataclasses import replace
+
+    from tensyl.shells.system.band import multiply
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    study = import_module("benchmarks.wavelet.integration")
+    finite = import_module("benchmarks.wavelet.finite")
+    base = study.drawing(study.Case("inward", elements=2), angle=0.217)
+    model = base.fourier((0, 6), enrichment=study.Fit(stock=3, panel=3))
+    case = study.INCREMENT
+    system = finite.Cylinder(model, case, order=5)
+    band = system.layout.band
+    zero = np.zeros(band.size)
+    _, linear = model._assemble(zero, case, 1.0, "linear", system.layout, system.load)
+    _, initial = system.assemble(zero, 1.0)
+    assert np.linalg.norm(linear - initial) < 1e-11 * np.linalg.norm(linear)
+    equilibrium = system.solve()
+    assert equilibrium.residual < 1e-8 and equilibrium.q[-6 * model.width] < 0
+    support = 2 * np.pi * equilibrium.constrained[0]
+    assert support - case.axial_force == pytest.approx(1.0e6, rel=1e-10)
+    q = equilibrium.q
+    direction = np.random.default_rng(605).normal(size=len(q))
+    direction[band.fixed] = 0
+    h = 1e-6 / np.max(abs(direction))
+    forward = system.assemble(q + h * direction, 1.0)[0]
+    back = system.assemble(q - h * direction, 1.0)[0]
+    expected = (forward - back) / (2 * h)
+    expected[band.fixed] = 0
+    product = multiply(equilibrium.tangent, direction)
+    assert np.linalg.norm(product - expected) < 1e-7 * np.linalg.norm(product)
+    with pytest.raises(ValueError, match="plain sharp"):
+        finite.Cylinder(model, replace(case, pressure=1.0))
+    with pytest.raises(ValueError, match="linear geometry"):
+        model.solve(case)
+
+
+@pytest.mark.parametrize("kind", ["tension", "thermal", "bend", "twist"])
+def test_reference_strip_balance(kind, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    compare = import_module("benchmarks.wavelet.finite_check").compare
+    result = compare(kind)
+    assert result["pressure"] == 0 and result["residual"] <= 1e-9
+    assert abs(result["axial_start"] + result["axial"]) < 1e-3
+    if kind in ("tension", "thermal"):
+        assert result["axial"] == 2e5
+        assert result["axial_motion"] == pytest.approx(result["exact_motion"], abs=1e-11)
+        assert result["recovered_force"] == pytest.approx(2e5, abs=1e-3)
+    else:
+        assert result["reaction"] == pytest.approx(-result["end"], rel=1e-7)
+        assert result["reaction"] < 0

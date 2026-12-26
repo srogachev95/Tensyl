@@ -522,6 +522,44 @@ transfer against a dense full circle. With a cubic detail active, the
 relative error in the first reciprocal was below \(2\times10^{-12}\)
 in both taper directions.
 
+### Does the finite strip balance?
+
+I solved a separate nonlinear cylinder with the [bond correction
+between nodes](../theory/shell-energy.md#how-to-keep-the-plane-between-nodes).
+The cylinder has a 1 m radius, a 2 m length, a clamped start and
+no pressure. The panel is 6 mm thick. Each 200 mm wide land is
+10 mm thick. Both materials have \(E=70\) GPa and zero Poisson ratio.
+
+For the first test I centered six lands on the panel datum and pulled
+the planar end with 200 kN. The panel and lands
+can take a uniform axial stretch \(\lambda\). With axial thermal expansion
+only, the force on the original cross section is
+
+\[
+ F=E\lambda\sum_i A_i\left[\frac{\lambda^2-1}{2}-\alpha_i\Delta T\right].
+\]
+
+Here \(A_i\) is the axial area of panel or land. The axial expansion
+coefficients are 23 and 12 microstrain per kelvin respectively. I got
+0.134443 mm extension at constant temperature and 0.850405 mm after
+heating by 18 K. The force from the formula agreed within 0.001 N.
+
+When both materials can expand around the hoop as well, the clamped
+cut restrains that expansion. The simple formula then misses as much
+as 879 N. The end motion on 16 elements was 0.849814 mm.
+
+I moved the land center outward by 2 mm and tested a 90 kN m torque
+on six lands and a 90 kN m bending moment on one land. The external
+moments use the displaced lever arms. The opposing support moments
+balanced within two parts in a hundred million on the tested meshes.
+Doubling from two to four elements changed the first radial harmonic
+in bending by almost 1%. A small residual alone would have missed it.
+
+The calculation checks a static equilibrium. It gives no bound on
+the first unstable mode. Local seam resultants and moving material
+boundaries require separate comparisons. The reference code lives in
+`benchmarks/wavelet/finite.py`.
+
 ### When several edge angles almost coincide
 
 On a curved generator a fixed physical width can put the edge angles

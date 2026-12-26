@@ -478,8 +478,10 @@ the seam.
   Check normals, projected area, virtual work and both directional
   variations. Stop if the local coordinates become singular.
   The [point test](EVIDENCE.md#can-the-two-sides-rotate-together)
-  checks the local map. Its assembly along a complete longitudinal
-  bond and the following force tests are still open.
+  checks the local map. The [cylinder reference](EVIDENCE.md#can-the-plane-hold-along-the-full-bond)
+  now assembles the finite correction between nodes and verifies
+  the two variations, common normals and global end work. Keep the
+  installed sharp trial linear pending local force and moment checks.
 - [ ] Verify tension, bending, twist, thermal mismatch and eccentric stock.
   Balance transmitted force and moment about the same datum, including
   offset work and line loads. Report the two sides, a specified physical
