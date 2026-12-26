@@ -33,6 +33,8 @@ class _Trials:
     case: object
     fit: Fit
     probes: dict
+    section: tuple[str, float] | None
+    auto_order: bool
     samples: dict = field(default_factory=dict)
 
     def sample(self, base, level, orders, limit):
@@ -42,7 +44,7 @@ class _Trials:
             if saved["band_bytes"] > limit:
                 raise MemoryError("The recorded trial exceeds the new band limit.")
             return evidence, dict(deepcopy(saved), reused=True, seconds=0.0)
-        mode, row = _sample(base, self.case, orders, self.fit, self.probes, limit)
+        mode, row = _sample(base, self.case, orders, self.fit, self.probes, limit, self.section)
         row.update(reused=False, level=level, fit=asdict(self.fit))
         if mode.factor_interval is not None:
             evidence = _Evidence(mode.factor_interval, mode.families)
@@ -81,6 +83,8 @@ class Comparison:
             accuracy=accuracy,
             fit=trials.fit,
             probes=trials.probes,
+            section=trials.section,
+            auto_order=trials.auto_order,
             start=start,
             max_splits=max_splits,
             max_solves=max_solves,
@@ -99,7 +103,9 @@ def replay(base, case, row, *, probes=None, band_limit=families.DIRECT_LIMIT):
     settings = dict(row["fit"])
     settings["details"] = tuple(tuple(cell) for cell in settings["details"])
     orders = tuple(row["basis"]["orders"])
-    mode, sample = _sample(base, case, orders, Fit(**settings), probes or {}, band_limit)
+    section = row.get("section")
+    station = (section["part"], section["u"]) if section else None
+    mode, sample = _sample(base, case, orders, Fit(**settings), probes or {}, band_limit, station)
     if sample["basis"] != row["basis"] or sample["order"] != row["order"]:
         raise ValueError("The angular field differs from the recorded trial.")
     return mode, sample
@@ -127,7 +133,30 @@ def guard(candidate, mode, repeat, tolerance):
     )
 
 
-def _sample(base, case, orders, fit, probes, limit):
+def _section(state, station):
+    """Check the signed line integral and start cut under pure cylinder compression."""
+    part, u = station
+    line = state.pickup(part, u=u).row(0, named=True)
+    total = line["land_force"] + line["acreage_force"]
+    applied = state.case.axial_force
+    support = float(state.reactions[0, 0, 0])
+    start = support - applied
+    pickup = line["pickup"]
+    if pickup is None or not np.isfinite([total, start, support, pickup]).all():
+        raise ArithmeticError("Unresolved section force or pickup.")
+    return dict(
+        part=part,
+        u=u,
+        applied=applied,
+        start=start,
+        support=support,
+        total=total,
+        pickup=pickup,
+        force_error=max(abs(total - applied), abs(start + applied), abs(support)) / abs(applied),
+    )
+
+
+def _sample(base, case, orders, fit, probes, limit, section):
     start = perf_counter()
     model = base.fourier(orders, enrichment=fit)
     repeat = model.repeats
@@ -139,6 +168,7 @@ def _sample(base, case, orders, fit, probes, limit):
     state = model.solve(case, geometry="linear")
     mode = state.linear_buckling(orders=perturbations)
     values, locations = readings(probes, state)
+    report = _section(state, section) if section is not None else None
     row = dict(
         elements=len(base._mesh.indices),
         order=orders[-1],
@@ -154,6 +184,8 @@ def _sample(base, case, orders, fit, probes, limit):
         peaks={k: asdict(v) for k, v in locations.items()},
         seconds=perf_counter() - start,
     )
+    if report is not None:
+        row["section"] = report
     return mode, row
 
 
@@ -167,18 +199,40 @@ def _compare(old, new, mode, repeat, control, absolute):
             change=delta,
             passed=bool(delta <= absolute.get(k, 0) + control.output * max(abs(v), abs(prior))),
         )
+    if "section" in new:
+        a, b = old["section"], new["section"]
+        change = abs(a["pickup"] - b["pickup"])
+        pickup_ok = change <= control.output * max(abs(a["pickup"]), abs(b["pickup"]))
+        result["section"] = dict(
+            pickup_change=change,
+            pickup_pass=pickup_ok,
+            force_pass=b["force_error"] <= control.force,
+        )
+        result["passed"] &= pickup_ok and result["section"]["force_pass"]
     result["outputs"] = outputs
     result["passed"] &= all(item["passed"] for item in outputs.values())
     return result
 
 
-def _windows(base, start, step, end, splits):
-    # At each mesh repeat the last two angular comparisons. Meridian
-    # differences must compare the same angular space on both meshes.
-    orders = list(range(start, end, step)) + [end]
+def _length_settled(history, end):
+    finest = [r for r in history if r["order"] == end]
+    return len(finest) >= 3 and all(r["meridian"]["passed"] for r in finest[-2:])
+
+
+def _windows(base, start, step, limit, splits, auto_order, history):
+    # When only the angular comparison fails, repeat the next order
+    # on the same three meshes before paying for another length split.
+    end = min(start + 2 * step, limit) if auto_order else limit
+    recent = []
     for level in range(splits + 1):
+        recent = [*recent[-2:], (base, level)]
+        orders = list(range(start, end, step)) + [end]
         for n in orders if level == 0 else orders[-3:]:
-            yield base, level, n
+            yield base, level, n, end
+        while auto_order and end < limit and _length_settled(history, end):
+            end = min(end + step, limit)
+            for prior, index in recent:
+                yield prior, index, end, end
         if level < splits:
             base = base.refine()
 
@@ -193,6 +247,8 @@ def check(
     max_splits,
     max_solves,
     probes=None,
+    section=None,
+    auto_order=False,
     absolute=None,
     band_limit=families.DIRECT_LIMIT,
     _previous=None,
@@ -202,6 +258,12 @@ def check(
     The caller sets the first harmonic cutoff. The guard width in Accuracy
     sets the number of additional periodic orders in each angular step.
     Only a complete direct search supplies evidence for a comparison.
+    On a sharp cylinder section=(part, u) also requires the section
+    integral and start reaction to close within accuracy.force of the
+    applied load, and pickup to settle within accuracy.output.
+    With auto_order start with three cutoffs. If two meridian changes
+    pass but the angular test fails, raise the cutoff on the same three
+    meshes within accuracy.max_order and accuracy.max_pairs.
     """
     repeat = gcd(*(b.count for b in base.assembly.region_map.values()))
     if (
@@ -218,6 +280,11 @@ def check(
         raise ValueError("Use a prepared landed shell and a compressive axial increment.")
     if not isinstance(fit, Fit) or accuracy.enrichment == "off":
         raise ValueError("The compact comparison needs an active Fit.")
+    if section is not None:
+        part, u = section
+        if not fit.sharp or part not in base.assembly.parts or not 0 <= u <= 1:
+            raise ValueError("Choose a station on a sharp cylinder for axial force balance.")
+        section = (part, float(u))
     for value in (start, max_splits, max_solves, band_limit):
         if type(value) is not int or value < 0:
             raise ValueError("Use nonnegative integer work limits.")
@@ -227,23 +294,30 @@ def check(
     probes, absolute = probes or {}, absolute or {}
     if set(absolute) - probes.keys() or any(not 0 <= x < np.inf for x in absolute.values()):
         raise ValueError("Use finite nonnegative absolute tolerances for named probes.")
-    windows = _windows(base, start, repeat * accuracy.guard, end, max_splits)
-    trials = _Trials(base, case, fit, dict(probes))
+    step = repeat * accuracy.guard
+    if auto_order and start + 2 * step > end:
+        raise ValueError("Automatic order selection needs room for two angular comparisons.")
+    trials = _Trials(base, case, fit, dict(probes), section, auto_order)
     if _previous is not None:
         if (
             _previous.base is not base
             or _previous.case is not case
-            or (_previous.fit != fit or _previous.probes != probes)
+            or _previous.fit != fit
+            or _previous.probes != probes
+            or _previous.section != section
         ):
             raise ValueError("Restart the original drawing, case, fit and probes.")
         trials.samples.update(_previous.samples)
-    return _compare_meshes(windows, repeat, end, trials, accuracy, absolute, max_solves, band_limit)
-
-
-def _compare_meshes(windows, repeat, end, trials, control, absolute, max_solves, band_limit):
     history = []
+    windows = _windows(base, start, step, end, max_splits, auto_order, history)
+    return _compare_meshes(
+        windows, history, repeat, trials, accuracy, absolute, max_solves, band_limit
+    )
+
+
+def _compare_meshes(windows, history, repeat, trials, control, absolute, max_solves, band_limit):
     last = {}
-    for base, level, n in windows:
+    for base, level, n, end in windows:
         mesh = len(base._mesh.indices), n
         if len(history) >= max_solves:
             return Comparison(tuple(history), mesh, "solve_limit", trials)
@@ -258,19 +332,24 @@ def _compare_meshes(windows, repeat, end, trials, control, absolute, max_solves,
             if key in last:
                 row[name] = _compare(last[key], row, mode, repeat, control, absolute)
             last[key] = row
-        if n == end and _settled(history, end):
-            return Comparison(tuple(history), None, "compared", trials)
-    next_mesh = history[-1]["elements"] * 2, history[-1]["order"]
+        if n == end and _length_settled(history, end):
+            if _angular_settled(history, end):
+                return Comparison(tuple(history), None, "compared", trials)
+            limit = repeat * min(control.max_pairs, control.max_order // repeat)
+            if trials.auto_order and end == limit:
+                recent = [r for r in history if r["order"] == end][-3:]
+                next_mesh = recent[0]["elements"], end + repeat * control.guard
+                return Comparison(tuple(history), next_mesh, "angular_limit", trials)
+    next_order = history[-1]["order"]
+    if trials.auto_order:
+        next_order = max(next_order - 2 * repeat * control.guard, history[0]["order"])
+    next_mesh = history[-1]["elements"] * 2, next_order
     return Comparison(tuple(history), next_mesh, "refinement_limit", trials)
 
 
-def _settled(history, end):
+def _angular_settled(history, end):
     rows = [r for r in history if r["order"] == end]
-    if len(rows) < 3:
-        return False
     for row in rows[-2:]:
-        if not row.get("meridian", {}).get("passed"):
-            return False
         angular = [r for r in history if r["elements"] == row["elements"]]
         if len(angular) < 3 or not all(r["angular"]["passed"] for r in angular[-2:]):
             return False

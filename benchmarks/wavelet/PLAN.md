@@ -59,6 +59,14 @@ the 10% rule. The cubic start missed 30 loads in 70 development drawings.
 Both [larger fields](EVIDENCE.md#can-two-wider-fields-catch-the-misses)
 caught all 30. The nominal medians including both checks were 377 ms
 on the 24-element mesh.
+
+The [lengthwise sweep](EVIDENCE.md#when-should-the-next-solve-change-the-order)
+settled the load, two axial force probes, pickup and force balance on
+66 drawings through order 36. Four Design 3 drawings needed order 42.
+All 70 met the comparison targets by 384 elements. The [outward
+difference](EVIDENCE.md#how-much-of-the-outward-shortfall-comes-from-the-mesh)
+remains 4.25% on the refined Design 1. A separate mode and load-share
+comparison with STAGS is still needed.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 

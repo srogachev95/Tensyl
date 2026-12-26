@@ -289,7 +289,10 @@ in Tables 2.1 and 6.2 cited above.
 | 2 | 4,324.34 | 4,326 | 6,235.34 | 6,532 |
 | 3 | 598.24 | 599 | 861.62 | 888 |
 
-The outward shortfall remains for all three drawings. The source model,
+The outward shortfall remains for all three drawings. The
+[Design 1 work comparison](wavelet-lands.md#what-can-explain-the-outward-difference)
+separates the change with lengthwise refinement from the sensitivity
+to how much force the land carries. The source model,
 element idealization and numerical resolution still need separate
 investigation. These comparisons do not supply a knockdown factor.
 

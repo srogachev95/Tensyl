@@ -309,3 +309,28 @@ def test_every_rejected_trial_got_two_wider_polynomial_checks(study):
         assert all(t["window"]["reason"] == "bounded" for t in r["history"][1:])
         assert abs(r["history"][0]["kip"] / r["reference"]["kip"] - 1) <= 0.001
         assert r["pickup_error"] <= 0.005
+
+
+def test_length_sweep_checks_both_directions_and_retains_failed_meshes(study):
+    from collections import Counter
+
+    sweep = import_module("benchmarks.wavelet.length")
+    original = sweep.rows("assembly/length")
+    retry = sweep.rows("assembly/retry")
+    assert len({sweep.key(r) for r in original}) == len(original) == 70
+    missed = {sweep.key(r) for r in original if r["factor"] is None}
+    assert len(missed) == len(retry) == 4 and missed == {sweep.key(r) for r in retry}
+    final = [r for r in original if r["factor"] is not None] + retry
+    assert Counter(r["history"][-1]["elements"] for r in final) == {96: 64, 192: 4, 384: 2}
+    for r in final:
+        assert r["reason"] == "compared"
+        last = r["history"][-1]
+        assert r["factor"] == last["factor"] and r["factor"] > 0
+        high = [t for t in r["history"] if t["order"] == last["order"]]
+        assert len(high) >= 3
+        for level in high[-2:]:
+            assert level["meridian"]["passed"]
+            assert level["section"]["force_error"] <= 1e-6
+            steps = [t for t in r["history"] if t["level"] == level["level"]]
+            assert len(steps) >= 3 and all(t["angular"]["passed"] for t in steps[-2:])
+            assert all(not t["fit"]["details"] for t in steps)

@@ -615,6 +615,63 @@ comparison with 4,077 kip for smeared STAGS and 3,329 kip for the
 detailed drawing remains open. These loads compare models and cannot
 establish an allowable.
 
+### When does the lengthwise mesh matter?
+
+On six of the 70 development drawings the first load changed by more
+than 0.1% after the 24-element angular check. The two most demanding
+were the Design 2 cylinders with 8 in lands, a 0.180 in gauge and the
+offset reversed. On the inward cylinder the load fell by 83.16 kip.
+On the outward cylinder it fell by 64.93 kip.
+
+![Loads fall with meridian refinement on Design 2. On Design 1 a single mean axial force changes the governing load substantially.](../assets/validation/land-resolution.svg)
+
+I started with orders 24, 30 and 36, then doubled the meridian count.
+At each step I solved the preload again. Require two successive changes
+within 0.1% for load and 0.5% for the midspan land and panel \(N_{11}\)
+and pickup. Check the angular changes separately on each of the last
+two meshes. The start force and the midspan integral must also balance
+to one part per million of the applied thrust.
+
+| Final elements | Highest order | Drawings |
+| ---: | ---: | ---: |
+| 96 | 36 | 60 |
+| 96 | 42 | 4 |
+| 192 | 36 | 4 |
+| 384 | 36 | 2 |
+
+The four order-42 drawings all belong to Design 3. On those drawings
+the changes along the length passed while the order-24 to order-30
+comparison failed. With a fixed order limit the calculation spent its
+remaining budget on smaller elements. Three reached the limit and one
+lost a lower bound. The automatic retry applied order 42 on the same
+three meshes and checked the two latest angular changes again.
+All four passed. These are checks of a load and specified readings.
+Repeat the group comparison separately for a claim about mode shapes.
+
+### What can explain the outward difference?
+
+On Design 1 the outward load went from 3,905.268 kip at 24 elements to
+3,903.570 kip at 96. The shortfall from 4,077 kip is still **4.25%**.
+[Thornburgh and Hilburger, sections 2 and 6 and Table 6.2](https://ntrs.nasa.gov/api/citations/20110004012/downloads/20110004012.pdf)
+hold the outer skin radius fixed and reflect both the stiffeners and
+weld lands. I checked the two section matrices by integrating the skin,
+webs and solid strip about the skin middle surface. Reflection reversed
+the coupling signs. The 48-element split calculation gave a land pickup
+of 2.287 and an axial force of −3,225 lbf/in at the land center at
+midspan under −1,000 kip.
+
+I then changed one part of the geometric work at a time. Averaging the
+axial force separately in the land and panel changed the load by only
+7.1 kip. Taking one mean across both moved the load to 4,404.8 kip
+and changed the first phase from 0 to 2. Both tests preserved total
+thrust. Only the second changed how much of it the land carried.
+
+These altered stress fields are sensitivity tests. The report gives
+no matching axial force field for a direct comparison. Comparing the
+load share and the geometric work on the same mode would help distinguish
+a difference in prestress from a difference in the stability calculation.
+I have left the gap open.
+
 ### Which buckles travel together along the cylinder?
 
 Two adjacent loads \(a\le b\) share a group if their relative windows
@@ -757,6 +814,10 @@ uv run --extra solver python -m benchmarks.wavelet.peer sweep
 uv run --extra solver python -m benchmarks.wavelet.integration sweep
 uv run --extra solver python -m benchmarks.wavelet.windows sweep
 uv run --extra solver python -m benchmarks.wavelet.fallback
+uv run --extra solver python -m benchmarks.wavelet.length
+uv run --extra solver python -m benchmarks.wavelet.length remaining
+uv run --extra solver python -m benchmarks.wavelet.length retry
+uv run --extra solver python -m benchmarks.wavelet.outward
 uv run --extra solver python -m benchmarks.wavelet.verification
 uv run --extra solver python -m benchmarks.wavelet.gap
 uv run --extra solver python -m benchmarks.wavelet.groups sweep

@@ -366,6 +366,89 @@ lbf in/in for a moment. The largest load difference was 0.249 kip.
 The absolute outward result near 3,905 kip remains open against the
 4,077 kip smeared STAGS model. Keep the 3,329 kip detailed model separate.
 
+## When should the next solve change the order?
+
+The [length sweep](length.py) starts on 24 elements with the degree
+6/7 field at orders 24, 30 and 36. Solve the linear preload at each
+order. At midspan request axial line force at the center of the land
+and at 0.4 rad in the panel, plus the ratio of the two arc means.
+Check the start force and section integral against the applied pair.
+The test in [linear_check.py](../../src/tensyl/shells/analysis/linear_check.py)
+requires two successful changes in each direction. Use 0.1% for first
+load, 0.5% for the two point forces and pickup, and 0.0001% of the
+applied thrust for force balance. Limit the search to 15 solves,
+four meridian doublings and the existing 1 GiB band estimate.
+
+[The first 70 histories](results/assembly/length.jsonl) retain all
+four failures at the original order limit. Three exhausted the
+meridian budget. On the 6 in inward strip with a 0.400 in gauge,
+the order-24 search at 384 elements could no longer certify its
+first load. All four failures showed the same pattern on the first
+three meshes. The order-36 load and readings settled along the length,
+but one of the two angular changes was too large.
+
+The [four fresh retries](results/assembly/retry.jsonl) start at the
+same three orders. When only the angular comparison fails, take the next
+six harmonics on all three meshes before doubling again. Keep the
+original budget and permit orders through 48. All four stopped after
+12 solves, each with two successful angular changes through order 42
+and two successful meridian changes through 96 elements.
+
+| Design 3 | Width, in | Gauge, in | First load, kip |
+| --- | ---: | ---: | ---: |
+| Outward | 4 | 0.325 | 860.372 |
+| Inward | 6 | 0.200 | 526.162 |
+| Inward | 6 | 0.325 | 573.213 |
+| Inward | 6 | 0.400 | 590.408 |
+
+Counting a drawing once after the retry gives 64 on 96 elements, four
+on 192 and two on 384. The largest final force discrepancy was below
+5.21 × 10⁻⁹ of applied thrust. Both 384-element drawings are the wide
+reversed Design 2 strip. First loads fell from 4,242.37 to 4,159.21 kip
+inward and from 3,860.16 to 3,795.23 kip outward. Six of the 70 final
+loads differed from order 36 on 24 elements by more than 0.1%.
+These comparisons cover the requested readings and first load. The
+full group was checked separately on the wide outward strip. The
+length sweep used concurrent jobs for the last 61 drawings. Use the
+separate pinned timing trials for performance.
+
+## How much of the outward shortfall comes from the mesh?
+
+The [Design 1 calculation](outward.py) follows
+[Thornburgh and Hilburger, sections 2 and 6, Table 6.2](https://ntrs.nasa.gov/api/citations/20110004012/downloads/20110004012.pdf).
+Keep the outer skin at 108 in and the midsurface at 107.95 in. The
+0.325 in land center moves from −0.1125 to +0.1125 in relative to the
+skin middle. Independent integration of the two ABDs uses the
+[wall assumptions](../../docs/validation/orthogrid-cylinders.md#hold-the-skin-outer-radius-fixed).
+The order-36 load moved from 3,905.268 to 3,903.570 kip under meridian
+refinement. The 173.43 kip shortfall remains. Inward gave 2,692.330
+against 2,693 kip.
+
+I used the [separate cylinder derivation](cylinder.py) with split
+10/28 at 24 and 48 elements to measure the geometric work of each
+resultant. Keep the eigenvector fixed for the first quotient, then
+search all four families again. The [results](results/assembly/outward.jsonl)
+include the inward control, both meshes and two changes to the land
+offset with a fresh equilibrium. The following outward values use
+48 elements. Only the first row uses the complete equilibrated stress.
+
+| Geometric work | Same shape, kip | First load, kip | Phase |
+| --- | ---: | ---: | ---: |
+| Full | 3,903.65 | 3,903.65 | 0 |
+| Omit moment work | 3,894.40 | 3,894.36 | 0 |
+| Omit hoop membrane work | 3,901.83 | 3,901.64 | 0 |
+| Omit membrane shear work | 3,903.49 | 3,903.49 | 0 |
+| Average axial force within each material | 3,896.58 | 3,896.56 | 0 |
+| Average axial force around the whole cut | 5,113.69 | 4,404.85 | 2 |
+
+The land's axial contribution is 48.28% of the total geometric work
+in the outward mode, against 30.84% inward. This is a work fraction,
+not the fraction of applied force. Changing the load split can move the
+first load and the phase substantially. These sensitivity cases cannot
+identify what STAGS did. A comparison needs the axial field, the
+effective section matrices and a common displacement from that model.
+Keep the 3,329 kip detailed model separate.
+
 ## What changes without a repeated sector?
 
 The [full-circle benchmark](circle.py) uses a 0.75 in strip on inward
@@ -817,6 +900,11 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
 uv run --locked --extra solver python -m benchmarks.wavelet.windows sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.windows timing
 uv run --locked --extra solver python -m benchmarks.wavelet.fallback
+uv run --locked --extra solver python -m benchmarks.wavelet.length
+uv run --locked --extra solver python -m benchmarks.wavelet.length remaining
+uv run --locked --extra solver python -m benchmarks.wavelet.length retry
+uv run --locked --extra solver python -m benchmarks.wavelet.outward
+uv run --locked --extra solver --group reference python -m benchmarks.wavelet.resolution
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --assembly
 for suite in sweep groups cheaper
 do

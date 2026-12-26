@@ -563,3 +563,92 @@ def test_rounded_nodal_and_bernoulli_records_span_the_same_motion(study):
         actual = new.at(t, side=side) @ new.transfer(old, x)
         for a, b in zip(actual.T, expected.T, strict=True):
             assert np.linalg.norm(a - b) < 1e-7 * np.linalg.norm(b)
+
+
+def test_section_force_can_require_finer_elements_after_the_load_settles(study):
+    from dataclasses import replace
+
+    from tensyl import Accuracy
+    from tensyl.shells.analysis.linear_check import check, replay
+
+    base = study.drawing(study.Case(elements=4))
+    # Isolate the force test from the change in the first eigenvalue.
+    control = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5, force=0.1)
+    opts = dict(start=6, max_splits=2, max_solves=9)
+    fit = study.Fit(reflect=True)
+    result = check(base, study.INCREMENT, accuracy=control, fit=fit, section=("wall", 0.5), **opts)
+    assert result.factor is not None
+    strict = replace(control, force=1e-6)
+    stopped = result.restart(accuracy=strict, **opts)
+    assert all(r["reused"] for r in stopped.history)
+    assert stopped.factor is None and stopped.reason == "refinement_limit"
+    row = stopped.history[-1]
+    assert row["meridian"]["upper_pass"] and row["meridian"]["lower_pass"]
+    assert not row["meridian"]["section"]["force_pass"]
+    assert row["section"]["force_error"] > strict.force
+    assert row["section"]["total"] < 0 and row["section"]["start"] > 0
+    _, repeated = replay(base, study.INCREMENT, row)
+    assert repeated["section"]["total"] == pytest.approx(row["section"]["total"])
+    final = stopped.restart(accuracy=strict, start=6, max_splits=4, max_solves=15)
+    assert final.factor is not None
+    assert final.history[-1]["elements"] == 64
+    assert final.history[-1]["section"]["force_error"] <= strict.force
+    with pytest.raises(ValueError, match="station"):
+        check(base, study.INCREMENT, accuracy=control, fit=fit, section=("wall", 2), **opts)
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_nominal_sections_and_geometric_work(study, side):
+    from importlib import import_module
+
+    audit = import_module("benchmarks.wavelet.outward")
+    case = study.Case(side, elements=4)
+    cylinder = audit.Cylinder(case)
+    np.testing.assert_allclose(audit.sections(side), cylinder.abd, atol=1e-9, rtol=1e-12)
+    result = audit.compare(case)
+    assert abs(sum(result["work_fraction"].values()) - 1) < 1e-8
+    assert 0 < result["land_N11_fraction"] < 1
+    for test in result["change"].values():
+        assert test["kip"] <= test["fixed_kip"] * (1 + 1e-8)
+        assert test["residual"] < 1e-7
+
+
+def test_automatic_order_widens_on_the_same_three_meridians(study):
+    from dataclasses import replace
+
+    from tensyl import Accuracy
+    from tensyl.shells.analysis.linear_check import check
+
+    base = study.drawing(study.Case("outward", 3))
+    control = Accuracy(max_order=36, guard=1, stability=0.001, force=1e-6)
+    trial = check(
+        base,
+        study.INCREMENT,
+        fit=study.Fit(reflect=True),
+        accuracy=control,
+        start=24,
+        max_splits=4,
+        max_solves=15,
+        section=("wall", 0.5),
+        auto_order=True,
+    )
+    assert trial.factor is None and trial.reason == "angular_limit"
+    assert trial.next_mesh == (24, 42)
+    assert len(trial.history) == 9 and trial.history[-1]["elements"] == 96
+    assert not trial.history[-2]["angular"]["lower_pass"]
+    assert trial.history[-1]["meridian"]["passed"]
+    settings = dict(accuracy=replace(control, max_order=48), start=24, max_splits=4)
+    budget = trial.restart(**settings, max_solves=10)
+    assert budget.reason == "solve_limit" and budget.next_mesh == (48, 42)
+    assert budget.factor is None
+    success = budget.restart(**settings, max_solves=12)
+    assert success.reason == "compared"
+    assert success.factor == pytest.approx(0.860372, abs=2e-6)
+    assert [(r["elements"], r["order"]) for r in success.history[-3:]] == [
+        (24, 42),
+        (48, 42),
+        (96, 42),
+    ]
+    assert sum(r["reused"] for r in success.history) == 10
+    for r in success.history[-2:]:
+        assert r["meridian"]["passed"] and r["angular"]["passed"]

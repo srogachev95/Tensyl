@@ -132,7 +132,12 @@ new solves. A smaller total budget also counts the reused trials.
 Replay takes the saved level, angular orders and fit and repeats that
 solve directly on the supplied drawing. The caller must supply the
 original case and probes to reproduce the same readings. The intervals
-and degrees are prescribed for these tests. In `analysis/linear_guard.py`
+and degrees are prescribed for these tests. For a sharp cylinder,
+`section=(part, u)` also tests pickup and signed axial force balance.
+With `auto_order=True` two successful lengthwise changes and a missed
+angular check cause the next order to be tried on the same three
+meshes. Each new pair of mesh and order counts against the solve limit.
+The order and memory limits still apply. In `analysis/linear_guard.py`
 a cheaper trial can be checked without extracting a new spectrum. The
 load needs a positive lower shift in every family and an admissible
 upper witness after rebalancing. The benchmark repeats that test in two
