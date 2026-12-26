@@ -222,15 +222,24 @@ def test_pressure_ramp_and_continuation_check_the_same_asymmetric_mode():
     assert scan.upper_check.dominant_order == full.upper_check.dominant_order == 3
     assert scan.upper_check.orders == (0, 1, 3, 5, 7, 9)
     assert scan.lower_work == pytest.approx(full.lower_work, abs=1e-8)
-    for sample in scan.samples:
-        phases = dict(sample.family_ratios)
-        assert list(phases) == [0, 1]
-        assert sample.ratio == min(phases.values())
     path = model.trace(vacuum, preload_loads=[force], step=0.25, steps=8)
     first = path.buckling(orders=range(11), cyclic=True, rtol=0.003)
     assert first.status == "bracketed" and first.order == 3
     assert first.factor == pytest.approx(scan.factor, rel=0.003)
     assert first.work[0][0] > 0 > first.work[0][1]
+    for result in (scan, first):
+        signs = [s.sign for s in result._history if s.sign is not None]
+        assert len(signs) == result.sample_count
+        deferred = [s._replay for s in signs if s._replay is not None]
+        assert deferred and all(state._tangent is None for _, state, *_ in deferred)
+        for sample in result.samples:
+            phases = dict(sample.family_ratios)
+            assert list(phases) == [0, 1]
+            assert sample.ratio == min(phases.values())
+        assert all(s._replay is None for s in signs)
+    assert scan.upper_state is not None and first.after is not None
+    assert scan.lower_state.solver == scan.upper_state.solver == "direct"
+    assert first.before.solution().solver == first.after.solution().solver == "direct"
     coarse = run(base.fourier(orders=(0, 2)), True)
     assert coarse.status == "unresolved_equilibrium" and coarse.factor is None
     assert max(p.equilibrium_residual for p in coarse.samples) > 0.1

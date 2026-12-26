@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from tensyl.shells.analysis.cyclic import CyclicTangent
@@ -26,7 +26,7 @@ class Sign:
     def __init__(self, state: Solution, op: CoupledTangent | CyclicTangent, orders, angles):
         self.equilibrium_residual = op.equilibrium_residual
         self._cyclic = isinstance(op, CyclicTangent)
-        self._replay = (type(op), state, orders, angles, op.metric)
+        self._replay = (type(op), replace(state, _tangent=None), orders, angles, op.metric)
         self._reading: Reading | None = None
         positive = op.positive()
         self.fallback = None
