@@ -4,6 +4,8 @@ import numpy as np
 
 from tensyl.core._validation import optional_nonnegative_number, positive_number
 
+from .state import SectionState, _components, _real
+
 
 def readonly(a):
     a.setflags(write=False)
@@ -64,3 +66,65 @@ class Section:
     @property
     def D(self):
         return self.abd[..., 3:, 3:]
+
+    def evaluate(self, *, strain, curvature, delta_temperature=0.0):
+        """Apply total strains and recover mechanical resultants."""
+        return self._state(
+            _components(strain, "strain"),
+            _components(curvature, "curvature"),
+            delta_temperature,
+            "strain",
+        )
+
+    def solve(self, *, membrane_force, moment=None, curvature=None, delta_temperature=0.0):
+        """Supply moment for free bending or prescribe curvature to recover reaction moment."""
+        if (moment is None) == (curvature is None):
+            raise ValueError("Supply exactly one of moment or curvature.")
+        kind = "moment" if curvature is None else "curvature"
+        return self._state(
+            _components(membrane_force, "membrane_force"),
+            _components(moment if curvature is None else curvature, kind),
+            delta_temperature,
+            kind,
+        )
+
+    def _state(self, first, second, temperature, kind):
+        dt = _real(temperature, "delta_temperature")
+        if self.thermal is None and dt.any():
+            raise ValueError("Heating requires known thermal expansion.")
+        cases = np.broadcast_shapes(first.shape[:-1], second.shape[:-1], dt.shape)
+        shape = self.shape + cases
+        x, y = (np.broadcast_to(v, shape + (3,)) for v in (first, second))
+        dt = np.broadcast_to(dt, shape)
+        batch = self.shape + (1,) * len(cases)
+        C = self.abd.reshape(batch + (6, 6))
+        thermal = np.zeros(6) if self.thermal is None else self.thermal.reshape(batch + (6,))
+        offset = dt[..., None] * thermal
+        if kind == "strain":
+            eta = np.concatenate((x, y), axis=-1)
+        elif kind == "moment":
+            eta = _solve(self.abd, np.concatenate((x, y), axis=-1) + offset)
+        else:
+            rhs = x + offset[..., :3] - (C[..., :3, 3:] @ y[..., None])[..., 0]
+            eta = np.concatenate((_solve(self.A, rhs), y), axis=-1)
+        forces = (C @ eta[..., None])[..., 0] - offset
+        readonly(eta)
+        readonly(forces)
+        return SectionState(self, eta[..., :3], eta[..., 3:], forces[..., :3], forces[..., 3:], dt)
+
+
+def _solve(matrix, rhs):
+    n = matrix.shape[-1]
+    batches = matrix.shape[:-2]
+    try:
+        scale = np.sqrt(np.abs(matrix.diagonal(axis1=-2, axis2=-1)))
+        if np.any(scale == 0) or np.any(
+            np.linalg.matrix_rank(matrix / scale[..., None, :] / scale[..., :, None]) < n
+        ):
+            raise np.linalg.LinAlgError
+        loads = rhs.reshape(*batches, -1, n).swapaxes(-1, -2)
+        return np.linalg.solve(matrix, loads).swapaxes(-1, -2).reshape(rhs.shape)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError(
+            "A singular wall cannot carry these loads. Check rib directions and sheets."
+        ) from exc

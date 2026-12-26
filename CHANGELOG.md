@@ -8,6 +8,10 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Call `wall.solve` with a line force and either a moment or a curvature.
+  `sheet_stress()` and `rib_stress()` report the inner and outer fibers of
+  each strip. Sum `load_split()` over strips to check force and moment balance.
+
 - Draw sheets and straight ribs from the inside face outward with
   `tensyl.wall.Wall`. The datum bisects the contiguous skin unless you
   choose the inner face, the stack midpoint or the outer face.
