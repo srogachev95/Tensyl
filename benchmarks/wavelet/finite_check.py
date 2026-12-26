@@ -42,7 +42,7 @@ def specimen(kind, elements, cutoff, quadrature, degree):
     return model.fourier(range(0, cutoff + 1, count), enrichment=fit)
 
 
-def compare(kind, elements=2, cutoff=6, quadrature=5, degree=4, order=6):
+def problem(kind, elements, cutoff, quadrature, degree, order):
     if kind not in ("tension", "thermal", "heated", "bend", "twist"):
         raise ValueError("Select a finite strip fixture.")
     axial = kind in ("tension", "thermal", "heated")
@@ -50,7 +50,13 @@ def compare(kind, elements=2, cutoff=6, quadrature=5, degree=4, order=6):
     dt = 18 if kind in ("thermal", "heated") else 0
     case = ts.Case(name=kind, axial_force=2e5 if axial else 0, delta_temperature=dt, caps=axial)
     loads = {"bend": (ts.BendingMoment(moment=9e4),), "twist": (ts.Torque(torque=9e4),)}
-    system = Cylinder(base, case, order, loads=loads.get(kind, ()))
+    return Cylinder(base, case, order, loads=loads.get(kind, ()))
+
+
+def compare(kind, elements=2, cutoff=6, quadrature=5, degree=4, order=6):
+    system = problem(kind, elements, cutoff, quadrature, degree, order)
+    base, case = system.model, system.case
+    dt = case.delta_temperature
     solved = system.solve(tolerance=1e-9)
     q = solved.q.reshape(-1, base.width)
     start = 2 * np.pi * solved.constrained.reshape(-1, base.width)[:6]
@@ -69,7 +75,7 @@ def compare(kind, elements=2, cutoff=6, quadrature=5, degree=4, order=6):
         axial_start=start[0, 0] - case.axial_force,
         axial_motion=q[-6, 0],
     )
-    if axial:
+    if case.axial_force:
         area = (2 * np.pi - 1.2) * 0.006 + 1.2 * 0.010
         thermal = dt * ((2 * np.pi - 1.2) * 0.006 * 23e-6 + 1.2 * 0.010 * 12e-6)
 

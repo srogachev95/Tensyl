@@ -482,10 +482,14 @@ the seam.
   now assembles the finite correction between nodes and verifies
   the two variations, common normals and global end work. Keep the
   installed sharp trial linear pending local force and moment checks.
-- [ ] Verify tension, bending, twist, thermal mismatch and eccentric stock.
-  Balance transmitted force and moment about the same datum, including
-  offset work and line loads. Report the two sides, a specified physical
-  averaging width and the location of the worst discrepancy.
+- [x] Verify tension, bending, twist, thermal mismatch and eccentric stock
+  in the cylinder reference. The [59 local comparisons](EVIDENCE.md#do-the-two-sides-transmit-the-same-force)
+  report both sides, offset work, the 200 mm averaging width and the
+  locations of the largest force and moment discrepancies.
+- [x] Balance a [load applied directly along the seam](EVIDENCE.md#what-jump-should-a-loaded-edge-carry).
+  The final two 64-element trials balanced 5,000 N/m to 0.17 N/m.
+  Keep individual readings open where the component checks still fail.
+  In twist the radial readings on the two sides still differ by almost 5%.
 
 **Exit.** Recover the exact constant-force stepped-wall tests and compare
 one-sided traces with a separately refined calculation. No seam reading can

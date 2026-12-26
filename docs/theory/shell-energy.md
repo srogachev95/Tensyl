@@ -318,6 +318,53 @@ moving break and differentiate both terms twice along the length.
 The [finite strip comparison](../validation/wavelet-lands.md#does-the-finite-strip-balance)
 checks the resulting forces, tangent and end work.
 
+#### What work crosses the seam?
+
+A check of the clamp reaction can miss an error on one edge. To
+compare what the panel transmits with what the land receives, use
+the same orientation of increasing azimuth on both sides. Resolve the
+forces in the axial, radial and positive azimuthal frame at that edge.
+The couple is about the actual edge tangent. Keep the same surface
+datum on both sides so the section stiffness includes the offset.
+
+Write \(G_i\) for the three derivatives of the energy per reference
+area with respect to displacement derivative \(i\). Let \(l=X_s\)
+and \(c=X_\theta\) be the two deformed tangents of the position
+\(X\), and let \(S(a,b,c)=(0,-c,b)\) differentiate the rotating
+basis. Integrating the virtual work by parts in azimuth gives an
+edge term proportional to \(G_{\theta\theta}\) acting on
+\(\delta u_\theta\). That vector of forces is normal to the shell.
+The variation of the physical transverse tangent also includes
+\(S\delta u\). Splitting the transverse tangent into its projections
+along and across the edge therefore gives
+
+\[
+ A=R\left(G_{s\theta}
+    +\frac{c\cdot l}{l\cdot l}G_{\theta\theta}\right),\qquad
+ M=R\frac{l}{|l|}\cdot(c\times G_{\theta\theta}).
+\]
+
+The first term does work on the along-edge displacement derivative.
+The second does work on rotation about the edge. For a reading over
+a physical interval \([a,b]\) on the reference cylinder, integrate
+the first term by parts along the edge. The mean force per unit
+length becomes
+
+\[
+ \bar F=\frac{1}{b-a}\left[
+   \int_a^b R\left(G_\theta-\partial_\theta G_{\theta\theta}
+     +S G_{\theta\theta}\right)\,ds - A(b)+A(a)\right].
+\]
+
+The angular derivative acts on the local components. Use the trace
+from the section being checked. The two end terms include the work
+of twist, even if the averaging interval crosses meridian nodes.
+For uniform radial expansion by \(v\), the hoop force must reduce
+to \((1+v/R)N_{22}+M_{22}/R\) and the couple to
+\((1+v/R)M_{22}\). That test exercises both the lever arm and the
+rotation of the frame. Compare interval readings away from a cut.
+A finite average gives no point value at a singular end.
+
 ### Reading a circumferential joint
 
 Coupled equilibrium projects the corrected slopes onto the retained

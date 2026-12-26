@@ -1151,8 +1151,61 @@ meshes the greatest relative imbalance was 1.70 × 10⁻⁸ in bending
 and 3.90 × 10⁻¹⁰ in twist. The first radial harmonic in bending
 changed from −0.131772 mm on two elements to −0.129789 mm on 16.
 The reference solves an equilibrium with no pressure. The installed
-sharp land still rejects a nonlinear solve. These end checks leave
-the one-sided seam readings and their finite-width averages open.
+sharp land still rejects a nonlinear solve. These end checks have a separate local comparison.
+
+### Do the two sides transmit the same force?
+
+I applied [virtual work at the edge](../../docs/theory/shell-energy.md#what-work-crosses-the-seam)
+to the two material traces independently. I averaged over 200 mm of
+reference length at nine stations from 213 to 1,787 mm, at each of
+the two edges. All readings use the same direction of increasing
+azimuth. Each [initial trial](results/finite/seam.jsonl) and
+[refinement](results/finite/wider.jsonl) retains both force vectors
+and signed couples. The [comparison](seam.py) reports the largest
+norm of the force difference and the largest absolute couple
+difference, locating each separately. I checked a uniform radius
+increase against the analytic hoop force and moment, including the
+lever arm of the 2 mm offset.
+
+In the two centered tests the maximum across-edge force difference
+was below 5 × 10⁻¹¹ N/m. The normals agreed to 5 × 10⁻¹⁶ in vector
+norm over all 59 trials. A correct normal alone says little about
+the accuracy of a stress.
+
+| Case | Elements / order / degree | Largest force difference, N/m | Station, m | Azimuth, rad | Largest couple difference, N m/m |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Heating with hoop expansion | 128 / 48 / 10 | 1.2901 | 0.213 | 0.117 | 0.002595 |
+| Twist | 128 / 48 / 10 | 0.3017 | 1.787 | 0.317 | 0.000678 |
+| Bending | 64 / 36 / 10 | 0.2785 | 1.787 | 0.117 | 0.000231 |
+
+At 16 elements, order 12 and degree 6 the force differences were
+3,417, 178 and 846 N/m respectively. I halved the one-sided angular
+difference step from a maximum of 0.10 mm to 0.05 mm and raised the
+axial rule on each piece from eight points to twelve. The change in
+any force component was below 0.00001 N/m on all three final meshes.
+
+For example, the largest twist discrepancy has radial readings of
++6.238 and +6.540 N/m, even though the simultaneous axial readings
+agree to 0.01 N/m at about 14,653 N/m. Keep the small component open
+where it governs. The last three rows in the table are comparisons
+of finite averages, with no point claim at the cut. No line load was
+applied directly on a seam.
+
+### What jump should a loaded edge carry?
+
+I applied a [constant dead axial force](seam_load.py) of +5,000 N/m
+at the first edge of each of six lands. The displacement there is
+common, so the external work uses its value once. With azimuth
+increasing from the panel to the land, the difference of panel and
+land forces must equal the applied force. The other edge has zero
+applied force and neither edge carries an applied couple.
+
+In [all seven calculations](results/finite/line.jsonl) the start
+reaction was −60 kN. On four elements the largest local imbalance
+was 507 N/m. On 64 elements with degree 10 it fell below 0.17 N/m
+at orders 36 and 48. The largest remaining loaded-edge imbalance
+was centered 213 mm from the clamp on both meshes. The unloaded edge
+balanced to 0.083 N/m. The regression reverses the load as well.
 
 ## What remains experimental
 
@@ -1237,6 +1290,13 @@ uv run --locked --extra solver python -m benchmarks.wavelet.polynomials
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials cubic
 uv run --locked --extra solver python -m benchmarks.wavelet.finite_check
+uv run --locked --extra solver python -m benchmarks.wavelet.seam
+for load in heated twist bend
+do
+    uv run --locked --extra solver python -m benchmarks.wavelet.seam "$load"
+done
+uv run --locked --extra solver python -m benchmarks.wavelet.seam audit
+uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

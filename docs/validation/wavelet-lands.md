@@ -555,10 +555,26 @@ balanced within two parts in a hundred million on the tested meshes.
 Doubling from two to four elements changed the first radial harmonic
 in bending by almost 1%. A small residual alone would have missed it.
 
-The calculation checks a static equilibrium. It gives no bound on
-the first unstable mode. Local seam resultants and moving material
-boundaries require separate comparisons. The reference code lives in
-`benchmarks/wavelet/finite.py`.
+I also compared the [transmitted forces and couples](../theory/shell-energy.md#what-work-crosses-the-seam)
+over 200 mm of each edge at nine stations. The largest difference
+between the two force vectors on the heated cylinder with hoop
+expansion fell from 3,417 N/m at order 12 on 16 elements to
+1.29 N/m at order 48 on 128 elements. It occurred 213 mm from
+the clamp. In twist and bending the largest differences on the
+finest meshes were 0.30 and 0.28 N/m, both 213 mm from the loaded
+end. In twist the radial component still differed by nearly 5%.
+Check the component needed for design.
+
+When a line force acts at the edge, compare the difference of
+the two readings with that force. I applied +5,000 N/m axially
+along one edge of each of six lands. The start reaction was
+−60 kN. The largest local imbalance fell from 507 N/m on four
+elements to less than 0.17 N/m on 64 elements.
+
+These are static equilibria and physical averages. They give no
+point value at a singular end or bound on the first unstable mode.
+See `benchmarks/wavelet/finite.py` and `benchmarks/wavelet/seam.py`
+for the reference calculation.
 
 ### When several edge angles almost coincide
 

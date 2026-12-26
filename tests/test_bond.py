@@ -207,3 +207,70 @@ def test_reference_strip_balance(kind, monkeypatch):
     else:
         assert result["reaction"] == pytest.approx(-result["end"], rel=1e-7)
         assert result["reaction"] < 0
+
+
+def test_virtual_work_across_each_edge_under_uniform_radial_expansion(monkeypatch):
+    """Hoop force includes moment work as the physical lever changes."""
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    seam = import_module("benchmarks.wavelet.seam")
+    system = seam.problem("twist", 4, 6, 5, 4, 6)
+    radius = system.ref[0]
+    q = np.zeros((system.mesh.size, system.model.width))
+    expansion = 0.002
+    q[2::6, 0] = expansion
+    centers = np.array([0.213, 1.0, 1.787])
+    result = seam.compare(system, q.ravel(), centers)
+    stretch = 1 + expansion / radius
+    strain = np.array([0, (stretch**2 - 1) / 2, 0, 0, expansion / radius**2, 0])
+    for edge in result:
+        assert edge["normal_gap"] < 1e-12
+        for name, C in (("panel", system.mesh.abd[0]), ("stock", system.section)):
+            N, M = (C @ strain)[[1, 4]]
+            expected = np.array([0, 0, stretch * N + M / radius, stretch * M])
+            np.testing.assert_allclose(
+                edge[name], np.tile(expected, (len(centers), 1)), rtol=1e-10, atol=1e-6
+            )
+    with pytest.raises(ValueError, match="inside elements"):
+        seam.compare(system, q.ravel(), np.array([0.6]), width=0.2)
+
+
+def test_recorded_seam_windows_include_both_edges_and_all_trials(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    seam = import_module("benchmarks.wavelet.seam")
+    review = import_module("benchmarks.wavelet.review")
+    entries = review.rows("finite/seam") + review.rows("finite/wider")
+    result = seam.audit(entries)
+    assert len(result) == 59
+    for row in result:
+        if row["kind"] in {"tension", "thermal"}:
+            assert row["force"]["difference"] < 1e-9
+            assert row["couple"]["difference"] < 1e-10
+    for kind, limit in (("twist", 0.31), ("bend", 0.28), ("heated", 1.30)):
+        rows = [r for r in result if r["kind"] == kind]
+        assert rows[0]["force"]["difference"] > 100
+        assert rows[-1]["force"]["difference"] < limit
+        assert rows[-1]["couple"]["difference"] < 0.003
+    with pytest.raises(ValueError, match="Missing"):
+        seam.audit(entries[:-1])
+    with pytest.raises(ValueError, match="200 mm"):
+        seam.summary(dict(entries[0], width=0.1))
+
+
+def test_jump_balances_the_signed_force_on_a_loaded_edge(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    loads = import_module("benchmarks.wavelet.seam_load")
+    row = loads.run(4, 6, 4, traction=-5000)
+    assert row["pressure"] == 0 and row["applied"] == -60000
+    assert row["support"] == pytest.approx(60000, rel=1e-10)
+    loaded, free = row["readings"]
+    assert loaded["applied"] == -5000 and free["applied"] == 0
+    jump = np.array(loaded["panel"]) - np.array(loaded["stock"])
+    assert np.max(abs(jump[:, 0] + 5000)) < 550
+    assert loaded["imbalance"] > 100
+    reference = import_module("benchmarks.wavelet.review").rows("finite/line")
+    assert len(reference) == 7
+    for trial in reference[-2:]:
+        assert trial["support"] == pytest.approx(-60000, rel=1e-10)
+        for edge in trial["readings"]:
+            assert edge["imbalance"] < 0.17
+            assert edge["couple"] < 0.00014
