@@ -2,41 +2,14 @@
 
 from __future__ import annotations
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, identity
 
 from tensyl.shells.drawing.topology import Attachment
-from tensyl.shells.system.junction import endpoint_motion
 
 from .basis import frame, hoop
 from .mesh import inside
-
-
-def _node(z, info):
-    # Cartesian D, Dθ, Dθθ follow the reference ring. Resolve each in
-    # the rotating frame before differentiating the physical end map.
-    r, offset, tx, tr, t = info
-    c, s = jnp.cos(t), jnp.sin(t)
-    R = jnp.array([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
-    S = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
-    a = R @ z[:3]
-    da = R @ z[3:6] + S @ a
-    dda = R @ z[6:9] + 2 * S @ da - S @ S @ a
-    y = jnp.concatenate([a, z[9:10], z[15:19], z[11:13], da])
-    dy = jnp.concatenate([da, z[10:11], z[19:23], z[13:15], dda])
-
-    def branch(v):
-        x, e, u, b, h, w = endpoint_motion(v, info[:4])
-        return jnp.array([[x, u, h], [tx * e - tr * b, tr * e + tx * b, w]])
-
-    v, d = jax.jvp(branch, (y,), (dy,))
-    return jnp.stack([v @ R, (d - v @ S.T) @ R], axis=1).ravel()
-
-
-_maps = jax.jit(jax.vmap(lambda z, data: (_node(z, data), jax.jacfwd(_node)(z, data))))
-_second = jax.jit(jax.vmap(jax.hessian(lambda z, data, f: _node(z, data) @ f)))
+from .node_motion import node_maps, node_second
 
 
 def blockdiag(blocks):
@@ -192,19 +165,17 @@ class Coordinates:
         if not len(self.info):
             return self.simple @ q, self.simple
         z = (self.map @ q).reshape(-1, 23)
-        with jax.enable_x64():
-            raw, J = _maps(np.zeros_like(z) if linear else z, self.info)
-        D = self.simple + self.take.T @ blockdiag(np.asarray(J)) @ self.map
+        raw, J = node_maps(np.zeros_like(z) if linear else z, self.info)
+        D = self.simple + self.take.T @ blockdiag(J) @ self.map
         if linear:
             return D @ q, D
-        return self.simple @ q + self.take.T @ np.asarray(raw).ravel(), D
+        return self.simple @ q + self.take.T @ raw.ravel(), D
 
     def second(self, q, f):
         if not len(self.info):
             return csr_matrix((len(q), len(q)))
-        with jax.enable_x64():
-            h = _second((self.map @ q).reshape(-1, 23), self.info, (self.take @ f).reshape(-1, 12))
-        return self.map.T @ blockdiag(np.asarray(h)) @ self.map
+        h = node_second((self.map @ q).reshape(-1, 23), self.info, (self.take @ f).reshape(-1, 12))
+        return self.map.T @ blockdiag(h) @ self.map
 
     def load(self, action):
         ring = self.lines[action.at]

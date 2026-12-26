@@ -12,8 +12,9 @@ import jax
 from tensyl.shells.analysis import _modal_gradient
 from tensyl.shells.element import energy, harmonics, kernel
 from tensyl.shells.element.kinematics import measures
-from tensyl.shells.system import junction
-from tensyl.study.drawing import junctions, mechanics
+from tensyl.shells.system import ring_motion
+from tensyl.study.drawing import mechanics
+from tensyl.study.drawing.node_motion import node_maps, node_second
 from tests import jax_reference
 
 
@@ -220,16 +221,36 @@ def test_coupled_elements_and_initial_stress(rng, loaded, rule):
     check_operator(initial, harmonics.meridian_blocks(*frozen))
 
 
-def test_ring_motion(rng):
-    z = rng.normal(scale=0.1, size=(1, 13))
-    info = np.array([[1.2, 0.03, 0.8, -0.6]])
-    load = rng.normal(size=(1, 6))
+@pytest.fixture
+def ring_info(rng):
+    angle = rng.uniform(-np.pi, np.pi, 40)
+    radius = rng.uniform(0.8, 2.0, 40)
+    offset = rng.uniform(-0.2, 0.2, 40)
+    return np.column_stack((radius, offset, np.cos(angle), np.sin(angle)))
+
+
+def check_motion(f, J, H, motion, jacobian, hessian):
+    for actual, expected in ((f, motion), (J, jacobian), (H, hessian)):
+        assert_allclose(actual, expected, rtol=0, atol=1e-12, equal_nan=False, strict=True)
+    assert_allclose(H, H.swapaxes(-1, -2), rtol=0, atol=1e-13, equal_nan=False)
+
+
+def test_ring_motion(rng, ring_info):
+    info = ring_info
+    z = rng.normal(scale=0.1, size=(40, 13))
+    z[:, 3] = rng.uniform(-0.5, 0.5, 40)
+    load = rng.normal(size=(40, 6))
     motion, jacobian = jax_reference.ring_motion(z, info)
-    with jax.enable_x64():
-        f, J = junction._maps(z, info)
-        compare(motion, f)
-        compare(jacobian, J)
-        compare(jax_reference.ring_second(z, info, load), junction._second(z, info, load))
+    f, J = ring_motion.maps(z, info)
+    H = ring_motion.second(z, info, load)
+    check_motion(f, J, H, motion, jacobian, jax_reference.ring_second(z, info, load))
+    for i in range(len(z)):
+        value = np.full(6, np.nan)
+        gradient = np.full(13, np.nan)
+        ring_motion.endpoint_motion(z[i], info[i], value)
+        ring_motion.pullback(z[i], info[i], load[i], gradient)
+        assert_allclose(value, motion[i], rtol=0, atol=1e-12)
+        assert_allclose(gradient, jacobian[i].T @ load[i], rtol=0, atol=1e-12)
 
 
 def test_drawing_law_and_linear_strain(rng, elements):
@@ -258,16 +279,15 @@ def test_drawing_law_and_linear_strain(rng, elements):
         check_operator(np.asarray(eta), strain[i])
 
 
-def test_drawing_node_motion(rng):
-    z = rng.normal(scale=0.1, size=(1, 23))
-    info = np.array([[1.2, 0.03, 0.8, -0.6, 1.3]])
-    load = rng.normal(size=(1, 12))
+def test_drawing_node_motion(rng, ring_info):
+    info = np.column_stack((ring_info, rng.uniform(0, 2 * np.pi, 40)))
+    z = rng.normal(scale=0.1, size=(40, 23))
+    z[:, 9] = rng.uniform(-0.5, 0.5, 40)
+    load = rng.normal(size=(40, 12))
     motion, jacobian = jax_reference.node_motion(z, info)
-    with jax.enable_x64():
-        f, J = junctions._maps(z, info)
-        compare(motion, f)
-        compare(jacobian, J)
-        compare(jax_reference.node_second(z, info, load), junctions._second(z, info, load))
+    f, J = node_maps(z, info)
+    H = node_second(z, info, load)
+    check_motion(f, J, H, motion, jacobian, jax_reference.node_second(z, info, load))
 
 
 def test_modal_work_and_slopes(rng, elements):

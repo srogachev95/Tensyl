@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 from scipy.sparse import coo_matrix
 
@@ -18,51 +16,8 @@ from tensyl.shells.drawing.assembly import Drawing
 from tensyl.shells.drawing.loads import Edge
 from tensyl.shells.drawing.topology import DIRECTIONS, Attachment
 from tensyl.shells.element.mesh import discretize
+from tensyl.shells.system import ring_motion
 from tensyl.shells.system.spans import Partition, scatter
-
-
-def endpoint_motion(z, info):
-    # Rotating cylindrical components (x,r,theta). Align e_theta to the
-    # deformed hoop by the shortest rotation, then turn about that hoop.
-    R, offset, tx, tr = info
-    x, r, h, w, dx, dr, dh, b, e, g, xt, rt, ht = z
-    t = jnp.array([xt, rt - h, R + r + ht])
-    a, c, d = t / jnp.linalg.norm(t)
-    inv = 1 / (1 + d)
-    u = jnp.array([1 - a * a * inv, -a * c * inv, -a])
-    v = jnp.array([-a * c * inv, 1 - c * c * inv, -c])
-    hoop = jnp.array([a, c, d])
-    axial = jnp.cos(w) * u + jnp.sin(w) * v
-    radial = -jnp.sin(w) * u + jnp.cos(w) * v
-    pos = z[:3] + dx * axial + (offset + dr) * radial + dh * hoop - jnp.array([0.0, offset, 0.0])
-    s = jnp.sin(w + b)
-    f = jnp.cos(w + b)
-    tangent = (tx * f - tr * s) * u + (tr * f + tx * s) * v
-    # g is the component along the current hoop. e is the stretch in
-    # the perpendicular meridian. Rigid-body rotations preserve both.
-    j, k, angular = (1 + e) * tangent + g * hoop
-    return jnp.array(
-        [
-            pos[0],
-            tx * (j - tx) + tr * (k - tr),
-            pos[1],
-            tx * (k - tr) - tr * (j - tx),
-            pos[2],
-            angular,
-        ]
-    )
-
-
-def _mapping(z, info):
-    return endpoint_motion(z, info), jax.jacfwd(endpoint_motion)(z, info)
-
-
-def _virtual(z, info, action):
-    return jnp.dot(endpoint_motion(z, info), action)
-
-
-_maps = jax.jit(jax.vmap(_mapping))
-_second = jax.jit(jax.vmap(jax.hessian(_virtual)))
 
 
 def _mesh(assembly, quadrature):
@@ -305,17 +260,14 @@ class Mapping:
         raw[c.raw] = q[: c.boundary]
         z = np.concatenate([q[c.rows] @ phi[:, 0].T, q[c.rows[:, :3]] @ phi[:, 1].T], axis=1)
         self.z = z.transpose(0, 2, 1).copy()
-        self.info = np.repeat(c.info, len(phi), axis=0)
+        self.info = c.info[:, None, :]
         if not np.all(self.z[..., 1] + self.z[..., 12] + c.info[:, 0, None] > 0):
             raise ArithmeticError("Inverted attachment ring.")
-        with jax.enable_x64():
-            f, J = _maps(self.z.reshape(-1, 13), self.info)
-        self.jac = np.asarray(J).reshape(len(c.rows), len(phi), 6, 13)
+        phys, self.jac = ring_motion.maps(self.z, self.info)
         if project is None:
             project = phi[:, 0].copy() / len(phi)
             project[:, 1:] *= 2
         self.project = project
-        phys = np.asarray(f).reshape(len(c.rows), len(phi), 6)
         if linear:
             phys = np.einsum("naij,naj->nai", self.jac, self.z)
         raw[c.ends] = np.einsum("nai,ak->nik", phys, self.project)
@@ -358,10 +310,7 @@ class Mapping:
     def curvature(self, force):
         # Project endpoint virtual work to physical angles before differentiating.
         acts = np.einsum("nik,ak->nai", force[self.c.ends], self.project)
-        with jax.enable_x64():
-            return np.asarray(
-                _second(self.z.reshape(-1, 13), self.info, acts.reshape(-1, 6))
-            ).reshape(*self.z.shape[:2], 13, 13)
+        return ring_motion.second(self.z, self.info, acts)
 
     def second(self, H, n=None):
         c = self.c

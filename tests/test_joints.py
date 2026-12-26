@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def stepped(*, coupled=False):

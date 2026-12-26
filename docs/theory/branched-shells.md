@@ -22,6 +22,43 @@ compares the full solution with interior back substitution. A diagonal
 two-coordinate example crosses zero in the interior with constant ring
 stiffness. Neither test by itself validates the shell interpolation.
 
+## How the ring moves a shell end
+
+An eccentric connection moves when its ring spins. Omitting that part of
+the motion loses the moment carried by an offset force. In the reference
+axial, radial and hoop frame let \(u,v,w\) denote the displacements,
+\(R\) the radius and a prime the derivative with respect to azimuth.
+The deformed hoop direction is
+
+\[
+ t=(u',v'-w,R+v+w'),\qquad h=t/\|t\|.
+\]
+
+Take \(e_3\) along the undeformed hoop. Rotate \(e_3\) into \(h\) along
+the shorter arc. For \(i=1,2\) the other two columns of this rotation
+are \(e_i-h_i(h+e_3)/(1+h_3)\). This follows by reflecting first in
+the plane normal to \(e_3\), then in the plane normal to \(h+e_3\).
+The columns are orthonormal and the rotation fixes the direction
+perpendicular to the two hoop vectors. Tensyl requires \(t_3>0\).
+
+Apply the independent ring spin in this transported plane. The offset
+moves with the ring, and each shell can add its own relative translation
+and rotation. For end motion \(f(z)\) and work-conjugate force \(p\),
+the generalized force is \(Df(z)^T p\). The tangent includes its
+derivative at fixed \(p\). This term accounts for the work of the
+current force as the offset turns.
+
+The implementation differentiates the rotation and normalization by
+the chain rule and takes a complex step of \(10^{-30}\) in each
+coordinate to form the two derivative matrices. The imaginary term
+in the Taylor expansion of \(f(z+i\epsilon e_j)\) is
+\(\epsilon\,\partial_j f+O(\epsilon^3)\). The same expansion applies
+to \(Df(z)^T p\). The norm in that extension uses \(\sqrt{t^T t}\)
+without conjugation. The drawing model also carries the derivative
+of the end motion along the ring. The rigid rotation check in
+`tests/test_stage_mechanics.py` and the independent derivatives in
+`tests/test_numba_reference.py` exercise these maps.
+
 ## A free vessel
 
 Changing the position of an unloaded tank costs no strain energy. A test of the

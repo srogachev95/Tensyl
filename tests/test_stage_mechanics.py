@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 pytest.importorskip("polars")
 
 
@@ -86,9 +86,7 @@ def test_moment_and_angular_line_loads():
 
 
 def test_offset_work_is_rigid_rotation_invariant():
-    import jax
-
-    from tensyl.shells.system.junction import endpoint_motion
+    from tensyl.shells.system.ring_motion import endpoint_motion
 
     angle = 0.4
     w = np.cos(angle)
@@ -96,6 +94,6 @@ def test_offset_work_is_rigid_rotation_invariant():
     # Rotate about x, including the hoop shift and radial displacement at both radii.
     z = np.zeros(13)
     z[1:3] = [w - 1, v]
-    with jax.enable_x64():
-        result = endpoint_motion(z, np.array([1.0, -0.2, 1.0, 0.0]))
+    result = np.empty(6)
+    endpoint_motion(z, np.array([1.0, -0.2, 1.0, 0.0]), result)
     np.testing.assert_allclose(result, [0.0, 0.0, 0.8 * (w - 1), 0.0, 0.8 * v, 0.0], atol=1e-13)
