@@ -454,7 +454,19 @@ For a pair of reflected integration points, let \(D\) reverse the
 hoop components and the first angular derivatives. Each parity has
 physical variations \(v\) and \(\pm Dv\). Their combined quadratic work
 uses \(H_1+D^T H_2 D\), where each Hessian includes its own weight.
-An integration point on the mirror enters once. The full-circle tests
+An integration point on the mirror enters once.
+
+On a repeated cylinder I pair points modulo the sector angle. Advancing
+one sector changes the alternating field's sign and rotates the two
+real components of a conjugate pair. Both transformations preserve
+their summed work. This lets all phases reuse the same weighted
+Hessians. Each phase still supplies its own angular field. In the
+periodic and alternating problems I test both parities, with the
+constant suppressed in the alternating problem. When the physical
+blocks exceed the cache budget I integrate the complete sector in
+chunks for each parity.
+
+The tests for two, three and six repeats and the full-circle tests
 compare the resulting actions on every free coordinate and check the
 first load against a dense calculation. A separate inertia count and
 mode comparison still use the whole circle.

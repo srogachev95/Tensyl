@@ -295,11 +295,12 @@ class _Candidate:
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 
-def _bands(state, zero, space, axis, *, pair=None):
+def _bands(state, zero, space, axis, *, pair=None, terms=None):
     base = state.model.base
     fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
     if axis is not None and space.phase and 2 * space.phase != state.model.repeats:
         pair = reflection.pair(space, axis, base._mesh.size, fixed, ties)
+        pair.terms = terms
     reuse = (
         space.released
         and pair is None
@@ -371,16 +372,37 @@ def _family(space, bands, below, tol, max_iterations, starts):
     return _Candidate(space, mode, ties, a, b, scale, pair)
 
 
-def _periodic(state, zero, tol, max_iterations, starts, axis):
-    """A mirror without cyclic repetition gives two spectra. Bound both."""
-    space = zero.space
-    if axis is None or state.model.repeats != 1:
-        return _family(space, _bands(state, zero, space, axis), 0.0, tol, max_iterations, starts)
-    halves = reflection.halves(
-        space, axis, zero.metric.free, projection=zero._projection, cache=zero._action
-    )
+def _folded(zero, axis):
+    """Release the original blocks after accumulating the work on the half sector."""
+    if axis is None or zero._action is None:
+        return None
+    terms = tuple(reflection.folded(zero._projection, zero._action, axis))
+    zero._action = None
+    return terms
+
+
+def _parities(state, zero, space, axis, terms):
+    """A periodic or alternating phase needs both spectra even with reflection."""
+    if axis is None or (space.phase and 2 * space.phase != state.model.repeats):
+        return (None,)
+    free = zero.metric.free
+    if space.phase:
+        base = state.model.base
+        fixed, ties = families.constraints(base, state.case, space, omit_constant=True)
+        if ties:
+            raise ValueError("Reflection requires open cuts without pole ties.")
+        free = np.ones((base._mesh.size, space.width), dtype=bool)
+        free.flat[fixed] = False
+    return reflection.halves(space, axis, free, terms=terms)
+
+
+def _search(state, zero, space, below, tol, max_iterations, starts, axis, terms):
+    halves = _parities(state, zero, space, axis, terms)
+    if len(halves) == 1:
+        bands = _bands(state, zero, space, axis, terms=terms)
+        return _family(space, bands, below, tol, max_iterations, starts)
     even = _family(
-        space, _bands(state, zero, space, axis, pair=halves[0]), 0.0, tol, max_iterations, {}
+        space, _bands(state, zero, space, axis, pair=halves[0]), below, tol, max_iterations, {}
     )
     odd_bands = _bands(state, zero, space, axis, pair=halves[1])
     G, K = odd_bands[:2]
@@ -447,7 +469,8 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
     zero._action = tangent_action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    winner = _periodic(state, zero, tol, max_iterations, starts, axis)
+    terms = _folded(zero, axis)
+    winner = _search(state, zero, zero.space, 0.0, tol, max_iterations, starts, axis, terms)
     current = {zero.space: winner.mode}
     bound = winner.mode.bound
     products = winner.mode.products
@@ -457,9 +480,7 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         space = zero.space.extend(
             (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
         )
-        candidate = _family(
-            space, _bands(state, zero, space, axis), below, tol, max_iterations, starts
-        )
+        candidate = _search(state, zero, space, below, tol, max_iterations, starts, axis, terms)
         current[space] = candidate.mode
         below = candidate.mode.value
         bound = min(bound, candidate.mode.bound)

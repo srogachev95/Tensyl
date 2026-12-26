@@ -356,7 +356,9 @@ def bands(
             raise ValueError("The paired phase needs an unconstrained interior meridian.")
         width, columns, fixed = pair.width, pair.columns, pair.fixed
         if pair.terms is not None:
-            terms = pair.terms
+            # The physical Hessians are common to all phases. The sector
+            # quadratures must come from the current perturbation family.
+            terms = ((span, H, basis(theta)[:, keep]) for span, H, theta, keep in pair.terms)
     current = families.assemble(
         terms,
         indices,

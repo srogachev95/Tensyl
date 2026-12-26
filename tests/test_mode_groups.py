@@ -421,3 +421,25 @@ def test_sector_comparison_and_sizing_count_after_assembly_changes(study):
     for row in gauges:
         assert row["kip"] == 2680 and sorted(row["real_counts"]) == ["0", "1", "2", "3"]
         assert sum(row["real_counts"].values()) == (2 if row["thickness"] == 0.3 else 0)
+
+
+@pytest.mark.parametrize("miss, phase", [(2, 0), (6, 3)])
+def test_lower_window_must_cover_the_other_parity(study, monkeypatch, miss, phase):
+    from tensyl.shells.analysis import linear_guard
+    from tensyl.shells.system.compact import Fit
+
+    base = study.drawing(study.Case(elements=4))
+    model = base.fourier(range(0, 19, 6), enrichment=Fit(reflect=True))
+    state = model.solve(study.INCREMENT, geometry="linear")
+    candidate = state.linear_buckling(orders=range(19))
+    calls = 0
+
+    def inconclusive(G, K, lower):
+        nonlocal calls
+        calls += 1
+        return None if calls == miss else spectrum.lower_factor(G, K, lower)
+
+    monkeypatch.setattr(linear_guard, "lower_factor", inconclusive)
+    result = linear_guard.check_window(state, range(19), candidate)
+    assert calls == miss and result.reason == "lower_unresolved"
+    assert result.failed_phase == phase and result.phases == tuple(range(phase))

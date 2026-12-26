@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from tensyl.shells.analysis.cluster import _prepared
-from tensyl.shells.analysis.prestress import _bands
+from tensyl.shells.analysis.prestress import _bands, _folded, _parities
 from tensyl.shells.solve.spectrum import lower_factor, upper_witness
 from tensyl.shells.system import families
 
@@ -71,19 +71,28 @@ def check_window(state, orders, candidate, *, tolerance=0.001, equilibrium_toler
     tested = []
     witness, corrections = None, 0
     zero, spaces, axis = _prepared(state, orders, equilibrium_tolerance)
+    terms = _folded(zero, axis)
     for space in spaces:
-        G, K, ties, pair = _bands(state, zero, space, axis)
-        if ties:
-            raise ValueError("Use a sharp strip on a cylinder with two open cuts.")
-        factor = lower_factor(G, K, lower)
-        if factor is None:
-            return Window(
-                lower, upper, tuple(tested), witness, corrections, "lower_unresolved", space.phase
-            )
+        for block in _parities(state, zero, space, axis, terms):
+            G, K, ties, pair = _bands(state, zero, space, axis, pair=block, terms=terms)
+            if ties:
+                raise ValueError("Use a sharp strip on a cylinder with two open cuts.")
+            factor = lower_factor(G, K, lower)
+            if factor is None:
+                return Window(
+                    lower,
+                    upper,
+                    tuple(tested),
+                    witness,
+                    corrections,
+                    "lower_unresolved",
+                    space.phase,
+                )
+            if space.phase == phase and witness is None:
+                v = _project(candidate, state, space, pair)
+                witness, steps = upper_witness(G, K, factor, v, upper)
+                corrections += steps
+            del G, K, factor
         tested.append(space.phase)
-        if space.phase == phase:
-            v = _project(candidate, state, space, pair)
-            witness, corrections = upper_witness(G, K, factor, v, upper)
-        del G, K, factor
     reason = "bounded" if witness is not None and lower < witness <= upper else "upper_unresolved"
     return Window(lower, upper, tuple(tested), witness, corrections, reason)

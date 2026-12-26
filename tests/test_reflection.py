@@ -97,7 +97,10 @@ def test_both_parities_against_the_entire_pencil(study, degree, angle, altered):
     full = [dense(G), dense(K)]
     cache = action.prepare(zero._projection, zero.local, zero.args, 0.0, 1, geometric=True)
     blocks = reflection.halves(
-        zero.space, axis, zero.metric.free, projection=zero._projection, cache=cache
+        zero.space,
+        axis,
+        zero.metric.free,
+        terms=tuple(reflection.folded(zero._projection, cache, axis)),
     )
     assert blocks[0].terms[0][1].shape[1] < len(zero.space.theta)
     assert sum(np.count_nonzero(p.retained) for p in blocks) == len(full[0])
@@ -170,3 +173,47 @@ def test_ambiguous_second_parity_runs_the_whole_search(study, monkeypatch):
     repeated = state.linear_buckling(orders=range(9))
     assert repeated.families[0].factorizations >= 8
     assert normal.factor and repeated.factor == pytest.approx(normal.factor, rel=1e-8)
+
+
+@pytest.mark.parametrize("count, angle", [(2, 0.217), (3, 0.217), (6, 0.0), (6, 0.217)])
+def test_same_folded_work_for_all_sector_phases(study, count, angle, monkeypatch):
+    from tensyl.shells.system import action
+
+    base = study.drawing(study.Case("outward", elements=2), count=count, angle=angle)
+    model = base.fourier(tuple(range(0, 13, count)), enrichment=study.Fit(reflect=True))
+    state = model.solve(study.INCREMENT, geometry="linear")
+    orders = tuple(range(13))
+    zero, full, groups, axis = prestress._spaces(state, orders, None)
+    cache = action.prepare(zero._projection, zero.local, zero.args, 0.0, 1, geometric=True)
+    terms = tuple(reflection.folded(zero._projection, cache, axis))
+    assert terms[0][1].shape[1] < len(zero.space.theta)
+    for phase in range(count // 2 + 1):
+        space = zero.space
+        if phase:
+            space = space.extend(
+                (0, *groups[phase]), zero.angles * count, 1, cutoff=full.cutoff, phase=phase
+            )
+        G, K, _, _ = prestress._bands(state, zero, space, None)
+        fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(phase))
+        free = np.ones((base._mesh.size, space.width), dtype=bool)
+        free.flat[fixed] = False
+        if not phase or 2 * phase == count:
+            blocks = reflection.halves(space, axis, free, terms=terms)
+            assert sum(p.retained.sum() for p in blocks) == K.shape[1]
+        else:
+            pair = reflection.pair(space, axis, base._mesh.size, fixed, ties)
+            pair.terms = terms
+            blocks = [pair]
+        for block in blocks:
+            g, k, _, _ = prestress._bands(state, zero, space, None, pair=block)
+            x = np.random.default_rng(73).normal(size=g.shape[1])
+            for small, original in ((g, G), (k, K)):
+                actual = block.expand(dense(small) @ x)
+                expected = dense(original) @ block.expand(x)
+                assert np.linalg.norm(actual - expected) < 1e-7 * np.linalg.norm(expected)
+    cached = state.linear_buckling(orders=orders)
+    monkeypatch.setattr(action, "_MAX_BYTES", 0)
+    streamed = state.linear_buckling(orders=orders)
+    assert cached.factor_interval and streamed.factor_interval
+    for a, b in zip(cached.families, streamed.families, strict=True):
+        assert a.value == pytest.approx(b.value, rel=1e-7)

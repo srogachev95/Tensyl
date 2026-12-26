@@ -55,7 +55,7 @@ def _partners(lands, angle):
 
 def axis(model, case, loads=()):
     """Return a reflection axis only for the admitted linear preload and trial space."""
-    if not model.space.released or not model.enrichment.reflect or model.repeats == 2:
+    if not model.space.released or not model.enrichment.reflect:
         return None
     if loads or case.loads or model.pattern_loads or not model.regions:
         return None
@@ -95,19 +95,19 @@ def check_preload(zero, angle):
             raise ArithmeticError("The preload breaks reflection symmetry.")
 
 
-def _mirror(theta, angle):
+def _mirror(theta, angle, repeat):
     # Evaluate the involution by reversing the ordered rule. Re-evaluating
     # the same point a few ulps away amplifies cancellation in narrow lands.
-    first = np.argmin(abs(np.sin((theta + theta[0] - 2 * angle) / 2)))
+    first = np.argmin(abs(np.sin(repeat * (theta + theta[0] - 2 * angle) / 2)))
     index = (first - np.arange(len(theta))) % len(theta)
-    if np.max(abs(np.sin((theta[index] + theta - 2 * angle) / 2))) > 1e-12:
+    if np.max(abs(np.sin(repeat * (theta[index] + theta - 2 * angle) / 2))) > 1e-12:
         raise ArithmeticError("Reflection requires a symmetric quadrature.")
     return index
 
 
 def _blocks(space, angle):
     """Resolve the two parities separately within each constrained scalar block."""
-    index = _mirror(space.theta, angle)
+    index = _mirror(space.theta, angle, space.repeat)
     if not np.allclose(space.weights, space.weights[index], rtol=1e-11, atol=0):
         raise ArithmeticError("Reflection requires a symmetric quadrature.")
     weight = np.sqrt(space.weights[:, None])
@@ -189,13 +189,13 @@ def _fold(H, other, keep, mirror, same):
     return out
 
 
-def _terms(projection, cache, angle):
+def folded(projection, cache, angle):
     """Sum both weighted physical Hessians before projecting either parity."""
 
     def fold(span, rule, term):
-        mirror = _mirror(rule.theta, angle)
+        mirror = _mirror(rule.theta, angle, projection.space.repeat)
         keep = np.flatnonzero(np.arange(len(mirror)) <= mirror)
-        return span, _fold(term.H, term.H, keep, mirror, True), rule.phi[None, keep]
+        return span, _fold(term.H, term.H, keep, mirror, True), rule.theta, keep
 
     yield fold(slice(None), projection.space, cache.main)
     strips = projection.strips
@@ -222,11 +222,11 @@ def _terms(projection, cache, angle):
             raise ArithmeticError("Reflection requires matching strip quadratures.")
         keep = np.arange(len(strip.theta))
         H = _fold(term.H, cache.strips[j][1].H, keep, keep[::-1].copy(), False)
-        yield span, H, strip.phi[None]
+        yield span, H, strip.theta, slice(None)
 
 
-def halves(space, angle, free, *, projection=None, cache=None):
-    """Return both parts of the full periodic pencil, including the constant."""
+def halves(space, angle, free, *, terms=None):
+    """Split a periodic or alternating pencil. Keep any admissible constant."""
     blocks = list(_blocks(space, angle))
     width = max(
         1 + sum(even.shape[1] for _, even, _ in blocks),
@@ -241,7 +241,6 @@ def halves(space, angle, free, *, projection=None, cache=None):
             stop = start + vectors.shape[1]
             columns[j, block, start:stop] = vectors
             start = stop
-    terms = None if cache is None else tuple(_terms(projection, cache, angle))
     result = []
     for basis in (columns, columns[::-1]):
         retained = np.zeros((len(free), width), dtype=bool)
