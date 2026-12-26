@@ -46,7 +46,7 @@ def gap_above_first(loads):
     raise ArithmeticError("No separated reference load.")
 
 
-def audit(case):
+def audit(case, fit=PAIRED, order=36):
     bar = Barrel(case)
     baseline = Space("split", degrees=(12, 36)) if case.elements >= 256 else CHECK
     ref = solve(bar, baseline, count=3)
@@ -59,9 +59,9 @@ def audit(case):
         counts = count(ref, gap, blocks=True)
     if max(counts) >= 3:
         raise ArithmeticError("Extend the split reference beyond the group.")
-    model = drawing(case).fourier(range(0, 37, 6), enrichment=PAIRED)
+    model = drawing(case).fourier(range(0, order + 1, 6), enrichment=fit)
     state = model.solve(INCREMENT, geometry="linear")
-    groups = at_load(state, range(37), gap / 1000, extract=True)
+    groups = at_load(state, range(order + 1), gap / 1000, extract=True)
     theta, w = quadrature(SAMPLES, bar.edge, extra=12)
     matches, phases = [], []
     for k, n in enumerate(counts):

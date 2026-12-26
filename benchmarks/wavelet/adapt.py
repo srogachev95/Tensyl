@@ -26,6 +26,7 @@ def _readings(family, q):
     mid = barrel.stress(q, family.phi, theta, True)[0, 0, 0]
     w = family.regions[0]
     means = (w @ mid) / w.sum(axis=1)
+    radius = barrel.case.width / (2 * edge)
     eps = 1e-10 * edge
     x = edge + np.array([-eps, eps])
     x = np.r_[-x[::-1], x]
@@ -34,6 +35,7 @@ def _readings(family, q):
     return dict(
         shortening=-q[-6 * family.width],
         pickup=means[1] / means[0],
+        section_kip=2 * np.pi * radius * (family.weights @ mid) / 1000,
         moment_jump=result[4, 2] - result[4, 3],
         hoop_jump=result[1, 2] - result[1, 3],
         reaction_kip=reaction * (2 * np.pi / 1000),

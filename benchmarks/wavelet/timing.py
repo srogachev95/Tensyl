@@ -55,6 +55,12 @@ def timed(side, name, repeat):
 
 
 def measure(*, circle=False):
+    pairs = list(product(CIRCLE, ("common", *SPLIT))) if circle else list(product(SIDES, METHODS))
+    interleave(pairs, timed, "benchmarks.wavelet.timing")
+
+
+def interleave(pairs, evaluate, driver):
+    """Start each cold process separately and rotate all warm trials together."""
     if any(os.getenv(k) != "1" for k in THREADS):
         raise ValueError(f"Set each thread count to one in the environment: {THREADS}")
     emit(
@@ -66,13 +72,12 @@ def measure(*, circle=False):
         threads={k: os.getenv(k) for k in THREADS},
         cache="Existing Numba disk cache retained",
     )
-    pairs = list(product(CIRCLE, ("common", *SPLIT))) if circle else list(product(SIDES, METHODS))
     for side, name in pairs:
-        subprocess.run([sys.executable, "-m", "benchmarks.wavelet.timing", side, name], check=True)
+        subprocess.run([sys.executable, "-m", driver, side, name], check=True)
     for i in range(21):
         # Discard the first pass in the shared interpreter from warm statistics.
         for side, name in pairs:
-            timed(side, name, i)
+            evaluate(side, name, i)
         pairs.append(pairs.pop(0))
 
 

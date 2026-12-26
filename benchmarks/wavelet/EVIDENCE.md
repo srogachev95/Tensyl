@@ -526,6 +526,27 @@ full circle. Split touches only the adjacent polynomial intervals
 when assembling one patch. The current common calculation forms
 products across the entire angular basis.
 
+### Repeat the comparison after the assembly changes
+
+The first three losses led to a second fixed trial. The [driver](assembly.py)
+uses the same physical strips and two independent in-plane slopes at
+each strip. Use cubic stock, zero panel reach and no child details.
+The two cubic endpoint functions remain active. Use order 17 on the
+single strip and 18 elsewhere. Order 16 on the single strip missed the
+0.5% local motion test at 0.66%. These choices come from development
+drawings. They carry no automatic accuracy guarantee.
+
+I added split 4/9 and still lower degrees to the comparison. Each
+full-circle trial uses the same shifted search, including its initial
+estimate. On the repeated sector compare against split 10/28. Require
+the correct real count in every phase, squared radial agreement of at
+least 0.99, 0.1% on load, 0.5% on shortening and pickup, and 0.001 kip
+on both the section integral and the start reaction. On the two full
+circles keep the earlier checks against split 8/20. The [scoring
+script](assembly_score.py) includes each failed drawing in the results.
+All searches are on the same 24-element meridian. Mode comparisons
+run outside the clock for both methods.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -663,6 +684,9 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly groups
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
 for suite in sweep groups cheaper
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.circle "$suite"
