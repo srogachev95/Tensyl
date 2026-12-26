@@ -519,10 +519,12 @@ or a finite-width average, with the point value explicitly unresolved.
   The [six open profiles](EVIDENCE.md#should-the-polynomials-follow-a-taper)
   compare both fixed choices and moving supports in linear equilibrium.
   Keep the sharp curved bond and the pole separate.
-- [ ] Limit the local polynomials along the shell using nested meridian functions
+- [x] Limit the local polynomials along the shell using nested meridian functions
   with compatible end value and slope. Compare with polynomials active along
   the whole part. Test a land runout, a short pad and a load applied far
   from the edge. A new artificial boundary must transmit the same work.
+  The [60 nested trials](EVIDENCE.md#how-much-of-the-length-needs-local-polynomials)
+  check work on both sides and against the field active everywhere.
 
 **Exit.** Compare against analytic pressure and rigid-motion checks, a
 refined full circle and independently varied meridian and angular meshes.

@@ -1257,6 +1257,44 @@ or better. The archive also gives steps of 0.001 and 0.00001.
 matrix in the Fourier limit, rotation through the integration points,
 the interior limit at a moving edge and derivatives on a cubic profile.
 
+## How much of the length needs local polynomials?
+
+Stopping the local field at the two ends of a short pad lost 70%
+of its contribution when I applied the radial load near the other
+end of the shell. The loss was only 0.0042 J in 551 J. Total work
+alone would have missed it.
+
+I used the increasing-radius frustum and the same load pair as in
+the [moving support comparison](#should-the-polynomials-follow-a-taper).
+The [runout](runout.py) occupies the first five eighths of the part.
+The middle pad runs from 7/16 to 9/16. For the remote load I put
+the pad between 3/16 and 5/16 and moved the radial load to 7/8.
+All limits are meridian nodes. The material stays put while the
+displacement field grows.
+
+Each new interval retains every active Hermite coordinate and adds
+values and slopes at interior nodes. Both vanish at an artificial
+boundary. At that node I applied the common displacement to the end
+forces and couples of the two elements separately. Across [60 trials](results/moving/runout.jsonl)
+the largest difference in transmitted work was below 8 × 10⁻¹¹ J.
+I also checked that the loss of work equals the elastic quadratic
+form of the difference from the solution with polynomials everywhere.
+
+At 128 elements, order 24 and degree 8, the table uses the work
+gained over Fourier alone as the denominator. The last column extends
+the local field by 1/16 of the part length past each interior end.
+
+| Drawing | Full gain, J | Lost at the material ends | Lost with extension |
+| --- | ---: | ---: | ---: |
+| Runout | 0.053368 | 4.31% | 0.00164% |
+| Midlength pad | 0.013489 | 27.20% | 0.02196% |
+| Remote load | 0.006001 | 69.89% | 0.03477% |
+
+On the pad the extension retained 7,789 of 10,669 free coordinates.
+The comparison forms every element matrix before restricting the
+solve. It establishes no assembly speedup or stress tolerance near
+the end of a pad.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -1348,6 +1386,7 @@ done
 uv run --locked --extra solver python -m benchmarks.wavelet.seam audit
 uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.moving
+uv run --locked --extra solver python -m benchmarks.wavelet.runout
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

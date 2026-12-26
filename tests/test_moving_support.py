@@ -160,3 +160,33 @@ def test_turn_the_drawing_and_field_through_integration_points(path):
         rotated = trial.stiffness(base, strip, path=path, points=24)
         v = (q @ R.T).ravel()
         assert v @ rotated @ v == pytest.approx(work, rel=2e-13)
+
+
+@pytest.mark.parametrize("name", ("pad", "runout", "remote"))
+def test_nested_meridian_support_and_internal_work(name):
+    from benchmarks.wavelet.runout import study
+
+    trials = list(study(name, 32, bands=2, degree=6))
+    assert len(trials) == 5
+    assert trials[0]["coordinates"] < trials[-1]["coordinates"]
+    assert trials[-1]["omitted"] == 0
+    for row in trials:
+        assert row["balance"] < 1e-10
+        assert row["axial_start"] == pytest.approx(1e6, abs=1e-5)
+        assert row["work"] > row["fourier_work"]
+        assert row["full_work"] - row["work"] == pytest.approx(row["omitted"], abs=1e-8)
+        for cut in row["cuts"]:
+            assert cut["sides"][0] == pytest.approx(cut["sides"][1], abs=1e-8)
+            assert cut["full"][0] == pytest.approx(cut["full"][1], abs=1e-8)
+    assert trials[1]["omitted"] < trials[0]["omitted"]
+
+
+def test_never_round_a_land_or_a_support_to_the_nearest_node():
+    from benchmarks.wavelet import moving as trial
+    from benchmarks.wavelet.runout import limits
+
+    base = trial.prepare(trial.PROFILES["growing"], 8)
+    with pytest.raises(ValueError, match="meridian node"):
+        trial.stiffness(base, trial.Strip(), path="moving", extent=(0.3, 0.5))
+    with pytest.raises(ValueError, match="Fit both"):
+        limits(base.assembly.parts["wall"].stations, (0.25, 0.51), 8, 5)

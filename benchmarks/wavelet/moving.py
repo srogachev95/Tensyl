@@ -122,7 +122,11 @@ def fixed(surface, strip, u):
     return tuple((v, 0, 0) for v, _, _ in strip.geometry(meridian(surface, u), u))
 
 
-def stiffness(base, strip, *, path, degree=6, bands=2, points=18):
+def blocks_for(base, strip, *, path, degree=6, bands=2, points=18, extent=(0.0, 1.0)):
+    """Use fitted elements at the physical ends of the stock."""
+    stations = base.assembly.parts["wall"].stations
+    if extent[0] >= extent[1] or not all(x in stations for x in extent):
+        raise ValueError("Place each end of the land at its own meridian node.")
     m = base._mesh
     part = base.assembly.parts["wall"]
     n = 2 * bands + 1 + degree - 3
@@ -145,6 +149,8 @@ def stiffness(base, strip, *, path, degree=6, bands=2, points=18):
             if path == "moving":
                 supports = [edges]
             theta, w, inside = quadrature(edges, supports, points)
+            if not extent[0] < u < extent[1]:
+                inside[:] = False
             functions = [angular(theta, support, degree, bands) for support in supports]
             B = strain(m.shape[e, j], m.reference[e, j], functions)
             for pick, C in ((inside, LAND.abd), (~inside, PANEL.abd)):
@@ -153,32 +159,49 @@ def stiffness(base, strip, *, path, degree=6, bands=2, points=18):
                 local += m.weights[e, j] * (values.T @ forces)
         blocks.append(local)
     ids = (n * m.indices[:, :, None] + np.arange(n)).reshape(len(blocks), -1)
+    return ids, np.stack(blocks)
+
+
+def assemble(ids, blocks):
     rows, cols = np.broadcast_arrays(ids[:, :, None], ids[:, None, :])
-    return coo_matrix(
-        (np.ravel(blocks), (rows.ravel(), cols.ravel())), shape=(m.size * n,) * 2
-    ).tocsc()
+    return coo_matrix((np.ravel(blocks), (rows.ravel(), cols.ravel()))).tocsc()
 
 
-def solve(base, strip, *, path, degree=6, bands=2, points=18):
-    K = stiffness(base, strip, path=path, degree=degree, bands=bands, points=points)
+def stiffness(base, strip, **kwargs):
+    return assemble(*blocks_for(base, strip, **kwargs))
+
+
+def loading(base, strip, degree, bands, points, station, *, path, dtype):
     n = 2 * bands + degree - 2
-    force = np.zeros(K.shape[0], dtype=K.dtype)
+    force = np.zeros(base._mesh.size * n, dtype=dtype)
     force[0], force[-6 * n] = 1e6 / (2 * np.pi), -1e6 / (2 * np.pi)
     # Load per radian is (20 kN / pi) cos(6 theta). Include its
     # projections onto the local functions as the support changes.
     part = base.assembly.parts["wall"]
-    if part.stations[len(base._mesh.indices) // 2] != 0.5:
-        raise ValueError("Use an even mesh with a node at midlength.")
-    mid = base._mesh.translations[len(base._mesh.indices) // 2, 1]
-    support = fixed(part.surface, strip, 0.5)
+    if station not in part.stations or not 0 < station < 1:
+        raise ValueError("Apply the radial load at an interior node.")
+    mid = base._mesh.translations[np.searchsorted(part.stations, station), 1]
+    support = fixed(part.surface, strip, 0.5 if path == "middle" else station)
     theta, w, _ = quadrature(support, [], points)
     phi = angular(theta, support, degree, bands)
     force[mid * n : (mid + 1) * n] = (2e4 / np.pi) * (w * np.cos(6 * theta)) @ phi[:, 0]
-    free = np.arange(6 * n, len(force) - 6 * n + 1)
+    return force
+
+
+def displacement(K, force, free):
     q = np.zeros_like(force)
     A = K[free][:, free]
     D = diags(A.diagonal() ** -0.5)
     q[free] = D @ spsolve((D @ A @ D).tocsc(), D @ force[free], permc_spec="NATURAL")
+    return q
+
+
+def solve(base, strip, *, path, degree=6, bands=2, points=18):
+    K = stiffness(base, strip, path=path, degree=degree, bands=bands, points=points)
+    force = loading(base, strip, degree, bands, points, 0.5, path=path, dtype=K.dtype)
+    n = 2 * bands + degree - 2
+    free = np.arange(6 * n, len(force) - 6 * n + 1)
+    q = displacement(K, force, free)
     residual = K @ q - force
     return dict(
         work=2 * np.pi * (q @ force),
