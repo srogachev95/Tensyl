@@ -289,3 +289,16 @@ def test_angular_selection_checks_both_enlargements_before_acceptance(lab, monke
     assert accepted["selected"] == "stock"
     assert len(accepted["history"][-1]["tests"]) == 2
     assert not selection.passed([dict(passed=True, pickup_error=0.006)])
+
+
+def test_exchange_with_permuted_constraints(lab):
+    from benchmarks.wavelet.exchange import exchange
+
+    results = exchange(lab.Case(elements=4))
+    for phases in results.values():
+        assert [r["k"] for r in phases] == list(range(4))
+        for phase in phases:
+            assert phase["permutation"] < 1e-7
+            assert -1000 / phase["own"] == pytest.approx(phase["kip"], rel=1e-9)
+            # The repeated search can only lower the first Rayleigh load.
+            assert phase["exchanged_kip"] <= phase["fixed_kip"] * (1 + 1e-7)

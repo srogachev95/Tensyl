@@ -321,3 +321,52 @@ def test_sharp_strip_work_and_two_sided_resultants_rotate_together(study):
             np.testing.assert_allclose(first[region], rotated[region], atol=1e-6, rtol=1e-7)
     assert a[0]["land"][1][0] > a[0]["acreage"][1][0] > 0
     assert a[1]["land"][1][2] < 0
+
+
+@pytest.mark.parametrize("n", [1, 16, 96, 192])
+def test_bernoulli_tail_reconstructs_the_edge_jets(n):
+    from tensyl.shells.system.angular import jets
+
+    period = np.pi / 3
+    q = np.arange(1, n + 1)
+    points = np.r_[
+        0.0, 1e-9, 0.59 / (n + 1), 0.61 / (n + 1), np.linspace(0.001, 0.999, 80), 1 - 1.0e-9
+    ]
+    for side in ("left", "right"):
+        direct = jets(points * period, [0.0], period, side=side)
+        tail = jets(points * period, [0.0], period, side=side, tail=n)
+        phase = np.exp(2j * np.pi * points[:, None] * q)
+        for j in range(3):
+            for i, p in enumerate((3, 4)):
+                low = -2 * np.real(phase @ ((2j * np.pi * q) ** (j - p))) / period**j
+                np.testing.assert_allclose(
+                    tail[:, j, i] + low, direct[:, j, i], rtol=1e-12, atol=2e-13
+                )
+
+
+@pytest.mark.parametrize("phase", [1, 2, 3])
+def test_high_order_phase_jets_on_a_second_rule(study, phase):
+    from tensyl.shells.system.angular import Angular
+    from tensyl.shells.system.families import split
+
+    n = 192
+    base = study.drawing(study.Case(elements=4))
+    zero = base.fourier(range(0, n + 1, 6), enrichment=study.Fit()).space
+    orders = (0, *split(range(n + 1), 6)[phase])
+    space = zero.extend(orders, zero.minimum * 6, 1, cutoff=n, phase=phase)
+    assert space.tail == n
+    wider = zero.extend(orders, 30 * n, 1, cutoff=n, phase=phase)
+    a = space.at(wider.theta)[:, 0]
+    gram = a.T @ (wider.weights[:, None] * a)
+    np.testing.assert_allclose(gram, np.diag([1] + [0.5] * (space.width - 1)), atol=1e-7)
+    t = np.linspace(-0.525, 0.515, 73)
+    saved = Angular.from_record(space.record())
+    np.testing.assert_array_equal(saved.at(t), space.at(t))
+    np.testing.assert_allclose(space.at(t), space.at(t + 2 * np.pi), rtol=1e-7, atol=1e-6)
+
+
+def test_high_order_remainder_respects_sparse_retained_orders():
+    from tensyl.shells.system.edge_tail import removed
+
+    assert removed((0, 6, 12, 24, 96), 6, 0, 1, 96) == 2
+    assert removed((0, 1, 5, 11, 95), 1, 1, 6, 96) == 6

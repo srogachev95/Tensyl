@@ -43,8 +43,26 @@ displacement and preserves the normal constraints.
 | Cubic detail included | 2,927 | 2.63 × 10⁻¹⁴ | 2.43 × 10⁻¹⁰ |
 
 Both limits remain 10⁻⁷. The order-96, 144 and 192 tests with extra
-quadrature check the projection matrix. They leave constrained energy
-conditioning at those orders open.
+quadrature first checked the projection matrix in the periodic sector.
+
+The [first full phase check](results/reflection/original_condition.jsonl)
+then lost phase 1 at 144 and 192 and phase 3 at 192, with both rules.
+I changed the sharp high-order evaluation to the
+[Fourier remainder](../../docs/validation/wavelet-lands.md#when-harmonics-already-represent-almost-all-of-an-edge-function).
+The [second check](results/reflection/condition.jsonl) kept the
+original projection tolerance. I scaled the constrained elastic bands
+to unit diagonal, estimated the inverse one-norm with band solves and
+recovered a prescribed random displacement. Each row takes the worst
+across four phases and two rules on the four-element inward cylinder.
+
+| Order | Largest estimated one-norm condition number | Largest relative recovery error |
+| ---: | ---: | ---: |
+| 36 | 60,876 | 1.21 × 10⁻¹³ |
+| 96 | 10,254 | 3.09 × 10⁻¹⁴ |
+| 144 | 9,475 | 2.57 × 10⁻¹⁴ |
+| 192 | 3,798 | 1.42 × 10⁻¹⁴ |
+
+These estimates depend on the scaling. They give no convergence rate.
 
 ## Can one edge carry the section actions?
 
@@ -78,6 +96,30 @@ Under tension, raising degree or adding all three detail groups on
 eight elements left the hoop force difference above 0.079 lbf/in.
 Refining the length cut it to 0.00010 at 16 elements. This tests the
 one-sided bulk resultants. It leaves the weld toe stress open.
+
+### Exchange the prestress before changing the modes
+
+In the [exchange test](results/reflection/exchange.jsonl) I solved
+split 10/28 and fitted order 36 on one rule with breaks at both edges
+and both ends of the panel supports. For each first mode of unit elastic
+work I replaced the prestress, read the new Rayleigh quotient, then
+repeated the search. The rows include both exchanges and all phases.
+After shuffling the columns together with their constraints and the end
+force, the largest relative change in the two actions or preload vector
+was 3.72 × 10⁻⁸.
+
+| Drawing | Fitted minus split at 1/16 panel (kip) | At 1/8 (kip) | At 1/4 (kip) | Change to fitted quotient with split prestress at 1/8 (kip) |
+| --- | ---: | ---: | ---: | ---: |
+| Inward 1 | +0.01138 | +0.00572 | +0.00568 | +0.000008 |
+| Outward 1 | +0.02000 | +0.01718 | +0.01865 | +0.000047 |
+| Outward 2, 8 in reversed | +4.65078 | +0.24883 | +0.91230 | +0.001138 |
+| Inward 3, 6 × 0.325 in | +0.06336 | +0.01068 | +0.00032 | −0.000017 |
+| Inward 3, 0.75 × 0.36 in | +0.01082 | +0.00225 | +0.00016 | +0.000008 |
+
+The wide strip rules out the shortest support at the 0.1% target.
+At one eighth, exchanging prestress leaves almost all the discrepancy
+with the modal approximation. Both methods find phase 3 on the 6 in
+strip. I kept the provisional eighth-panel choice for repeated lands.
 
 ## Seventy development drawings
 
@@ -279,6 +321,24 @@ the full-circle residual. Neither timing includes adaptive selection,
 the independent mesh checks or export. The 6/14 split loses accuracy
 on other drawings. No timing here qualifies a default.
 
+### Repeat with reflection
+
+The [second timing run](results/reflection/timing.jsonl) on `b65a16a`
+used the same protocol with all eight trials in every pass. I measured
+the first load and section results. Extracting the whole mode group
+and checking other meshes cost additional time.
+
+| Inward / outward | Warm median (ms) | Warm 95th percentile (ms) | Cold (ms) | Fresh peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Full pair | 819 / 816 | 836 / 826 | 1,148 / 991 | 581 / 581 |
+| Reflection | 493 / 504 | 505 / 510 | 652 / 660 | 388 / 388 |
+| Split 6/14 | 126 / 130 | 134 / 136 | 253 / 253 | 249 / 249 |
+| Split 8/20 | 257 / 269 | 263 / 271 | 384 / 404 | 325 / 325 |
+
+The 95% paired intervals for the ratio to full pairs were 0.600–0.604
+inward and 0.615–0.618 outward. Relative to split 6/14 they were
+3.87–3.94 and 3.83–3.89. Both nominal trials still miss 200 ms.
+
 ## What did the angular selector actually choose?
 
 I started with the six known drawings where the order-24 fitted
@@ -342,7 +402,7 @@ solving these drawings.
 | Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
-exchanging prestress fields across the bond models, automatic cluster selection,
+automatic cluster selection,
 controlled support lengths, automatic detail selection and speed.
 Finite rotation, curved profiles, histories, gradients and sizing
 remain behind those checks.
@@ -371,6 +431,8 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
+uv run --locked --extra solver python -m benchmarks.wavelet.condition
+uv run --locked --extra solver python -m benchmarks.wavelet.exchange
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
 for suite in gauges sweep wide

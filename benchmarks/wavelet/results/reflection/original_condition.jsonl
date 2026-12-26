@@ -1,0 +1,32 @@
+{"order":36,"extra":false,"phase":0,"points":100,"free":649,"condition_estimate":48037.1907517743,"solve_error":1.0811126005617053e-13}
+{"order":36,"extra":false,"phase":1,"points":600,"free":1252,"condition_estimate":60876.22911096072,"solve_error":1.208795320842067e-13}
+{"order":36,"extra":false,"phase":2,"points":600,"free":1252,"condition_estimate":57554.958880636616,"solve_error":6.51457801055548e-14}
+{"order":36,"extra":false,"phase":3,"points":600,"free":626,"condition_estimate":23375.992928363838,"solve_error":5.5345144332107105e-14}
+{"order":36,"extra":true,"phase":0,"points":191,"free":649,"condition_estimate":45732.14760643706,"solve_error":5.2408265321793236e-14}
+{"order":36,"extra":true,"phase":1,"points":1146,"free":1252,"condition_estimate":57317.19791447429,"solve_error":1.2058191171072734e-13}
+{"order":36,"extra":true,"phase":2,"points":1146,"free":1252,"condition_estimate":32734.209079356206,"solve_error":1.0319128267148967e-13}
+{"order":36,"extra":true,"phase":3,"points":1146,"free":626,"condition_estimate":23345.25623008996,"solve_error":3.4723393855360937e-14}
+{"order":96,"extra":false,"phase":0,"points":180,"free":1089,"condition_estimate":4667.884592564234,"solve_error":1.3239965690655285e-14}
+{"order":96,"extra":false,"phase":1,"points":1080,"free":2132,"condition_estimate":11246.961730282275,"solve_error":3.418225280321001e-14}
+{"order":96,"extra":false,"phase":2,"points":1080,"free":2132,"condition_estimate":7757.495434259115,"solve_error":2.8654566713537615e-14}
+{"order":96,"extra":false,"phase":3,"points":1080,"free":1066,"condition_estimate":5257.54253851667,"solve_error":1.483454016326829e-14}
+{"order":96,"extra":true,"phase":0,"points":481,"free":1089,"condition_estimate":7218.792454767225,"solve_error":1.2655849937605827e-14}
+{"order":96,"extra":true,"phase":1,"points":2886,"free":2132,"condition_estimate":10286.324557292648,"solve_error":2.1046195009786327e-14}
+{"order":96,"extra":true,"phase":2,"points":2886,"free":2132,"condition_estimate":7693.929550754221,"solve_error":1.9331931455127283e-14}
+{"order":96,"extra":true,"phase":3,"points":2886,"free":1066,"condition_estimate":6924.171620543002,"solve_error":1.7255543931420694e-14}
+{"order":144,"extra":false,"phase":0,"points":245,"free":1441,"condition_estimate":4435.365763562207,"solve_error":8.954505368311538e-15}
+{"order":144,"extra":false,"phase":1,"status":"unresolved","diagnostic":"Unresolved angular projection (3.8e-06)."}
+{"order":144,"extra":false,"phase":2,"points":1470,"free":2836,"condition_estimate":8723.815248695313,"solve_error":2.0108053826387308e-14}
+{"order":144,"extra":false,"phase":3,"points":1470,"free":1418,"condition_estimate":4725.047063024062,"solve_error":9.73423773674945e-15}
+{"order":144,"extra":true,"phase":0,"points":721,"free":1441,"condition_estimate":1961.958584418787,"solve_error":1.2115028704996361e-14}
+{"order":144,"extra":true,"phase":1,"status":"unresolved","diagnostic":"Unresolved angular projection (3.5e-06)."}
+{"order":144,"extra":true,"phase":2,"points":4326,"free":2836,"condition_estimate":9106.710368621867,"solve_error":2.2191323153489632e-14}
+{"order":144,"extra":true,"phase":3,"points":4326,"free":1418,"condition_estimate":6386.402784508396,"solve_error":1.1500641250519635e-14}
+{"order":192,"extra":false,"phase":0,"points":312,"free":1793,"condition_estimate":1956.4028621708453,"solve_error":9.364870935652147e-15}
+{"order":192,"extra":false,"phase":1,"status":"unresolved","diagnostic":"Unresolved angular projection (0.00012)."}
+{"order":192,"extra":false,"phase":2,"points":1872,"free":3540,"condition_estimate":2706.0724273503943,"solve_error":1.1766400080051621e-14}
+{"order":192,"extra":false,"phase":3,"status":"unresolved","diagnostic":"Unresolved angular projection (1.3e-05)."}
+{"order":192,"extra":true,"phase":0,"points":961,"free":1793,"condition_estimate":1862.0950761685988,"solve_error":7.578675790768334e-15}
+{"order":192,"extra":true,"phase":1,"status":"unresolved","diagnostic":"Unresolved angular projection (0.00013)."}
+{"order":192,"extra":true,"phase":2,"points":5766,"free":3540,"condition_estimate":3808.6457718852416,"solve_error":1.0992547011435431e-14}
+{"order":192,"extra":true,"phase":3,"status":"unresolved","diagnostic":"Unresolved angular projection (8e-06)."}

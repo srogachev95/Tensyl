@@ -22,6 +22,7 @@ from scipy.linalg import qr, solve_triangular
 from scipy.special import roots_legendre
 
 from tensyl.shells.element import harmonics
+from tensyl.shells.system import edge_tail
 from tensyl.shells.system.compact import Interval
 
 TAU = 2 * np.pi
@@ -197,12 +198,23 @@ def quadrature(cuts, order, minimum, floor=0):
     return np.concatenate(x), np.concatenate(weights)
 
 
-def jets(x, knots, period, rounding=0.0, *, side=None):
+def jets(x, knots, period, rounding=0.0, *, side=None, tail=0):
     """Periodic B3/3! and B4/4! and their first two derivatives."""
     y = ((np.asarray(x)[..., None] - knots) / period) % 1.0
     if side is not None:
         hit = np.minimum(y, 1 - y) < 16 * np.finfo(float).eps
         y = np.where(hit, float(side == "left"), y)
+    if tail:
+        if rounding:
+            raise ValueError("The Fourier remainder requires sharp edges.")
+        b4, b3, b2, b1 = np.moveaxis(edge_tail.remainder(y, tail), -1, 0)
+        return np.stack(
+            [
+                np.concatenate(pair, axis=-1) / period**i
+                for i, pair in enumerate(((b3, b4), (b2, b3), (b1, b2)))
+            ],
+            axis=-2,
+        )
     t = y - 0.5
     b1 = t
     b2 = (t * t - 1 / 12) / 2
@@ -286,10 +298,12 @@ class Angular:
         phase=0,
         owners=(),
         intervals=(),
+        tail=None,
     ):
         self.intervals = tuple(intervals)
         self.floor = max((2 * i.degree + 2 for i in intervals), default=0)
         self.released = 0
+        self.tail = 0
         self.minimum = angles
         self.owners = tuple(owners)
         self.sector_record = sector.record() if sector is not None else None
@@ -325,6 +339,12 @@ class Angular:
             self.weights = np.full(angles, 1 / angles)
         else:
             self._rule(sector)
+            if self.released:
+                self.tail = edge_tail.removed(self.orders, repeat, phase, self.copies, self.cutoff)
+                if tail == 0:
+                    self.tail = 0
+                elif tail is not None and tail != self.tail:
+                    raise ValueError("Unsupported edge remainder in the recorded angular space.")
             self._fit()
         self.constraints = (*self.orders, *(3 for _ in range((self.width - self.core) // 2)))
         self.phi = self.at(self.theta)
@@ -374,8 +394,9 @@ class Angular:
 
     def _fit(self):
         orders = self.orders
-        x = harmonics.basis(orders, self.theta)[:, 0]
-        a = self._columns(self.theta)[:, 0]
+        theta = self.theta % self.period if self.tail else self.theta
+        x = harmonics.basis(orders, theta)[:, 0]
+        a = self._columns(theta)[:, 0]
         self.width = self.core + a.shape[1]
         # QR on the weighted values avoids forming normal equations for
         # closely spaced edges. The transform also applies to derivatives.
@@ -391,7 +412,12 @@ class Angular:
     def _columns(self, theta, side="right"):
         edge = (
             jets(
-                theta, self.knots, self.period, self.rounding, side=side if self.intervals else None
+                theta,
+                self.knots,
+                self.period,
+                self.rounding,
+                side=side if self.intervals else None,
+                tail=self.tail,
             )
             @ self.mixing
         )
@@ -420,7 +446,7 @@ class Angular:
         """Inputs for reconstructing the current angular approximation."""
         return dict(
             **(
-                dict(version=2, intervals=[i.record() for i in self.intervals])
+                dict(version=2, intervals=[i.record() for i in self.intervals], tail=self.tail)
                 if self.intervals
                 else {}
             ),
@@ -463,6 +489,7 @@ class Angular:
             phase=record["phase"],
             owners=record["owners"],
             intervals=intervals,
+            tail=record.get("tail", 0),
             sector=None if sector is None else cls.from_record(sector),
         )
         if (result.width, len(result.theta), result.rounding) != (
@@ -476,6 +503,8 @@ class Angular:
     def at(self, theta, *, side="right"):
         if side not in ("left", "right"):
             raise ValueError("Choose the left or right angular trace.")
+        if self.tail:
+            theta = np.asarray(theta) % self.period
         main = harmonics.basis(self.orders, theta)
         if not self.knots:
             return main

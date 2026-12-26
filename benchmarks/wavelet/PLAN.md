@@ -194,7 +194,7 @@ Do not require 27.23504 after changing the trial space.
 
 ### 1. Settle the bond and build one angular field
 
-- [ ] On a straight bonded edge share displacement and normal rotation.
+- [x] On a straight bonded edge share displacement and normal rotation.
   Allow independent in-plane derivatives. Check the admissible trace rank
   in every family after symmetry and restraints. Compare force and moment
   about the same datum under tension, twist and bending. Exchange the split
@@ -212,7 +212,7 @@ Do not require 27.23504 after changing the trial space.
   inner product of second derivatives on the clamped interval. Confirm
   the cubic span at `p = 3` and verify that parent plus all details
   reproduces the full child field, energy and loads at higher degree.
-- [ ] Recheck conditioning in the actual constrained shell energy.
+- [x] Recheck conditioning in the actual constrained shell energy.
 
 - [ ] Extend `system/angular.py` with a detail hierarchy and a single
   evaluator for values, first and second derivatives, one-sided limits,

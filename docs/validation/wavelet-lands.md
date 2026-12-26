@@ -459,6 +459,41 @@ transfer against a dense full circle. With a cubic detail active, the
 relative error in the first reciprocal was \(2.6\times10^{-14}\) and
 the reconstructed mode residual was \(2.4\times10^{-10}\).
 
+### When harmonics already represent almost all of an edge function
+
+At high order the subtraction used to project a Bernoulli edge function
+off the harmonics can lose the small field that remains. The periodic
+preload passed a projection check through order 192 while the phase 1
+trial failed at 144 and 192. More quadrature points left the error in
+place. Keep every requested column and evaluate the remainder directly.
+
+For position \(x\) in periods from the edge, put \(z=\exp(2\pi i x)\)
+and let \(m\) be the first term to keep. The
+[Bernoulli series](https://dlmf.nist.gov/24.8#i) for \(B_4/4!\) and
+its first three derivatives use powers \(p=4,3,2,1\). Rescaling the
+[Lerch integral](https://dlmf.nist.gov/25.14.E5) gives, off the edge,
+
+$$
+\sum_{j=m}^\infty \frac{z^j}{j^p}
+=\frac{z^m}{m^p(p-1)!}
+\int_0^\infty\frac{t^{p-1}e^{-t}}{1-z e^{-t/m}}\,dt .
+$$
+
+I use 64 Gauss–Laguerre points away from the edge. Within \(0.6/m\)
+periods of it, I integrate the local series of
+\(1+2\sum_{j=1}^{m-1}\cos(2\pi j x)\), the fourth derivative of the
+remainder between edges. The third derivative has limits \(+1/2\)
+on the left and \(-1/2\) on the right. The sharp trial uses this
+evaluation from cutoff 96. A missing harmonic in the selected phase
+ends the subtraction. The saved basis records how many terms it removed.
+
+On the four-element nominal cylinder I tested all four real phases at
+orders 36, 96, 144 and 192 with both quadrature rules. All 32 constrained
+elastic bands factored. After scaling to unit diagonal, the largest
+relative displacement error in a prescribed random solve was
+\(1.21\times10^{-13}\). This checks the representation on that mesh.
+It gives no estimate of the remaining error in a buckling load.
+
 ### What the 70 drawings establish
 
 With the parent functions alone, the common solver recovered the
@@ -511,9 +546,10 @@ detailed drawing remains open. These loads compare models and cannot
 establish an allowable.
 
 The trial remains experimental. Over 20 interleaved warm passes on an
-M5 Pro using one thread, the median fixed calculation took 842 ms
-inward and 838 ms outward. Split 6/14 took 133 and 138 ms on those
-drawings. Neither timing includes independent mesh checks. A faster
+M5 Pro using one thread, the median fixed calculation took 493 ms
+inward and 504 ms outward with reflection. Keeping both components
+took 819 and 816 ms. Split 6/14 took 126 and 130 ms on those
+drawings. These timings exclude independent mesh checks. A faster
 checked answer from selective wavelets has yet to be demonstrated.
 The fixed calculation, the details
 on partial strips and the unresolved comparisons have separate records
@@ -541,6 +577,10 @@ uv run --extra solver python -m benchmarks.wavelet.peer sweep
 uv run --extra solver python -m benchmarks.wavelet.integration sweep
 uv run --extra solver python -m benchmarks.wavelet.verification
 uv run --extra solver python -m benchmarks.wavelet.gap
+uv run --extra solver python -m benchmarks.wavelet.groups sweep
+uv run --extra solver python -m benchmarks.wavelet.symmetry wide
+uv run --extra solver python -m benchmarks.wavelet.condition
+uv run --extra solver python -m benchmarks.wavelet.exchange
 uv run --extra solver python -m benchmarks.wavelet.cylinder
 uv run --extra solver python -m benchmarks.wavelet.selection
 uv run --extra solver python -m benchmarks.wavelet.bond
