@@ -138,9 +138,29 @@ def test_sector_bands_against_full_projection(constant):
     compact = families.assemble(terms, ids, w, fixed, diagonal=0.0, ties=ties, compact=True)
     free = np.delete(np.arange(len(dense)), fixed)
     assert compact.flags.f_contiguous
+    assert len(compact) == 12 * w - 1
+    rows, cols = np.nonzero(dense[np.ix_(free, free)])
+    assert np.max(abs(rows - cols)) < len(compact)
     np.testing.assert_allclose(compact, lower(dense[np.ix_(free, free)], len(compact)), atol=2e-12)
     dense[fixed, :] = 0
     dense[:, fixed] = 0
     dense[fixed, fixed] = 1.0
     ab = families.assemble(terms, ids, w, fixed, diagonal=1.0, ties=ties)
     np.testing.assert_allclose(ab, lower(dense, 12 * w), atol=2e-12)
+
+
+@pytest.mark.parametrize("width", [1, 2, 5, 13, 32])
+def test_band_inertia_in_a_clear_gap(width):
+    from tensyl.shells.solve.inertia import negative_count
+
+    rng = np.random.default_rng(48)
+    size = 32
+    diagonal = np.geomspace(1e-6, 1e6, size)
+    a = rng.normal(size=(size, size))
+    a = np.tril(a) - np.tril(a, -width)
+    a = (a + a.T) * np.sqrt(diagonal[:, None] * diagonal)
+    actual = negative_count(lower(a, width), diagonal)
+    expected = np.count_nonzero(np.linalg.eigvalsh(a / np.sqrt(diagonal[:, None] * diagonal)) < 0)
+    assert actual == expected
+    with pytest.raises(ArithmeticError, match="Indeterminate"):
+        negative_count(np.zeros((width, size)), diagonal)

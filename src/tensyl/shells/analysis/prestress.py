@@ -31,6 +31,18 @@ from tensyl.wall.state import _readonly
 dsbmv = get_blas_funcs("sbmv", dtype=float)
 
 
+@dataclass(frozen=True, slots=True)
+class FamilyEstimate:
+    """Rayleigh value and tested lower shift for G v = theta K v."""
+
+    phase: int
+    value: float
+    bound: float
+    residual: float
+    factorizations: int
+    products: int
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class LinearBuckling(HarmonicShape):
     """Largest reciprocal load from the frozen elastic stability pencil.
@@ -60,6 +72,14 @@ class LinearBuckling(HarmonicShape):
     _space: Angular | None = field(default=None, repr=False)
     _unresolved_preload: bool = field(default=False, repr=False)
     bound: float | None = None
+    families: tuple[FamilyEstimate, ...] = ()
+
+    @property
+    def factor_interval(self) -> tuple[float, float] | None:
+        """Bracket first loss on this mesh only, if every tested block has a bound."""
+        if self.factor is None or self.bound is None or not self.bound < -self.reciprocal:
+            return None
+        return -1.0 / self.bound, self.factor
 
     @property
     def status(self) -> Status:
@@ -324,13 +344,8 @@ def _spaces(state, orders, angles):
         # its translated edge functions still belong to the trial space.
         for k in range(1, copies // 2 + 1):
             groups.setdefault(k * repeat, ())
-    count = model.space.width - model.space.core
-    band = model.base._band
-    for k, group in groups.items():
-        edges = count if not k or 2 * k == model.repeats else 2 * count
-        width = 2 * len(group) + (1 if k else -1) + edges
-        if families.band_bytes(band.size, width, span=band.width) > 1024**3:
-            return None
+    if families.direct_bytes(model, groups) > families.DIRECT_LIMIT:
+        return None
     zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
     full = model.space.extend(orders, angles, repeat)
     return zero, full, groups
@@ -387,6 +402,10 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         _space=full,
         _unresolved_preload=bool(state.convergence and not state.convergence.resolved),
         bound=bound,
+        families=tuple(
+            FamilyEstimate(space.phase, m.value, m.bound, m.residual, m.factorizations, m.products)
+            for space, m in current.items()
+        ),
     )
     starts.clear()
     if result.factor is not None:

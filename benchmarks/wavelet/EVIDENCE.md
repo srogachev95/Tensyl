@@ -1,0 +1,197 @@
+# Can the common solver choose the gauge?
+
+On the inward Design 1 drawing, **0.300 in falls below 2,680 kip and
+0.325 in clears it**. The distinction survives two angular changes and
+two meridian doublings. On the wide strip I would still withhold a
+checked load. Leave the existing solver defaults in place.
+
+This is the first linear comparison in the [work plan](PLAN.md).
+The [handbook](../../docs/validation/wavelet-lands.md#check-the-common-solver)
+gives the drawing, support work, two-scale construction and acceptance
+tests. The [NASA source and earlier comparisons](../../docs/validation/orthogrid-cylinders.md)
+explain the datum and equivalent sections. The capacities here refer
+to the fixed-reference elastic pencil. Neither rib failure nor a
+nonlinear collapse load follows from these calculations.
+
+## Starting point
+
+Commit `f0a3677` joins the compiled solver and current walls at
+`8e77179` to the sector study at `020f07f`. The working branch started
+from the published `main` at `e073c05`. The solver changes already on
+`dev` are required for this comparison. The fixtures now use layered
+walls and the current land constructor.
+
+Before adding the new angular field I repeated the 70-drawing sector
+sweep, the dense taper check and the compiled order-48 comparison.
+The latter gave 2,693.0506 kip inward and 3,907.1822 kip outward.
+The [original archive](results/peer/) remains separate from the
+[new rows](results/common/). The cache tests compare both derivatives,
+motion, virtual work, reactions and random tangent products on a taper,
+a rotated and a refined barrel, one narrow strip and one altered strip
+among six.
+
+On the first attempt at the taper with a detail the sector balanced
+but the reconstructed equilibrium residual reached 0.00184. Keeping
+the edge columns ahead of the compact QR and transferring the smooth
+curvature after the harmonics restored the wider check. The sharp
+cylinder has separate admissible slope jumps. Its transfer projects the
+displacement and preserves the normal constraints.
+
+| Four-element dense taper | Free coordinates | Relative reciprocal error | Reconstructed mode residual |
+| --- | ---: | ---: | ---: |
+| Existing edge columns | 2,663 | 1.73 × 10⁻¹³ | 2.40 × 10⁻¹⁰ |
+| Cubic detail included | 2,927 | 2.63 × 10⁻¹⁴ | 2.43 × 10⁻¹⁰ |
+
+Both limits remain 10⁻⁷. The order-96, 144 and 192 tests with extra
+quadrature check the projection matrix. They leave constrained energy
+conditioning at those orders open.
+
+## Seventy development drawings
+
+Each row in `common.jsonl` starts from the prepared drawing. The fixed
+choice has Fourier orders 0, 6, …, 36 for preload, 0 through 36 for the
+modes, degree 6 in the stock and 7 over the first eighth of each clear
+panel. A provisional cap of π/24 rad limits reach on a single strip.
+There are 30 preload columns and **no active child details**. Independent
+in-plane angular slopes apply only to continuous strips on a cylinder
+in linear geometry. The trial rejects overlapping supports. The treatment
+of coincident owners, moving edges and nonlinear bonds remains open.
+
+| Comparison with split 10/28 at 24 elements | Within 0.1% | Squared radial overlap ≥ 0.99 | Worst absolute load difference among completed rows |
+| --- | ---: | ---: | ---: |
+| Common order 36 | 70/70 | 68/70 | 0.00654% |
+| Sector order 48, extra quadrature | 70/70 | 70/70 | 0.00560% |
+| Split 12/36, extra quadrature | 69/70 | 69/70 | 0.00171% |
+
+The common solver reproduced the sector calculation with the same
+columns within 0.00000030 kip. The largest relative pickup difference
+from split 10/28 was 4.12 × 10⁻⁸. All start forces matched +1,000 kip
+within 0.001 kip. For the independent midspan integral, 63 of 70
+passed at 24 elements and the remaining seven passed at 48. The same
+check on uniform controls passed four of six at 24 and six of six at
+48. All six used only the 13 harmonic columns.
+
+Inward Design 3, width 0.75 in, thickness 0.36 in and offset fraction
+0.2, lost the positive factor at split 12/36 with eight extra points.
+Using sixteen extra points gave 686.14515 kip against 686.14518 kip
+for split 10/28. The split 14/40 search also failed to bracket the
+load. Both failures remain in `narrow.jsonl`. A graded full-circle
+reference for that drawing is still due.
+
+### Two changes of governing family
+
+The first two rows below are the individual shape misses. For each
+phase I counted negative directions of the constrained pencil at the
+stated load by block elimination. I checked the count against three
+modes per phase, including one above the gap. Conjugate phases count
+twice on the real shell. The last column compares the radial spans
+on a common quadrature by the smallest squared principal cosine.
+
+| 8 in strip, opposite offset | Elements | Gap (kip) | Counts in phases 0, 1, 2, 3 in both trials | Real modes | Least agreement |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Outward 1 | 24 | 2,338 | 2, 2, 2, 2 | 12 | 0.99999826 |
+| Inward 2 | 24 | 4,260 | 1, 1, 1, 2 | 7 | 0.99999959 |
+| Outward 2 | 24 | 3,870 | 2, 2, 2, 2 | 12 | 0.99999963 |
+| Outward 2 | 192 | 3,800 | 2, 2, 2, 2 | 12 | 0.99999633 |
+| Outward 2 | 256 | 3,800 | 2, 2, 2, 2 | 12 | 0.99999630 |
+
+These are **sector** comparisons with fitted order 36 and split 10/28
+through 192 elements, then split 12/36 at 256. The gaps are study
+choices. A near-singular intermediate pivot invalidates the count.
+Complete cluster extraction in the common search is still due.
+
+## Which changes survived refinement?
+
+The two gauge comparisons in `checks.jsonl` give 2,671.858 and
+2,692.330 kip at 96 elements. On outward Design 2 the successive
+order-36 loads are 3,860.157, 3,811.217, 3,796.359 and 3,795.299 kip.
+The last matches split 10/28 at 192 elements within 0.3931 kip.
+At that mesh the transmitted start force is +1,000 kip and the midspan
+integral is −1,000.00000024 kip. The first 65 kip of change along
+the length would be missed by checking only the circumference.
+
+The first 192-element attempt exceeded the 1 GiB band allowance.
+The iterative fallback was interrupted because it supplies no lower
+bound. The original estimate is in `untrimmed.jsonl`. After omitting
+fixed slots from the band height, the widest phase needs at most
+340 free coordinates per node. Three double-precision bands of height
+680 over 193 nodes fit in 1,070,918,400 bytes. This excludes other
+workspace. The original 0.1% load tolerance passed once along the
+length. Two passes are required. The next doubling exceeds the allowance
+and `budget.jsonl` retains the failed request.
+
+The independent cylinder derivation in `cylinder.py` uses physical
+tangents and a unit normal. With axial and circumferential tangent
+increments a and b, the quadratic membrane terms are a·a, b·b and
+2a·b. Differentiate normal orthogonality and unit length to recover
+the bending terms. See the [shell energy](../../docs/theory/shell-energy.md).
+It shares ABD, boundary conditions and the sector eigensolver.
+On the nominal pair and the wide strip, the largest midspan RMS
+difference was 0.000358 lbf/in for a membrane component and 0.0000231
+lbf in/in for a moment. The largest load difference was 0.249 kip.
+The absolute outward result near 3,905 kip remains open against the
+4,077 kip smeared STAGS model. Keep the 3,329 kip detailed model separate.
+
+## What remains experimental
+
+The runout, short pad and partial wide strip in `localized.jsonl`
+use the rounded bond and order 24. At fixed mesh, increasing degree
+from 6/7 to 8/9 moved the partial wide strip from 4,056.976 to
+4,056.570 kip. Two levels in the stock alone gave 4,056.935 kip.
+One level everywhere gave 4,056.511 kip. This warns against refining
+only the stock. These are prescribed trials. A selector still needs
+to account for the panel, competing modes and the meridian.
+
+The reservation in `reserved.jsonl` records seed 20261225 and input
+digests for ten barrels, ten curved tapers and ten eccentric interstages.
+Only input validation has run. The generator includes a nearly uniform
+strip, a narrow strip, a short runout and wide reversed offsets near
+competing families. A family crossing is a hypothesis until checked.
+Freeze the selector, timing margin and requested readings before
+solving these drawings.
+
+## Study inventory before routing changes
+
+| Existing input or operation | Conventions and readings to preserve | Owner tests under `tests/` |
+| --- | --- | --- |
+| Python wall preparation and v1 `section` | SI, section forces, member stress, base install without solver imports | `test_study_run.py`, `test_inspection.py` |
+| v1 `tank`, `bend`, `cap`, `hydrostatic` | SI, pressure internal minus external, cap thrust, moment, reactions and history | `test_study_input.py`, `test_study_capture.py`, `test_study_paths.py` |
+| v1 `lands` | in and lbf, signed compression, pickup, adjacent limits and proportional stability | `test_study_paths.py`, `test_inspection.py` |
+| v1 `stage`, `sleeve`, `patterned` | SI, ring sides, signed pressure faces, interrupted actions, restraint extraction | `test_stage_study.py`, `test_stage_restraint.py` |
+| v2 `interstage`, `taper` | SI, tied and free arcs, material temperature, heat flow, staged pressure and branch restart | `test_drawing.py` |
+| Saved files, CLI, inspection and unsupported cases | Source units, named probes, modes, failure diagnostics and distinct following jobs | `test_study_capture.py`, `test_study_run.py`, `test_inspection.py` |
+| Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
+
+No study routing has changed. The next qualification work includes
+tension, twist and bending at the bond, a shared mode cluster search,
+controlled support lengths, automatic detail selection and speed.
+Finite rotation, curved profiles, histories, gradients and sizing
+remain behind those checks.
+
+## Replay
+
+Run from the repository root. Each JSON Lines driver writes to standard
+output. Use a separate directory for new results. The archive uses
+Apple M5 Pro, Python 3.12.13, NumPy 2.5.1, SciPy 1.18.1, Numba 0.68.1
+and Polars 2.2.0. Timings embedded in the accuracy sweeps include other
+work on the machine.
+
+```bash
+export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1
+uv run --locked --extra solver --group reference python tests/reference_taper.py
+for suite in sweep uniform
+do
+    uv run --locked --extra solver python -m benchmarks.wavelet.integration "$suite"
+done
+for suite in production references gap verification cylinder localized reserved
+do
+    uv run --locked --extra solver python -m "benchmarks.wavelet.$suite"
+done
+for suite in narrow refine sections budget
+do
+    uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
+done
+```
+
+`rechecks refine` reads the archived 70 rows. Pass `--sweep FILE`
+to use a new run. The untrimmed estimate is a historical failure.

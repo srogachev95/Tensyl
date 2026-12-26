@@ -86,6 +86,7 @@ class Metric:
             # By periodic integration by parts this also decouples every
             # derivative product in the uniform reference energy.
             free[restriction(base, case, 3).fixed, self.core :] = False
+            space.restrain_normal(free, False)
             count = space.width - self.core
             ids = (m.indices[:, :, None] * count + np.arange(count)).reshape(len(m.indices), -1)
             blocked = np.flatnonzero(~free[:, self.core :].ravel())

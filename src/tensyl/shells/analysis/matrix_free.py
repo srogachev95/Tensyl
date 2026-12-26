@@ -81,6 +81,8 @@ class HarmonicShape:
     ) -> tuple[Resolution, ...]:
         """Measure the combined shape including both phases of every trial order."""
         q = self._amplitude
+        if q.shape[1] % 2 == 0:
+            q = np.pad(q, ((0, 0), (0, 1)))
         complex_q = np.column_stack((q[:, 0], q[:, 1::2] - 1j * q[:, 2::2]))
         return mode_resolution(
             self._mesh, self.orders, complex_q, thresholds, local=self._local, space=self._space

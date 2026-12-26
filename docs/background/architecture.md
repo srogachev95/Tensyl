@@ -92,10 +92,19 @@ A separate check limits each shell function to a McCabe complexity of 15.
 The aim is to keep the same analysis when a smooth tank acquires a weld
 land, a pad or an interrupted connection. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
 favors a Fourier series with compact polynomials on the land and a
-short distance into each adjoining panel. The next test adds wavelet
-details only where finer resolution changes a reading. The meridian
-still follows the drawn profile. Smooth calculations can use the
-existing harmonics alone.
+short distance into each adjoining panel. The experimental
+[cylinder calculation](../validation/wavelet-lands.md#check-the-common-solver)
+uses `system/compact.py` for these intervals and their wavelet details.
+`system/angular.py` evaluates and records the field. The equilibrium
+and phase searches share the same slope restrictions in
+`system/families.py`. Smooth calculations keep the existing harmonics.
+
+`analysis/linear_check.py` compares equilibrated angular and meridian
+meshes under axial compression. It retains the attempted meshes,
+individual phase shifts and probe changes. It withholds the multiplier
+if either comparison runs out of work or loses a bound. The intervals
+and details are prescribed for these tests. Automatic selection,
+finite rotation of the sharp bond and moving releases remain open.
 
 The plan in `benchmarks/wavelet/PLAN.md` starts with a check that a
 repeated sector and the full shell do the same work on a taper. It then

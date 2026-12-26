@@ -1,0 +1,305 @@
+"""Independent child polynomials check both derivatives and virtual work."""
+
+import numpy as np
+import pytest
+
+pytest.importorskip("numba")
+pytest.importorskip("scipy")
+
+from scipy.special import roots_legendre
+
+from tensyl.shells.element.mesh import hermite_basis
+from tensyl.shells.system.compact import Interval, detail, parent
+
+
+@pytest.mark.parametrize("p", [3, 4, 6, 7, 12, 20])
+def test_two_scale_identity(p):
+    x, w = roots_legendre(p + 5)
+    t = np.r_[x + 1, x + 3] / 4
+    weights = np.tile(w / 4, 2)
+    a = detail(t, p)
+    assert a.shape == (len(t), 3, p - 1)
+    np.testing.assert_allclose(detail([0, 1], p)[:, :2], 0, atol=3e-15)
+    z = np.column_stack([parent(t, p)[:, 2], a[:, 2]])
+    np.testing.assert_allclose(z.T @ (weights[:, None] * z), np.eye(2 * p - 4), atol=2e-13)
+    # Build the child field from one cubic Hermite pair and two sets
+    # of clamped powers. Check the full map, including a distributed load.
+    y = (x + 1) / 2
+    jet = np.stack(hermite_basis(y, 0.0), axis=1)
+    pair = np.concatenate([jet[:, :, 2:], jet[:, :, :2]])
+    child = np.zeros((len(t), 3, len(z.T)))
+    child[:, :, :2] = pair
+    for j in range(p - 3):
+        c = np.polynomial.Legendre.basis(j, domain=[0, 1])
+        b = c * np.polynomial.Polynomial([0, 0, 1, -2, 1]).convert(
+            kind=np.polynomial.Legendre, domain=[0, 1]
+        )
+        values = np.stack([b.deriv(i)(y) for i in range(3)], axis=1)
+        child[: len(y), :, 2 + j] = values
+        child[len(y) :, :, p - 1 + j] = values
+    child *= np.array([1, 2, 4])[None, :, None]
+    full = np.concatenate([parent(t, p), a], axis=2)
+    transfer = z.T @ (weights[:, None] * child[:, 2])
+    np.testing.assert_allclose(full @ transfer, child, atol=1e-10)
+    np.testing.assert_allclose(
+        (weights * np.exp(t)) @ full[:, 0] @ transfer,
+        (weights * np.exp(t)) @ child[:, 0],
+        atol=2e-12,
+    )
+
+
+def test_detail_tree_support_and_bond():
+    with pytest.raises(ValueError, match="parent"):
+        Interval("land", -0.1, 0.2, 6, ((1, 1),))
+    patch = Interval("land", -0.1, 0.2, 6, ((0, 0), (1, 1)), True)
+    x = np.array([-0.08, -0.03, 0.011, 0.087, 0.14])
+    a, b = patch.at(x, 1)
+    assert a.shape[-1] == 13
+    np.testing.assert_array_equal(a[:2, :, -5:], 0)
+    np.testing.assert_array_equal(a[-1], 0)
+    np.testing.assert_allclose(patch.at(x + 1, 1)[0], a, atol=1e-10)
+    for i, jet in enumerate((a, b)):
+        diff = (patch.at(x + 1e-7, 1)[i] - patch.at(x - 1e-7, 1)[i]) / 2e-7
+        np.testing.assert_allclose(diff[:, :2], jet[:, 1:], rtol=1e-7, atol=2e-7)
+    _, interior = patch.at(0.1, 1, side="left")
+    _, exterior = patch.at(0.1, 1)
+    np.testing.assert_array_equal(interior[0], exterior[0])
+    np.testing.assert_allclose(interior[1] - exterior[1], [0, 1])
+
+
+@pytest.fixture(scope="module")
+def study():
+    from importlib import import_module
+    from pathlib import Path
+
+    with pytest.MonkeyPatch.context() as paths:
+        paths.syspath_prepend(str(Path(__file__).parents[1]))
+        yield import_module("benchmarks.wavelet.integration")
+
+
+@pytest.mark.parametrize("k", range(4))
+def test_phase_traces_replay_and_virtual_work(study, k):
+    import json
+
+    from tensyl.shells.solve.metric import Metric
+    from tensyl.shells.system.angular import Angular
+    from tensyl.shells.system.families import constraints, split
+
+    case = study.Case(elements=4)
+    base = study.drawing(case, angle=-0.009)
+    patch = "wall/land:0:stock"
+    fit = study.Fit(details=((patch, 0, 0), (patch, 1, 1)))
+    coarse = base.fourier((0, 6), enrichment=fit)
+    orders = split(range(13), 6)[k]
+    orders = (0, *orders) if k else orders
+    space = coarse.space.extend(orders, 126 if k else 21, 1 if k else 6, phase=k)
+    again = Angular.from_record(json.loads(json.dumps(space.record())))
+    t = np.linspace(-0.33, 2.7, 45)
+    np.testing.assert_array_equal(space.at(t), again.at(t))
+    with pytest.raises(ValueError, match="version"):
+        Angular.from_record(dict(space.record(), version=3))
+    fixed, _ = constraints(base, study.INCREMENT, space, omit_constant=bool(k))
+    metric = Metric(base, study.INCREMENT, orders, space=space, omit_constant=bool(k))
+    np.testing.assert_array_equal(np.flatnonzero(~metric.free), fixed)
+    # Each edge admits a separate slope jump for each independent phase.
+    breaks = np.asarray(space.knots)
+    left, right = space.at(breaks, side="left"), space.at(breaks)
+    np.testing.assert_allclose(left[:, 0], right[:, 0], atol=2e-9)
+    jump = left[:, 1] - right[:, 1]
+    assert space.released == (4 if k in (1, 2) else 2)
+    for j in range(6):
+        rank = np.linalg.matrix_rank(jump[:, metric.free[6 + j]], tol=1e-6)
+        assert rank == (0 if j in (2, 3) else space.released)
+    rng = np.random.default_rng(319)
+    q = rng.normal(size=metric.size)
+    f = rng.normal(size=metric.raw)
+    assert q @ metric.adjoint(f) == pytest.approx(np.sum(f * metric.expand(q)), rel=1e-10)
+    full = coarse.space.extend(tuple(range(13)), 126, 1)
+    old = metric.expand(q)
+    new = full.transfer(space, old)
+    np.testing.assert_array_equal(new[2::6, -full.released :], 0)
+    np.testing.assert_array_equal(new[3::6, -full.released :], 0)
+    np.testing.assert_allclose(full.at(t) @ new.T, space.at(t) @ old.T, rtol=2e-6, atol=2e-8)
+
+
+def test_nested_transfer_load_and_cache_key(study):
+    from tensyl.shells.system.angular import AngularCache
+
+    base = study.drawing(study.Case(elements=4))
+    fit = study.Fit(details=(("wall/land:0:right", 0, 0),))
+    with AngularCache().activate():
+        old = base.fourier((0, 6), enrichment=study.Fit())
+        fine = base.fourier((0, 6), enrichment=fit)
+        assert fine.space is not old.space
+        assert fine.space is base.fourier((0, 6), enrichment=fit).space
+    assert fine.width == old.width + 6
+    with pytest.raises(ValueError, match="linear geometry"):
+        fine.solve(study.INCREMENT)
+    with pytest.raises(ValueError, match="linear geometry"):
+        fine.trace(study.INCREMENT)
+    with pytest.raises(ValueError, match="linear geometry"):
+        fine.buckling(study.INCREMENT)
+    with pytest.raises(ValueError, match="Unknown"):
+        base.fourier((0, 6), enrichment=study.Fit(details=(("unknown", 0, 0),)))
+    q = np.random.default_rng(124).normal(size=old.width)
+    x = np.linspace(0.001, np.pi, 141)
+    v = fine.space.transfer(old.space, q)
+    np.testing.assert_allclose(fine.space.at(x) @ v, old.space.at(x) @ q, atol=3e-7, rtol=1e-7)
+    strip = next(iter(base.assembly.region_map.values()))
+    load = fine.space.load(strip, 107.95, "total")
+    assert load[0] == pytest.approx(1 / (2 * np.pi))
+    assert v @ load == pytest.approx(q @ old.space.load(strip, 107.95, "total"), rel=1e-9)
+    state = fine.solve(study.INCREMENT, geometry="linear")
+    mode = state.linear_buckling(orders=range(7))
+    assert mode.factor and mode.bound and mode.resolution()[0].half_wave
+    assert state.linear_buckling(orders=range(13)).factor is None
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_common_cylinder_against_fitted_sector(study, side):
+    case = study.Case(side=side)
+    state, mode, data = study.run(case)
+    trial = study.solve(study.Barrel(case), study.fitted(36)[1])
+    assert mode.factor and mode.bound and mode.bound < -mode.reciprocal
+    assert study.match(mode, trial) > 0.999999
+    for key in ("kip", "shortening", "pickup"):
+        assert data[key] == pytest.approx(trial.metrics[key], rel=2e-8)
+    assert data["axial_kip"] == -1000
+    assert data["pressure"] == 0
+    assert data["start_kip"] == pytest.approx(1000, rel=1e-10)
+    assert data["support_kip"] == pytest.approx(0, abs=1e-7)
+    assert abs(data["hoop_jump"]) < 0.002
+    assert abs(data["moment_jump"]) < 0.001
+    np.testing.assert_allclose(
+        state.pickup("wall", u=0.5, quadrature=100)["pickup"][0], data["pickup"], rtol=2e-10
+    )
+
+
+@pytest.mark.parametrize("order", [96, 144, 192])
+def test_high_order_keeps_independent_jets(study, order):
+    base = study.drawing(study.Case(elements=4))
+    orders = range(0, order + 1, 6)
+    space = base.fourier(orders, enrichment=study.Fit()).space
+    other = base.fourier(orders, enrichment=study.Fit(), angles=5 * order).space
+    assert len(other.theta) > len(space.theta)
+    for s in (space, other):
+        assert s.width == 2 * len(orders) - 1 + 17
+        np.testing.assert_allclose(s.project.T @ s.phi[:, 0], np.eye(s.width), atol=2e-7)
+
+
+def test_two_sided_check_and_finite_budget(study):
+    from dataclasses import replace
+    from functools import partial
+
+    from tensyl import Accuracy, Probe
+    from tensyl.shells.analysis.linear_check import check, guard
+
+    base = study.drawing(study.Case(elements=4))
+    fit = study.Fit(stock=4, panel=4)
+    run = partial(
+        check,
+        base,
+        study.INCREMENT,
+        accuracy=Accuracy(max_order=18, guard=1),
+        start=6,
+        fit=fit,
+        max_splits=2,
+        probes={"load": Probe("wall", "N11", u=0.5)},
+    )
+    stopped = run(max_solves=2)
+    assert stopped.reason == "solve_limit"
+    assert stopped.factor is None and stopped.next_mesh == (4, 18)
+    assert stopped.history[1]["values"]["load"] < 0
+    assert len(stopped.history[1]["families"]) == 4
+    assert "angular" in stopped.history[1] and "meridian" not in stopped.history[1]
+    limited = run(max_solves=9, band_limit=1)
+    assert limited.factor is None and limited.next_mesh == (4, 6)
+    assert not limited.history and "bytes" in limited.reason
+
+    state = base.fourier((0, 6), enrichment=fit).solve(study.INCREMENT, geometry="linear")
+    mode = state.linear_buckling(orders=range(7))
+    value = mode.factor
+    assert value is not None
+    assert guard(value, mode, 6, 0.001)["passed"]
+    assert not guard(value * 1.1, mode, 6, 0.001)["lower_pass"]
+    assert not guard(value * 0.9, mode, 6, 0.001)["upper_pass"]
+    for bad in (
+        replace(mode, families=mode.families[:-1]),
+        replace(mode, bound=None),
+        replace(mode, equilibrium_residual=1.0),
+        replace(mode, sign_resolved=False),
+    ):
+        assert not guard(value, bad, 6, 0.001)["passed"]
+
+
+@pytest.mark.parametrize("altered", [False, True])
+def test_asymmetric_land_rotation_and_normal_constraint(study, altered):
+    from dataclasses import replace
+
+    def prepare(angle):
+        base = study.drawing(study.Case(elements=2, width=0.75), count=1, angle=angle)
+        if altered:
+            strip = next(iter(base.assembly.region_map.values()))
+            lands = tuple(
+                replace(
+                    strip,
+                    angle=angle + j * np.pi / 3,
+                    width=1.25 if j == 2 else 0.75,
+                    name=f"strip{j}",
+                )
+                for j in range(6)
+            )
+            base = base.with_regions({"wall": lands})
+        return base.fourier(range(7), enrichment=study.Fit(stock=4, panel=4))
+
+    a, b = prepare(0), prepare(0.219)
+    assert a.repeats == b.repeats == 1
+    assert a.space.released == (12 if altered else 2)
+    state = a.solve(study.INCREMENT, geometry="linear")
+    rotated = b.solve(study.INCREMENT, geometry="linear")
+    angles = np.linspace(-0.3, 6.0, 81)
+    x = state.q.reshape(-1, a.width)
+    y = rotated.q.reshape(-1, b.width)
+    np.testing.assert_array_equal(x[2::6, -a.space.released :], 0)
+    np.testing.assert_array_equal(x[3::6, -a.space.released :], 0)
+    np.testing.assert_allclose(
+        a.space.at(angles) @ x.T, b.space.at(angles + 0.219) @ y.T, rtol=1e-6, atol=2e-8
+    )
+    first = state.linear_buckling(orders=range(7))
+    other = rotated.linear_buckling(orders=range(7))
+    assert first.factor and other.factor == pytest.approx(first.factor, rel=2e-8)
+
+
+def test_cylinder_derivation_against_shell_variations(study):
+    from benchmarks.wavelet.cylinder import Cylinder
+
+    case = study.Case("outward", 2, 8.0, 0.18, 1.0, elements=4)
+    local, shell = Cylinder(case), study.Barrel(case)
+    np.testing.assert_allclose(local.Bmid, shell.Bmid, atol=2e-14)
+
+    # Compare the work of all six stress components. The two axial rules
+    # use different points, so integrate with a linear stress gradient first.
+    def integrated(model):
+        z, _ = np.polynomial.legendre.leggauss(len(model.B))
+        return np.einsum("i,ijkl->jkl", 1 + z, model.initial.reshape(len(z), 6, 36, 36))
+
+    for a, b in [(local.elastic, shell.elastic), (integrated(local), integrated(shell))]:
+        for actual, expected in zip(a, b, strict=True):
+            assert np.linalg.norm(actual - expected) < 1e-12 * np.linalg.norm(expected)
+
+
+def test_wide_cylinder_storage_counts_only_admissible_slots(study):
+    from dataclasses import replace
+
+    from tensyl.shells.system import families
+
+    groups = families.split(range(37), 6)
+    for elements in (192, 384):
+        base = study.drawing(replace(study.WIDE, elements=elements))
+        model = base.fourier(range(0, 37, 6), enrichment=study.Fit())
+        # Phase 1 has 59 columns. Suppress the constant in all six
+        # slots and four in-plane releases in both normal slots.
+        free = 6 * 58 - 2 * 4
+        estimate = families.direct_bytes(model, groups)
+        assert estimate == 3 * 8 * (elements + 1) * free * 2 * free
+        assert (estimate <= families.DIRECT_LIMIT) == (elements == 192)

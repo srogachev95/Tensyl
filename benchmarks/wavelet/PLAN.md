@@ -22,9 +22,11 @@ formats. Cutouts are deferred. Preserve their existing experimental behavior
 during the migration. A cutout changes the domain and deserves its own
 decision before the old angular mesh can be removed.
 
-The wavelet study `77974cd` and compiled solver `33e3db0` are separate
-descendants of `ea3e16f`. The new cyclic solver passed the four-element
-taper check. The new angular spaces still run in `benchmarks/wavelet`.
+The [first integration results](EVIDENCE.md) start from `f0a3677`,
+which joined `8e77179` and `020f07f`. The common solve now accepts
+experimental fitted intervals and prescribed child details. It passes
+the four-element dense taper comparison with and without a detail.
+The wide strip still needs a meridian check and the speed gate is open.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 
@@ -167,7 +169,7 @@ before introducing any new columns.
   of `33e3db0` with the study and tests from `77974cd` passed 78 focused
   tests and the dense taper comparison. This checks compatibility before
   introducing wavelets into the library. It precedes `d93cbe7`.
-- [ ] On the combined revision run `tests/test_prestress.py`,
+- [x] On the combined revision run `tests/test_prestress.py`,
   `tests/test_cyclic.py` and the dense check again. Compare the same
   displacements, first and second derivatives, virtual work, reactions
   and random elastic and geometric tangent products with the cache on
@@ -200,14 +202,14 @@ Do not require 27.23504 after changing the trial space.
   measured local decay or half-wave and available clear length. A fraction
   of an entire panel scales poorly for a single narrow land. Test physical
   overlap and moving edges on the frustum.
-- [ ] Form the two-scale map on a reference interval. For degree `p ≥ 3`,
+- [x] Form the two-scale map on a reference interval. For degree `p ≥ 3`,
   zero value and slope at each end leave `p − 3` parent functions.
   Two children with a common midpoint value and slope give `2(p − 3) + 2`.
   The difference is `p − 1` details. Construct a complement using the
   inner product of second derivatives on the clamped interval. Confirm
   the cubic span at `p = 3` and verify that parent plus all details
   reproduces the full child field, energy and loads at higher degree.
-  Recheck conditioning in the actual constrained shell energy.
+- [ ] Recheck conditioning in the actual constrained shell energy.
 
 - [ ] Extend `system/angular.py` with a detail hierarchy and a single
   evaluator for values, first and second derivatives, one-sided limits,

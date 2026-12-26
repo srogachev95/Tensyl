@@ -12,15 +12,17 @@ from __future__ import annotations
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from functools import lru_cache
 from math import ceil
 from weakref import ref
 
 import numpy as np
-from scipy.linalg import solve_triangular
+from scipy.linalg import qr, solve_triangular
 from scipy.special import roots_legendre
 
 from tensyl.shells.element import harmonics
+from tensyl.shells.system.compact import Interval
 
 TAU = 2 * np.pi
 
@@ -64,7 +66,9 @@ class AngularCache:
 _active: ContextVar[AngularCache | None] = ContextVar("angular_cache", default=None)
 
 
-def space(orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0, owners=()):
+def space(
+    orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0, owners=(), intervals=()
+):
     """Reuse a trial space only when its quadrature and edge record agree."""
     cache = _active.get()
     if cache is not None:
@@ -73,6 +77,7 @@ def space(orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0
             repeat,
             angles,
             tuple(knots),
+            tuple(intervals),
             cutoff,
             None if sector is None else ref(sector),
             phase,
@@ -81,7 +86,15 @@ def space(orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0
         if (saved := cache.get(key)) is not None:
             return saved
     result = Angular(
-        orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase, owners=owners
+        orders,
+        repeat,
+        angles,
+        knots,
+        cutoff=cutoff,
+        sector=sector,
+        phase=phase,
+        owners=owners,
+        intervals=intervals,
     )
     if cache is not None:
         size = sum(a.nbytes for a in vars(result).values() if isinstance(a, np.ndarray))
@@ -171,22 +184,25 @@ def rule(n):
     return roots_legendre(n)
 
 
-def quadrature(cuts, order, minimum):
+def quadrature(cuts, order, minimum, floor=0):
     """Integrate on smooth pieces, including products up to four waves."""
     x = []
     weights = []
     total = cuts[-1] - cuts[0]
     for a, b in zip(cuts[:-1], cuts[1:], strict=True):
         half = (b - a) / 2
-        nodes, w = rule(max(12 + ceil(2.6 * order * half), ceil(minimum * (b - a) / total)))
+        nodes, w = rule(max(floor, 12 + ceil(2.6 * order * half), ceil(minimum * (b - a) / total)))
         x.append((a + b) / 2 + nodes * half)
         weights.append(w * half / total)
     return np.concatenate(x), np.concatenate(weights)
 
 
-def jets(x, knots, period, rounding=0.0):
+def jets(x, knots, period, rounding=0.0, *, side=None):
     """Periodic B3/3! and B4/4! and their first two derivatives."""
     y = ((np.asarray(x)[..., None] - knots) / period) % 1.0
+    if side is not None:
+        hit = np.minimum(y, 1 - y) < 16 * np.finfo(float).eps
+        y = np.where(hit, float(side == "left"), y)
     t = y - 0.5
     b1 = t
     b2 = (t * t - 1 / 12) / 2
@@ -219,12 +235,61 @@ def jets(x, knots, period, rounding=0.0):
     return np.concatenate([main, smooth], axis=-1)
 
 
+def _legacy_transform(q):
+    r = np.linalg.qr(q, mode="r")
+    # Dependence is a test of column directions. Raw Bernoulli
+    # amplitudes differ by orders of magnitude on a tapered strip.
+    # Keep the independent projection check on the actual basis.
+    norms = np.linalg.norm(r, axis=0)
+    if not np.all(norms > 0) or np.linalg.cond(r / norms) > 1e10:
+        raise ArithmeticError("Dependent angular enrichments. Check adjacent edges.")
+    return solve_triangular(r, np.eye(len(r))) / np.sqrt(2.0)
+
+
+def _orthogonalize(q, protected, released):
+    """Pivot within each admissible block after protecting the Fourier columns."""
+    width = q.shape[1]
+    result = np.zeros((width, width))
+    result[:protected, :protected] = np.sqrt(2.0) * _legacy_transform(q[:, :protected])
+    for start, stop in ((protected, width - released), (width - released, width)):
+        if stop == start:
+            continue
+        group = np.eye(width)[:, start:stop]
+        if start:
+            earlier = result[:, :start]
+            for _ in range(2):
+                group -= earlier @ ((q @ earlier).T @ (q @ group))
+        remainder = q @ group
+        scale = np.linalg.norm(remainder, axis=0)
+        if np.any(scale == 0) or len(q) < stop:
+            raise ArithmeticError("Dependent compact functions or slope traces.")
+        _, r, pivots = qr(remainder / scale, mode="economic", pivoting=True)
+        if np.linalg.cond(r) > 1e10:
+            raise ArithmeticError(f"Angular rank loss among columns {start} to {stop - 1}.")
+        inverse = solve_triangular(r, np.eye(len(r)))
+        result[:, start:stop] = (group / scale)[:, pivots] @ inverse
+    return result / np.sqrt(2.0)
+
+
 class Angular:
     """The actual integration points, mean weights, basis and dual projection."""
 
     def __init__(
-        self, orders, repeat, angles, knots=(), *, cutoff=None, sector=None, phase=0, owners=()
+        self,
+        orders,
+        repeat,
+        angles,
+        knots=(),
+        *,
+        cutoff=None,
+        sector=None,
+        phase=0,
+        owners=(),
+        intervals=(),
     ):
+        self.intervals = tuple(intervals)
+        self.floor = max((2 * i.degree + 2 for i in intervals), default=0)
+        self.released = 0
         self.minimum = angles
         self.owners = tuple(owners)
         self.sector_record = sector.record() if sector is not None else None
@@ -236,12 +301,21 @@ class Angular:
         self.breaks = self.knots
         self.phase = phase
         self.rounding = 0.0
-        if self.knots and (sector.rounding if sector is not None else len(self.knots) % 2 == 0):
+        if (
+            self.knots
+            and not any(i.release for i in intervals)
+            and (sector.rounding if sector is not None else len(self.knots) % 2 == 0)
+        ):
             gap = min(np.diff([*self.knots, self.knots[0] + self.period]))
             self.rounding = sector.rounding if sector is not None else gap * 0.002
             self.breaks = unique(
                 [v + d * self.rounding for v in self.knots for d in (-1, 0, 1)], self.period
             )
+        if self.intervals:
+            if not self.knots:
+                raise ValueError("Fit compact intervals to a drawing with edges.")
+            cuts = [x for interval in intervals for x in interval.breaks]
+            self.breaks = unique([*self.breaks, *cuts], self.period)
         self.width = self.core + (3 if self.rounding else 2) * len(self.knots)
         # All edge functions obey the same pole conditions as n >= 3.
 
@@ -250,52 +324,8 @@ class Angular:
             self.theta = np.arange(angles) * (self.period / angles)
             self.weights = np.full(angles, 1 / angles)
         else:
-            self.theta, self.weights = quadrature(
-                (*self.breaks, self.breaks[0] + self.period), self.cutoff, angles
-            )
-            mixing = np.eye(self.width - self.core)
-            if sector is not None:
-                copies = sector.repeat // repeat
-                self.theta = np.concatenate(
-                    [sector.theta + i * sector.period for i in range(copies)]
-                )
-                self.weights = np.tile(sector.weights / copies, copies)
-                self.rounding = sector.rounding
-                if phase:
-                    # Restrict the real column span by the rotation's
-                    # irreducible phase pair. Alternating sectors have
-                    # just one independent real character.
-                    angle = TAU * phase * np.arange(copies) / copies
-                    pair = np.cos(angle)[:, None]
-                    if 2 * phase != copies:
-                        pair = np.column_stack([pair, np.sin(angle)])
-                    # Locate each translated knot even across the 0/2π seam.
-                    columns = []
-                    for k in sector.knots:
-                        group = np.zeros((len(self.knots), pair.shape[1]))
-                        for j in range(copies):
-                            d = np.asarray(self.knots) - k - j * sector.period
-                            group[np.argmin(abs(np.sin(d / 2)))] = pair[j]
-                        columns.append(group)
-                    mixing = np.kron(np.eye(3 if self.rounding else 2), np.column_stack(columns))
-                    self.width = self.core + mixing.shape[1]
-            self.mixing = mixing
-            x = harmonics.basis(orders, self.theta)[:, 0]
-            a = jets(self.theta, self.knots, self.period, self.rounding)[:, 0] @ mixing
-            # QR on the weighted values avoids forming normal equations for
-            # closely spaced edges. The transform also applies to derivatives.
-            w = np.sqrt(self.weights[:, None])
-            self.low = np.linalg.lstsq(x * w, a * w, rcond=None)[0]
-            q = (a - x @ self.low) * w
-            r = np.linalg.qr(q, mode="r")
-            # Dependence is a test of column directions. Raw Bernoulli
-            # amplitudes differ by orders of magnitude on a tapered strip.
-            # Keep the independent projection check on the actual basis.
-            norms = np.linalg.norm(r, axis=0)
-            if not np.all(norms > 0) or np.linalg.cond(r / norms) > 1e10:
-                raise ArithmeticError("Dependent angular enrichments. Check adjacent edges.")
-            self.high = solve_triangular(r, np.eye(len(r))) / np.sqrt(2.0)
-            self.drift = np.linalg.lstsq(x * w, q @ self.high, rcond=None)[0]
+            self._rule(sector)
+            self._fit()
         self.constraints = (*self.orders, *(3 for _ in range((self.width - self.core) // 2)))
         self.phi = self.at(self.theta)
         self.project = self.phi[:, 0] * self.weights[:, None]
@@ -305,9 +335,95 @@ class Angular:
             if not error < 2e-6:
                 raise ArithmeticError(f"Unresolved angular projection ({error:.2g}).")
 
+    def _rule(self, sector):
+        angles, repeat, phase = self.minimum, self.repeat, self.phase
+        self.theta, self.weights = quadrature(
+            (*self.breaks, self.breaks[0] + self.period), self.cutoff, angles, self.floor
+        )
+        pair = None
+        mixing = np.eye(self.width - self.core)
+        if sector is not None:
+            copies = sector.repeat // repeat
+            self.theta = np.concatenate([sector.theta + i * sector.period for i in range(copies)])
+            self.weights = np.tile(sector.weights / copies, copies)
+            self.rounding = sector.rounding
+            if phase:
+                # Restrict the real column span by the rotation's
+                # irreducible phase pair. Alternating sectors have
+                # just one independent real character.
+                angle = TAU * phase * np.arange(copies) / copies
+                pair = np.cos(angle)[:, None]
+                if 2 * phase != copies:
+                    pair = np.column_stack([pair, np.sin(angle)])
+                # Locate each translated knot even across the 0/2π seam.
+                columns = []
+                for k in sector.knots:
+                    group = np.zeros((len(self.knots), pair.shape[1]))
+                    for j in range(copies):
+                        d = np.asarray(self.knots) - k - j * sector.period
+                        group[np.argmin(abs(np.sin(d / 2)))] = pair[j]
+                    columns.append(group)
+                mixing = np.kron(np.eye(3 if self.rounding else 2), np.column_stack(columns))
+
+        self.mixing = mixing
+        self.pair = pair
+        self.copies = sector.repeat // repeat if sector is not None else 1
+        self.released = 2 * sum(i.release for i in self.intervals)
+        if pair is not None:
+            self.released = self.released // self.copies * pair.shape[1]
+
+    def _fit(self):
+        orders = self.orders
+        x = harmonics.basis(orders, self.theta)[:, 0]
+        a = self._columns(self.theta)[:, 0]
+        self.width = self.core + a.shape[1]
+        # QR on the weighted values avoids forming normal equations for
+        # closely spaced edges. The transform also applies to derivatives.
+        w = np.sqrt(self.weights[:, None])
+        self.low = np.linalg.lstsq(x * w, a * w, rcond=None)[0]
+        q = (a - x @ self.low) * w
+        if self.intervals:
+            self.high = _orthogonalize(q, self.mixing.shape[1], self.released)
+        else:
+            self.high = _legacy_transform(q)
+        self.drift = np.linalg.lstsq(x * w, q @ self.high, rcond=None)[0]
+
+    def _columns(self, theta, side="right"):
+        edge = (
+            jets(
+                theta, self.knots, self.period, self.rounding, side=side if self.intervals else None
+            )
+            @ self.mixing
+        )
+        if not self.intervals:
+            return edge
+        # Keep all in-plane slope releases last. No normal motion may
+        # contain one of these columns, even after phase reduction or QR.
+        patches = [i.at(theta, self.period, side=side) for i in self.intervals]
+        parts = [edge]
+        for fields in zip(*patches, strict=True):
+            group = np.concatenate(fields, axis=-1)
+            if self.pair is not None:
+                shape = (*group.shape[:-1], self.copies, group.shape[-1] // self.copies)
+                group = np.einsum("...ij,ik->...jk", group.reshape(shape), self.pair)
+                group = group.reshape(*shape[:-2], shape[-1] * self.pair.shape[1])
+            parts.append(group)
+        return np.concatenate(parts, axis=-1)
+
+    def restrain_normal(self, fixed, value=True):
+        """On a cylinder slots 2 and 3 carry normal displacement and its slope."""
+        if self.released:
+            fixed[2::6, -self.released :] = value
+            fixed[3::6, -self.released :] = value
+
     def record(self):
         """Inputs for reconstructing the current angular approximation."""
         return dict(
+            **(
+                dict(version=2, intervals=[i.record() for i in self.intervals])
+                if self.intervals
+                else {}
+            ),
             orders=list(self.orders),
             repeat=self.repeat,
             knots=list(self.knots),
@@ -324,6 +440,19 @@ class Angular:
     @classmethod
     def from_record(cls, record):
         """Rebuild a recorded basis including the quadrature of a cyclic block."""
+        if record.get("version", 1) != (2 if "intervals" in record else 1):
+            raise ValueError("Unsupported angular record version.")
+        intervals = tuple(
+            Interval(
+                row["owner"],
+                row["start"],
+                row["length"],
+                row["degree"],
+                tuple((level, index) for level, index in row["cells"]),
+                row["release"],
+            )
+            for row in record.get("intervals", ())
+        )
         sector = record["sector"]
         result = cls(
             record["orders"],
@@ -333,6 +462,7 @@ class Angular:
             cutoff=record["cutoff"],
             phase=record["phase"],
             owners=record["owners"],
+            intervals=intervals,
             sector=None if sector is None else cls.from_record(sector),
         )
         if (result.width, len(result.theta), result.rounding) != (
@@ -343,19 +473,24 @@ class Angular:
             raise ValueError("Angular replay changed rank, quadrature or slope transition.")
         return result
 
-    def at(self, theta):
+    def at(self, theta, *, side="right"):
+        if side not in ("left", "right"):
+            raise ValueError("Choose the left or right angular trace.")
         main = harmonics.basis(self.orders, theta)
         if not self.knots:
             return main
-        add = (
-            jets(theta, self.knots, self.period, self.rounding) @ self.mixing - main @ self.low
-        ) @ self.high
+        add = (self._columns(theta, side) - main @ self.low) @ self.high
         return np.concatenate([main, add - main @ self.drift], axis=-1)
 
     def extend(self, orders, angles, repeat, cutoff=None, *, phase=0):
         if self.repeat % repeat:
             raise ValueError("Use a compatible angular sector.")
         knots = [k + j * self.period for j in range(self.repeat // repeat) for k in self.knots]
+        intervals = tuple(
+            replace(i, start=i.start + j * self.period)
+            for j in range(self.repeat // repeat)
+            for i in self.intervals
+        )
         sector = None
         if self.knots and self.repeat > repeat:
             sector = space(
@@ -364,6 +499,7 @@ class Angular:
                 ceil(angles * repeat / self.repeat),
                 self.knots,
                 cutoff=max(orders[-1], cutoff or 0),
+                intervals=self.intervals,
             )
         owners = [
             dict(row, angle=row["angle"] + j * self.period)
@@ -371,7 +507,15 @@ class Angular:
             for row in self.owners
         ]
         return space(
-            orders, repeat, angles, knots, cutoff=cutoff, sector=sector, phase=phase, owners=owners
+            orders,
+            repeat,
+            angles,
+            knots,
+            cutoff=cutoff,
+            sector=sector,
+            phase=phase,
+            owners=owners,
+            intervals=intervals,
         )
 
     def phases(self, theta, repeat, k):
@@ -396,6 +540,7 @@ class Angular:
                 and old.knots == self.knots
                 and old.repeat == self.repeat
                 and old.phase == self.phase
+                and old.intervals == self.intervals
                 and np.array_equal(old.theta, self.theta)
             ):
                 return q.copy()
@@ -404,7 +549,11 @@ class Angular:
             # can create appreciable artificial bending work.
             edges = old.at(self.theta)[:, :, old.core :]
             add = edges[:, 0].T @ self.project
-            if old.repeat != self.repeat or old.phase != self.phase:
+            if old.released and self.released:
+                # The smooth subspace is nested separately. A projection
+                # roundoff must never create a forbidden normal slope.
+                add[: -old.released, -self.released :] = 0
+            if (old.repeat != self.repeat or old.phase != self.phase) and not self.released:
                 # A displacement projection loses digits on closely
                 # spaced knots. Fit the curvature of the same motion
                 # after removing only the newly admitted Fourier terms.
@@ -455,12 +604,17 @@ class Angular:
             raise ValueError("The selected sector excludes a load harmonic.")
         for j in range(1 if individual else pattern.count // self.repeat):
             a = pattern.angle + j * pattern.period - width / 2
-            inner = (np.asarray(self.breaks) - a) % self.period
-            inner = np.sort(inner[(inner > 1e-13) & (inner < width - 1e-13)])
-            x, w = quadrature([a, *(a + inner), a + width], self.cutoff, minimum)
+            x, w = self.interval_rule(a, width, minimum)
             points.append(x)
             weights.append(w * width / (TAU if individual else self.period))
         return np.concatenate(points), np.concatenate(weights)
+
+    def interval_rule(self, start, width, minimum):
+        """Integrate a mean on one physical arc, splitting every polynomial piece."""
+        inner = (np.asarray(self.breaks) - start) % self.period
+        inner = np.sort(inner[(inner > 1e-13) & (inner < width - 1e-13)])
+        cuts = [start, *(start + inner), start + width]
+        return quadrature(cuts, self.cutoff, minimum, self.floor)
 
 
 def side_angles(bands, radius, theta, region):

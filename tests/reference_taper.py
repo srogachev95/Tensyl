@@ -19,6 +19,7 @@ from scipy.linalg import cho_solve, cholesky, eigh, solve_triangular
 from scipy.special import roots_legendre
 
 import tensyl as ts
+from tensyl.shells.system.compact import Fit
 
 if TYPE_CHECKING or __package__:
     from . import jax_reference as ref
@@ -109,8 +110,11 @@ def assemble(model, land, space, free, q=None):
     return result
 
 
-def main():
+def check(*, details=False):
     model, land = drawing()
+    if details:
+        fit = Fit(stock=3, reach=0, sharp=False, details=(("wall/land:0:stock", 0, 0),))
+        model = model.base.fourier(orders=model.orders, enrichment=fit)
     space = model.space.extend(tuple(range(7)), model.angles * model.repeats, 1)
     # Both cuts restrain radial and hoop translation and the normal
     # slope. Axial translation is free only for uniform end shortening.
@@ -162,4 +166,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    check()
+    check(details=True)

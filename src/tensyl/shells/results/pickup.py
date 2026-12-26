@@ -33,15 +33,21 @@ def _mean(
     """Integrate N11 on one interval per station and land in a repeated sector."""
     orders = state.model.orders
     count = max(quadrature, 8 + ceil(orders[-1] * float(np.max(width))))
-    t, w = roots_legendre(count)
-    theta = center[..., None] + 0.5 * width[..., None] * t
+    if state.model.space.intervals:
+        theta, weights = state.model.space.interval_rule(
+            float(center - width / 2), float(width), count
+        )
+    else:
+        t, w = roots_legendre(count)
+        weights = 0.5 * w
+        theta = center[..., None] + 0.5 * width[..., None] * t
     eta, _ = harmonics.response(value, ref, state.model.space, theta, state.geometry)
     load = eta @ section.abd[0]
     if state.case.delta_temperature:
         if section.thermal is None:
             raise ValueError("Supply expansion for each section in a thermal case.")
         load -= section.thermal[0] * state.case.delta_temperature
-    return load @ (0.5 * w), np.max(abs(load), axis=-1)
+    return load @ weights, np.max(abs(load), axis=-1)
 
 
 def pickup(

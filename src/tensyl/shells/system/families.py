@@ -25,6 +25,28 @@ def band_bytes(size, width, *, span=12) -> int:
     return 3 * 8 * span * size * width**2
 
 
+DIRECT_LIMIT = 1024**3
+
+
+def direct_bytes(model, groups):
+    """Bound the widest real phase before eliminating end restraints."""
+    extra = model.space.width - model.space.core
+    band = model.base._band
+    costs = []
+    for k, group in groups.items():
+        copies = 1 if not k or 2 * k == model.repeats else 2
+        width = 2 * len(group) + (1 if k else -1) + copies * extra
+        if model.space.released and band.size % 6 == 0 and band.width % 6 == 0:
+            # A sharp strip requires one cylinder with two open cuts.
+            # Each node omits the constant in nonzero phases and excludes
+            # the in-plane slope jumps from both normal coordinates.
+            free = 6 * (width - int(bool(k))) - 2 * copies * model.space.released
+            costs.append(band_bytes(band.size // 6, free, span=band.width // 6))
+        else:
+            costs.append(band_bytes(band.size, width, span=band.width))
+    return max(costs)
+
+
 def constraints(base, case, space, *, omit_constant=False):
     """Real form of the pole constraints on cos and sin, with q = cos - i sin."""
     w = space.width
@@ -40,6 +62,7 @@ def constraints(base, case, space, *, omit_constant=False):
             )
     if space.core < w:
         fixed[restriction(base, case, 3).fixed, space.core :] = True
+    space.restrain_normal(fixed)
     if omit_constant:
         fixed[:, 0] = True
     return np.flatnonzero(fixed), tuple(ties)
@@ -227,8 +250,15 @@ def assemble(
     the bases. Compact storage omits fixed rows from the eigenproblem.
     """
     ids, scale, n = _coordinates(indices, width, fixed, ties, compact)
-    span = int(np.max(indices[:, -1] - indices[:, 0])) + 1
-    band = np.zeros((span * width, n), order="F")
+    if compact:
+        # Fixed slots have index -1. Measure the actual span after
+        # removing them and applying ties, including joint end slots.
+        last = ids.max(axis=1)
+        first = np.where(ids < 0, n, ids).min(axis=1)
+        height = max(1, int(np.max(last - first)) + 1)
+    else:
+        height = (int(np.max(indices[:, -1] - indices[:, 0])) + 1) * width
+    band = np.zeros((height, n), order="F")
     transforms = _joint_matrices(joint, force, weights)
     _accumulate(band, ids, scale, terms, width, transforms)
     for e, (_, curvature) in transforms.items():

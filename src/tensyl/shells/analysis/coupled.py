@@ -16,9 +16,10 @@ from tensyl.shells.analysis.refinement import fixed_path
 from tensyl.shells.drawing.loads import Case, Joint, RingAction
 from tensyl.shells.solve.krylov import Krylov
 from tensyl.shells.solve.newton import iterate
-from tensyl.shells.system import angular
+from tensyl.shells.system import angular, families
 from tensyl.shells.system.band import Band
-from tensyl.shells.system.fourier import orders_tuple, restriction
+from tensyl.shells.system.compact import Fit
+from tensyl.shells.system.fourier import orders_tuple
 from tensyl.shells.system.projection import Projection
 from tensyl.wall.state import _readonly
 
@@ -35,33 +36,14 @@ if TYPE_CHECKING:
 class _Layout:
     """Node-major harmonic blocks. Ties at poles relate sine and cosine terms."""
 
-    def __init__(self, model: Model, case: Case, orders):
+    def __init__(self, model: Model, case: Case, space):
         m = model._mesh
-        width = 2 * len(orders) - 1
-        self.width = width
+        self.width = width = space.width
         self.metric = None
         self.size = m.size * width
-        self.ties = []
-        fixed = []
-        for j, n in enumerate(orders):
-            block = restriction(model, case, n)
-            if not j:
-                fixed.extend(block.fixed * width)
-                continue
-            c = 2 * j - 1
-            fixed.extend(block.fixed * width + c)
-            fixed.extend(block.fixed * width + c + 1)
-            # Re((c-i s) exp(i n theta)). A factor i*r relates the real
-            # and imaginary parts with opposite signs.
-            for a, b, ratio in block.ties:
-                self.ties.extend(
-                    [
-                        (a * width + c + 1, b * width + c, ratio.imag),
-                        (a * width + c, b * width + c + 1, -ratio.imag),
-                    ]
-                )
+        fixed, self.ties = families.constraints(model, case, space)
         indices = (width * m.indices[:, :, None] + np.arange(width)).reshape(len(m.indices), -1)
-        self.band = Band(indices, self.size, np.asarray(sorted(fixed), dtype=int))
+        self.band = Band(indices, self.size, fixed)
 
     def expand(self, q):
         if not self.ties:
@@ -108,7 +90,7 @@ def initialize(
     if type(angles) is not int or angles < minimum:
         raise ValueError(f"Use at least {minimum} angles per repeated sector.")
     self.angles = angles
-    self.enrichment = angular.policy(enrichment)
+    self.enrichment = enrichment if isinstance(enrichment, Fit) else angular.policy(enrichment)
     self.pattern_loads = tuple(loads)
     owners = []
     knots = (
@@ -116,7 +98,12 @@ def initialize(
         if self.enrichment == "off"
         else angular.edges(base, self.repeats, self.pattern_loads, owners=owners)
     )
-    self.space = angular.space(self.orders, self.repeats, angles, knots, owners=owners)
+    intervals = (
+        enrichment.intervals(base, self.repeats, owners) if isinstance(enrichment, Fit) else ()
+    )
+    self.space = angular.space(
+        self.orders, self.repeats, angles, knots, owners=owners, intervals=intervals
+    )
     self.width = self.space.width
     self._phi = self.space.phi
     self.regions = base.assembly.region_map
@@ -134,7 +121,7 @@ def initialize(
 def _layout(self, case):
     key = (case.caps, bool(case.axial_force))
     if key not in self._layouts:
-        self._layouts[key] = _Layout(self.base, case, self.space.constraints)
+        self._layouts[key] = _Layout(self.base, case, self.space)
     return self._layouts[key]
 
 
@@ -264,6 +251,8 @@ def solve(
     The direct solver factors a coupled band. For many harmonics,
     solver="krylov" applies the same tangent without storing order pairs.
     """
+    if self.space.released and geometry != "linear":
+        raise ValueError("Independent in-plane slopes require linear geometry.")
     if solver not in ("direct", "krylov"):
         raise ValueError("Choose solver='direct' or 'krylov'.")
     base = self.base
@@ -364,6 +353,8 @@ def trace(
     displacement_scale to fix this norm across meshes. Turning points
     on this branch do not exclude earlier symmetry-breaking modes.
     """
+    if self.space.released:
+        raise ValueError("Independent in-plane slopes require linear geometry.")
     return trace_path(
         self,
         increment,
@@ -411,6 +402,8 @@ def buckling(
     With cyclic=True, test each phase family independently and give
     angles per equilibrium sector. Each witness stores its own family.
     """
+    if self.space.released:
+        raise ValueError("Independent in-plane slopes require linear geometry.")
     options = dict(
         loads=tuple(loads),
         preload=preload,

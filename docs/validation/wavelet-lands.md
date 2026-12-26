@@ -13,9 +13,10 @@ it missed one load by 3.51%. The [next trial](#how-far-into-the-panel)
 put higher-degree functions inside the land and on both adjoining panels.
 That was the more useful place to spend the next few coordinates.
 
-This is a research calculation in `benchmarks/wavelet/`. The
-[integration plan](../background/architecture.md#planned-fourier-and-wavelet-refinement)
-keeps the installed solver and its defaults unchanged during these tests.
+The early trials use the sector calculation in `benchmarks/wavelet/`.
+The [common solver comparison](#check-the-common-solver) uses an
+experimental angular field with the same shell assembly as a regular
+Tensyl calculation. The default edge treatment stays in place.
 The comparison covers **linear
 buckling of a closed cylinder** with six continuous bonded strips. We
 can do this work without a full-circle angular mesh. Interrupted
@@ -347,10 +348,123 @@ refining every interval, including the work required to check the answer.
 The test driver `benchmarks/wavelet/peer.py` and the design review
 `benchmarks/wavelet/REVIEW.md` give the cases and the remaining checks.
 
+## Check the common solver
+
+The same 0.300 and 0.325 in strips still fall on opposite sides of
+2,680 kip when I refine the length and the circumference separately.
+I would keep that distinction for this linear comparison. I would
+withhold a load for the 8 in strip on outward Design 2.
+
+| Six continuous strips | 24 elements (kip) | 96 elements (kip) | Result of the mesh check |
+| --- | ---: | ---: | --- |
+| Inward Design 1, 0.300 in | 2,672.198 | 2,671.858 | Below 2,680 kip |
+| Inward Design 1, 0.325 in | 2,692.687 | 2,692.330 | Above 2,680 kip |
+| Outward Design 2, 0.180 in, offset reversed | 3,860.157 | 3,796.359 | Unresolved along the length |
+
+Both load columns use order 36. On each of 24, 48 and 96 elements
+I equilibrated the shell again at orders 24, 30 and 36, then searched
+all four real phase families. I asked for two successive changes within
+0.1% in first load and 0.5% in midspan meridian force per unit length
+at the strip center and at 0.4 rad. The last two angular changes must
+pass on each of the two finest meshes. The last two meridian changes
+compare order 36 on both meshes. These are checks at specified points.
+A peak stress or a local rib buckle needs its own check.
+
+The [direct search](../user-guide/stability.md) bounds the first
+multiplier separately on each mesh. For a prior load \(a\) and relative
+tolerance \(e\), the complete new interval must fit inside
+\([a/(1+e),a/(1-e)]\). If the lower test load is \(L\) and the
+successful shift for one family is \(b\), then
+
+$$
+ K + L G = L(G-bK) + (1+Lb)K .
+$$
+
+Both terms are positive definite when \(1+Lb>0\) and \(K\) is positive
+definite. Check every family. One admissible compressive mode supplies
+the upper bound. This argument applies to the symmetric linear pencil.
+
+On the wide strip, removing constrained slots from the band height
+brought the 192-element estimate down from 1,160,927,424 bytes to
+1,070,918,400 bytes. The 192-element search gave 3,795.299 kip.
+This last change passed. The preceding change from 48 to 96 elements
+missed the load tolerance. Doubling to 384 would need 2,136,288,000
+bytes for the bands, above the 1 GiB limit. The iterative search
+supplies no lower bound, so the comparison stops here.
+
+### Where the extra slopes belong
+
+In the [linear shell energy](../theory/shell-energy.md) a bonded
+cylindrical strip shares displacement and normal rotation with the panel.
+The in-plane strains can jump as the section changes. Two cubic Hermite
+functions vanish at both edges and carry the independent angular slopes
+inside the strip. I exclude both functions from radial displacement
+and its meridian derivative. This is a small-rotation condition on a
+continuous longitudinal strip. The taper and the short pads in the
+experiment retain continuous slopes.
+
+For a compact interval use \(0\le t\le1\) and clamp the value and first
+derivative at both ends. Twice integrating a curvature \(c\) from the
+left gives the right end conditions
+
+$$
+ \int_0^1 c(t)\,dt=0,\qquad \int_0^1(1-t)c(t)\,dt=0 .
+$$
+
+A polynomial of degree \(p\) therefore has \(p-3\) free curvatures,
+the shifted Legendre polynomials of degrees 2 through \(p-2\).
+On two halves start with all \(2(p-1)\) curvature coordinates.
+Remove their projection onto the \(p-1\) whole-interval polynomials,
+including the constant and linear terms. Integrate the remaining
+\(p-1\) orthonormal directions twice, carrying value and slope across
+the midpoint. For a cubic these two details alone supply the midpoint
+value and slope. The tests compare the child field, both derivatives,
+bending work and a distributed load through degree 20.
+
+The experimental field retains the harmonics and the edge functions,
+then fits these polynomials with a weighted QR factorization. The
+in-plane slopes stay in a separate block. The integration rule splits
+at every polynomial break and physical edge. The taper checks this
+transfer against a dense full circle. With a cubic detail active, the
+relative error in the first reciprocal was \(2.6\times10^{-14}\) and
+the reconstructed mode residual was \(2.4\times10^{-10}\).
+
+### What the 70 drawings establish
+
+With the parent functions alone, the common solver recovered the
+0.00654% worst load difference and 68 individual radial matches.
+The two changes of first mode occur on wide strips with reversed
+offsets. In the **sector benchmark**, independent counts below a gap
+and comparisons of the radial subspaces agree for both groups. The
+smallest squared principal cosine exceeded 0.999998. The common solver
+still returns one governing vector. A higher-degree split calculation
+also failed on one narrow strip. Keep all 70 in the comparison.
+
+The prescribed force is −1,000 kip, with zero pressure and cap thrust.
+The applied pair already puts +1,000 kip at the clamped start, so the
+remaining support residual is nearly zero. The total transmitted
+force there is +1,000 kip. The integral of \(N_{11}\) at midspan missed
+−1,000 kip by more than 0.001 kip on seven drawings. All seven passed
+that check at 48 elements.
+
+A separate cylinder calculation differentiates the deformed tangents
+and normal in physical coordinates and uses seven axial Gauss points.
+It shares section stiffness, restraints and the sector eigensolver.
+Its first loads were 2,692.681 kip inward, 3,905.251 kip outward and
+3,859.909 kip on the wide strip at 24 elements. The outward Design 1
+comparison with 4,077 kip for smeared STAGS and 3,329 kip for the
+detailed drawing remains open. These loads compare models and cannot
+establish an allowable.
+
+The trial remains experimental. A faster checked answer from selective
+wavelets has yet to be demonstrated. The fixed calculation, the details
+on partial strips and the unresolved comparisons have separate records
+in `benchmarks/wavelet/EVIDENCE.md`.
+
 ## Reproduce the comparison
 
-Run from a checkout with the shell solver. This experiment uses the solver
-at `ea3e16f`. The benchmark code, tests and results travel together.
+Run from a checkout with the shell solver. The original sector experiment
+used `ea3e16f`. The benchmark code, tests and results travel together.
 Each command prints JSON Lines. The archived rows live in
 `benchmarks/wavelet/results/` with the suite name as the filename.
 Use `review` to recalculate the tables and check the archive.
@@ -366,6 +480,10 @@ uv run --extra solver python -m benchmarks.wavelet.local
 uv run --extra solver python -m benchmarks.wavelet.cluster
 uv run --extra solver python -m benchmarks.wavelet.review
 uv run --extra solver python -m benchmarks.wavelet.peer sweep
+uv run --extra solver python -m benchmarks.wavelet.integration sweep
+uv run --extra solver python -m benchmarks.wavelet.verification
+uv run --extra solver python -m benchmarks.wavelet.gap
+uv run --extra solver python -m benchmarks.wavelet.cylinder
 uv run --extra solver python -m benchmarks.wavelet.figure
 uv run --extra solver pytest tests/test_wavelet_lands.py
 ```
