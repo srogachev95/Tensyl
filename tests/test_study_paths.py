@@ -112,7 +112,7 @@ def test_check_peak_region_and_repeat_the_active_fiber():
     with pytest.raises(ValueError, match="angles"):
         study.prepare(study.parse(source))
     spec["angles"] = 48
-    source["jobs"]["service"]["wrt"] = ["wall.land.thickness"]
+    source["jobs"]["service"]["wrt"] = ["wall.land.skin_thickness"]
     run = study.run(study.parse(source), jobs="service")
     result = run.report["jobs"]["service"]
     assert result["status"] == "computed"

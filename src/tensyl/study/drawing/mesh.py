@@ -199,7 +199,10 @@ def mesh(model):
         for label in [part.wall, *(b.wall for b in part.bands.values())]:
             if label not in study.walls:
                 raise ValueError(f"Unknown wall {label}.")
-            for v in study.walls[label].dimensions.values():
+            wall = study.walls[label]
+            if not hasattr(wall, "layers"):
+                continue
+            for v in wall.dimensions(radius=1.0):
                 if isinstance(v, list):
                     points.extend(x for x, _ in v if 0 < x < 1)
         loops = []

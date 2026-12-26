@@ -9,7 +9,6 @@ import yaml
 from pydantic import ValidationError
 
 import tensyl as ts
-from tensyl.io import to_schema
 from tensyl.study import Study, example, parse, prepare, read
 
 
@@ -29,7 +28,7 @@ def test_study_strict_schema_and_flat_section(tmp_path):
     assert bound.sections["plate"].areal_mass == pytest.approx(5.4)
 
     payload = s.model_dump()
-    data = payload["walls"]["plate"]
+    data = payload["walls"]["plate"]["layers"][0]
     data["unexpected"] = 1
     with pytest.raises(ValidationError, match="unexpected"):
         parse(payload)
@@ -43,22 +42,20 @@ def test_study_strict_schema_and_flat_section(tmp_path):
 
 
 def test_inline_matrix_preserves_only_known_capabilities():
-    plate = ts.isotropic_plate(ts.IsotropicMaterial(70e9, 0.3), 0.006)
-    study = parse(
+    plate = ts.Wall(ts.Sheet(0.006, ts.IsotropicMaterial(70e9, 0.3)))
+    spec = parse(
         {
             "id": "bare",
             "units": "SI",
             "format": "tensyl.study/v1",
-            "walls": {"plain": {"kind": "artifact", "data": to_schema(plate)}},
+            "walls": {"plain": {"kind": "section", "abd": plate.abd.tolist()}},
         }
     )
-    section = prepare(study).sections["plain"]
+    section = prepare(spec).sections["plain"]
     assert section.A[0, 0] == pytest.approx(plate.A[0, 0])
-    assert "skin_stress" not in section.capabilities
-    spec = study.model_dump()
-    spec["walls"]["plain"]["data"]["units"] = {"length": "in"}
-    with pytest.raises(ValueError, match="length"):
-        prepare(parse(spec))
+    assert section.thermal is None and section.shear is None
+    with pytest.raises(ts.MissingFeature):
+        section.evaluate(strain=[0, 0, 0], curvature=[0, 0, 0]).sheet_stress()
 
 
 def test_duplicate_keys_unsafe_tags_and_missing_units():
@@ -80,7 +77,7 @@ def test_shell_identity_and_references():
     tank = prepare(parse(example()))
     assert tank.base.free_dofs == 962
     assert tank.base.assembly.mass == pytest.approx(516.7417260)
-    assert tank.base.assembly.parts["barrel"].section is tank.sections["grid"]
+    assert tank.base.assembly.parts["barrel"].wall is tank.sections["grid"]
     assert len(tank.sweeps["gauges"]) == 3
     assert prepare(parse(example("bend"))).coupled
 
@@ -92,7 +89,7 @@ def test_shell_identity_and_references():
 
     broken(lambda x: x["parts"][0].update(wall="missing"), "Unknown wall")
     broken(lambda x: x["parts"][0].update(name="barrel"), "unique name")
-    broken(lambda x: x["walls"]["grid"]["rings"].update(width=0.2), "walls.grid")
+    broken(lambda x: x["walls"]["grid"]["layers"][0]["ribs"][1].update(width=0.2), "walls.grid")
     broken(lambda x: x["probes"]["tip"].update(part="aft"), "probes.tip")
     broken(lambda x: x["jobs"]["service"].update(case="new"), "jobs.service")
     broken(lambda x: x["jobs"]["gauges"].update(candidates=[3]), "candidate")
@@ -108,15 +105,9 @@ def test_section_study_round_trips_without_a_mesh(tmp_path):
     from tensyl import study
 
     metal = ts.IsotropicMaterial(70e9, 0.3, density=2700.0, alpha=2.1e-5)
-    laminate = ts.prepare(
-        ts.Skin.laminate([ts.Ply(metal, 0.001), ts.Ply(metal, 0.002)], offset=0.001)
-    )
-    cell = prepare(parse(example("section"))).sections["inward"].cell
-    for section in (
-        laminate,
-        ts.prepare(cell),
-        ts.prepare(ts.Skin(material=metal, thickness=0.003)),
-    ):
+    laminate = ts.Wall(ts.Sheet(0.001, metal), ts.Sheet(0.002, metal), offset=0.001)
+    grid = prepare(parse(example("section"))).sections["inward"]
+    for section in (laminate, grid, ts.Wall(ts.Sheet(0.003, metal))):
         record = study.capture(section, id="panel", units="SI")
         text = record.yaml()
         assert "tensyl.external_workflow" not in text
@@ -127,12 +118,12 @@ def test_section_study_round_trips_without_a_mesh(tmp_path):
             bound = prepare(replay)
             assert bound.model is None
             wall = bound.sections["wall1"]
-            assert wall.capabilities == section.capabilities
+            assert wall.datum == section.datum
             assert wall.areal_mass == pytest.approx(section.areal_mass)
             assert pytest.approx(section.B) == wall.B
             assert wall.layers == section.layers
             if section.thermal is not None:
-                assert pytest.approx(section.thermal.N_T) == wall.thermal.N_T
+                assert pytest.approx(section.thermal) == wall.thermal
     with pytest.raises(ValueError, match="shell model"):
         study.capture(laminate, id="panel", units="SI", cases=[ts.Case("service")])
 

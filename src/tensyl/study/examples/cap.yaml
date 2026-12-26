@@ -4,7 +4,9 @@ units: SI
 materials:
   metal: {E: 70e9, nu: 0.30, density: 2700}
 walls:
-  sheet: {kind: skin, thickness: 0.002, material: metal}
+  sheet:
+    layers:
+      - {kind: sheet, material: metal, thickness: 0.002}
 parts:
   - name: cap
     surface: {kind: cap, radius: 1.0, half_angle: 0.16}

@@ -9,7 +9,9 @@ materials:
     limits: {yield: 250e6}
     conductivity: 100
 walls:
-  skin: {kind: skin, material: sheet, dimensions: {thickness: 0.012}}
+  skin:
+    layers:
+      - {kind: sheet, material: sheet, thickness: 0.012}
 parts:
   skirt:
     surface: {kind: cylinder, radius: 1, length: 1.2}

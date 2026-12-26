@@ -14,12 +14,12 @@ pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 
 
-def test_rank_every_gallery_wall_and_replay_one_in_material_coordinates():
+def test_rank_mixed_walls_and_replay_one_in_material_coordinates():
     script = runpy.run_path(str(Path(__file__).parents[1] / "docs/examples/scripts/grid_trade.py"))
     rows, variants, cases, probes = script["compare"]()
-    assert len(rows) == 30 and rows["converged"].all() and rows["rib"].null_count() == 0
-    assert rows["rib.member"].max() >= 3
-    for slug in ("kagome", "sandwich-star"):
+    assert len(rows) == 8 and rows["converged"].all() and rows["rib"].null_count() == 0
+    assert rows["rib.member"].max() >= 1
+    for slug in ("triangle", "braced"):
         selected = rows.filter(pattern=slug, case="fill").row(0, named=True)
         saved = script["drawing"](selected["candidate"], variants, cases, probes, slug)
         replay = study.run(study.parse(saved.yaml()), jobs="service")
@@ -39,7 +39,7 @@ def test_rank_every_gallery_wall_and_replay_one_in_material_coordinates():
         assert all_values["value"].abs().max() == pytest.approx(abs(selected["rib"]), rel=1e-10)
 
 
-def test_all_members_directional_limits_and_missing_profile():
+def test_all_members_directional_limits_and_missing_drawing():
     tank = study.prepare(study.parse(study.example("tank")))
     grid = tank.sections["grid"]
     incomplete = ts.Section(grid.abd)

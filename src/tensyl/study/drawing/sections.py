@@ -7,7 +7,8 @@ from functools import lru_cache
 import numpy as np
 
 import tensyl as ts
-from tensyl.walls.state import von_mises
+from tensyl.io._wall import Ply, SectionInput, Spacer, Web
+from tensyl.wall import von_mises
 
 
 def interpolate(table, x):
@@ -37,35 +38,11 @@ class Sections:
         self.ref = self.study.reference_temperature
         self.build = lru_cache(maxsize=8192)(self._build)
         for wall in self.study.walls.values():
-            if wall.kind == "laminate":
-                if wall.material or wall.dimensions or not wall.layers:
-                    raise ValueError("Supply a stack of plies for a laminate.")
-                names = [p.material for p in wall.layers]
-            else:
-                if wall.layers or not wall.material:
-                    raise ValueError("Use one metal on a physical skin or orthogrid.")
-                names = [wall.material]
-                expected = (
-                    {"thickness"}
-                    if wall.kind == "skin"
-                    else {
-                        "skin_thickness",
-                        "total_height",
-                        "stringer_width",
-                        "ring_width",
-                        "ring_pitch",
-                    }
-                )
-                if wall.kind == "orthogrid" and not wall.stringer_count:
-                    expected.add("stringer_pitch")
-                if not expected <= wall.dimensions.keys() or wall.dimensions.keys() - expected - (
-                    {"offset"} if wall.kind == "skin" else set()
-                ):
-                    raise ValueError(f"Expected wall dimensions {sorted(expected)}.")
-            if any(n not in self.study.materials for n in names):
-                raise ValueError("Unknown material.")
-            if wall.stringer_count and wall.kind != "orthogrid":
-                raise ValueError("Choose an orthogrid for a fixed stringer count.")
+            if isinstance(wall, SectionInput):
+                continue
+            for layer in wall.layers:
+                if not isinstance(layer, Spacer) and layer.material not in self.study.materials:
+                    raise ValueError(f"Unknown material {layer.material}.")
         for mat in self.study.materials.values():
             limits = (
                 {"yield", "rib_tension", "rib_compression"}
@@ -80,10 +57,9 @@ class Sections:
 
     def dimensions(self, name, u, r):
         wall = self.study.walls[name]
-        d = {k: interpolate(v, u) for k, v in wall.dimensions.items()}
-        if wall.stringer_count:
-            d["stringer_pitch"] = 2 * np.pi * r / wall.stringer_count
-        return d
+        if isinstance(wall, SectionInput):
+            return ()
+        return tuple(interpolate(v, u) for v in wall.dimensions(r))
 
     def material(self, name, t):
         m = self.study.materials[name]
@@ -98,49 +74,35 @@ class Sections:
 
     def _build(self, name, dimensions, t):
         wall = self.study.walls[name]
-        d = dict(dimensions)
-        if wall.kind == "laminate":
-            plies = [
-                ts.Ply(self.material(p.material, t), p.thickness, p.angle) for p in wall.layers
-            ]
-            plate = ts.laminate_plate(plies)
-            thermal = ts.laminate_thermal_resultants(plies) if t != self.ref else None
-            section = ts.prepare(plate, thermal=thermal)
-            a = [
-                (
-                    p.material.alpha
-                    if isinstance(p.material, ts.IsotropicMaterial)
-                    else p.material.alpha1
-                    if p.material.alpha1 == p.material.alpha2
-                    else None
+        if isinstance(wall, SectionInput):
+            section = wall.build()
+            if t != self.ref:
+                if section.thermal is None:
+                    raise ValueError("Every heated constituent needs thermal expansion.")
+                section = ts.Section(
+                    section.abd,
+                    shear=section.shear,
+                    areal_mass=section.areal_mass,
+                    thermal=section.thermal * (t - self.ref),
+                    pitch=section.pitch,
+                    height=section.height,
                 )
-                for p in plies
-            ]
-            alpha = a[0] if all(x == a[0] for x in a) else None
-            names = [p.material for p in wall.layers]
-        else:
-            m = self.material(wall.material, t)
-            if not isinstance(m, ts.IsotropicMaterial):
-                raise ValueError("Use a laminate for orthotropic plies.")
-            names = [wall.material]
-            alpha = m.alpha
-            if wall.kind == "skin":
-                section = ts.prepare(ts.Skin(material=m, **d))
-            else:
-
-                def ribs(k):
-                    return ts.Ribs(pitch=d[k + "_pitch"], width=d[k + "_width"])
-
-                section = ts.prepare(
-                    ts.Orthogrid(
-                        material=m,
-                        skin_thickness=d["skin_thickness"],
-                        total_height=d["total_height"],
-                        stringers=ribs("stringer"),
-                        rings=ribs("ring"),
-                        side=wall.side,
-                    )
-                )
+            return section, None, ([], [])
+        names = [k.material for k in wall.layers if not isinstance(k, Spacer)]
+        materials = {key: self.material(key, t) for key in set(names)}
+        section = wall.build(materials, dimensions)
+        extension = [
+            m.alpha
+            if isinstance(m, ts.IsotropicMaterial)
+            else m.alpha1
+            if m.alpha1 == m.alpha2
+            else None
+            for m in materials.values()
+        ]
+        alpha = extension[0] if extension and len(set(extension)) == 1 else None
+        sheets = [k.material for k in wall.layers if isinstance(k, Ply)]
+        ribs = [(k.material, r.name) for k in wall.layers if isinstance(k, Web) for r in k.ribs]
+        names = (sheets, ribs)
         if t != self.ref and section.thermal is None:
             raise ValueError("Every heated constituent needs thermal expansion.")
         if alpha is not None and alpha <= -1:
@@ -154,7 +116,7 @@ class Sections:
         for i, (label, u, r, t) in enumerate(
             zip(m.wall, m.u, m.reference[:, 0], temperature, strict=True)
         ):
-            key = (label, tuple(self.dimensions(label, u, r).items()), float(t))
+            key = (label, self.dimensions(label, u, r), float(t))
             groups.setdefault(key, []).append(i)
         self.groups = []
         self.abd = np.empty((n, 6, 6))
@@ -163,7 +125,7 @@ class Sections:
         self.density = np.empty(n)
         self.unverified = set()
         self.findings = set()
-        thresholds = ts.ValidityThresholds()
+        thresholds = ts.SpacingLimits()
         for key, indices in groups.items():
             label, d, t = key
             ids = np.asarray(indices)
@@ -171,17 +133,13 @@ class Sections:
             self.groups.append((ids, sec, names, t))
             self.abd[ids] = sec.abd
             self.density[ids] = sec.areal_mass if sec.areal_mass is not None else np.nan
-            dims = dict(d)
+
             r, tx, _, km = m.reference[ids].T
             curvature = np.maximum(abs(km), abs(tx / r))
-            wall = self.study.walls[label]
-            height = dims.get(
-                "total_height", dims.get("thickness", sum(v.thickness for v in wall.layers))
-            )
-            if np.max(curvature) * height > thresholds.h_over_R:
+            if sec.height is not None and np.max(curvature) * sec.height > thresholds.h_over_R:
                 self.findings.add(f"{label}.height_over_radius")
-            if wall.kind == "orthogrid":
-                pitch = max(dims["ring_pitch"], dims["stringer_pitch"])
+            if sec.pitch is not None:
+                pitch = max(sec.pitch)
                 if pitch * np.max(curvature) > thresholds.p_over_R:
                     self.findings.add(f"{label}.pitch_over_radius")
                 if any(self.study.parts[k].openings for k in set(m.owners[ids])):
@@ -189,7 +147,7 @@ class Sections:
                 self.findings.add(f"{label}.check_response_wavelength")
             if t == self.ref:
                 continue
-            self.offset[ids] = sec.thermal.equivalent_load(1.0)[:6]
+            self.offset[ids] = sec.thermal
             if alpha is not None:
                 # Recovery already subtracts the integrated extension. Subtract
                 # only the difference between that and the natural metric.
@@ -220,20 +178,20 @@ class Sections:
                 raise ValueError("Use positive conductivity.")
             return np.array([k1, k2])
 
-        if wall.kind == "laminate":
-            result = np.zeros((2, 2))
-            for p in wall.layers:
-                c, s = np.cos(p.angle), np.sin(p.angle)
-                R = np.array([[c, -s], [s, c]])
-                result += p.thickness * (R * k(p.material)) @ R.T
-            return result
-        thickness = d.get("thickness", d.get("skin_thickness"))
-        h = np.full(2, thickness, dtype=float)
-        if wall.kind == "orthogrid":
-            h += (d["total_height"] - thickness) * np.array(
-                [d["stringer_width"] / d["stringer_pitch"], d["ring_width"] / d["ring_pitch"]]
-            )
-        return np.diag(h * k(wall.material))
+        if isinstance(wall, SectionInput):
+            raise ValueError("Conduction needs a wall drawing.")
+        sec, _, _ = self.build(name, d, t)
+        result = np.zeros((2, 2))
+        for strip in sec.strips:
+            if isinstance(strip.part, ts.Core):
+                continue
+            c, s = np.cos(strip.part.angle), np.sin(strip.part.angle)
+            R = np.array([[c, -s], [s, c]])
+            conductivity = k(wall.layers[strip.layer].material)
+            if isinstance(strip.part, ts.Rib):
+                conductivity[1] = 0.0
+            result += strip.moments[0] * (R * conductivity) @ R.T
+        return result
 
     def recover(self, strains):
         model = self.model
@@ -280,8 +238,13 @@ class Sections:
             state = sec.evaluate(
                 strain=eta[:, :3], curvature=eta[:, 3:], delta_temperature=float(t != self.ref)
             )
-            stress = state.ply_stress(axes="material")
-            for j, name in enumerate(names):
+            sheets, ribs = names
+            if not sheets and not ribs:
+                missing.add("stress_unavailable")
+                continue
+            stress = state.sheet_stress(axes="material") if sheets else None
+            for j, name in enumerate(sheets):
+                assert stress is not None
                 for face, label in enumerate(("inward", "outward")):
                     place = f"layer {j} {label}"
                     sigma = stress[:, j, face]
@@ -297,13 +260,18 @@ class Sections:
                             ("S", abs(s)),
                         ):
                             check(ids, name, t, mode, np.maximum(v, 0.0), place)
-            if isinstance(sec.wall, ts.Orthogrid):
-                ribs = state.recover()
-                for fiber in ("inward", "outward"):
-                    for j, member in enumerate(ribs.labels):
-                        value = ribs.axial_stress(fiber=fiber, member=j)
-                        for mode, v in (("rib_compression", -value), ("rib_tension", value)):
-                            check(ids, names[0], t, mode, np.maximum(v, 0), member + " " + fiber)
+            if ribs:
+                stresses = state.rib_stress()
+                for f, fiber in enumerate(("inward", "outward")):
+                    for j, (material, member) in enumerate(ribs):
+                        value = stresses[:, j, f]
+                        modes = (
+                            ("rib_compression", "rib_tension")
+                            if self.study.materials[material].kind == "metal"
+                            else ("Xc", "Xt")
+                        )
+                        for mode, v in zip(modes, (-value, value), strict=True):
+                            check(ids, material, t, mode, np.maximum(v, 0), member + " " + fiber)
         return dict(
             peak=peak,
             governing=governing,

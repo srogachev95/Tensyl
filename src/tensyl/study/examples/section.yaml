@@ -4,12 +4,15 @@ units: SI
 materials:
   aluminum: {E: 70000000000, nu: 0.33, density: 2700}
 walls:
-  plate: {kind: skin, material: aluminum, thickness: 0.002}
+  plate:
+    layers:
+      - {kind: sheet, material: aluminum, thickness: 0.002}
   inward:
-    kind: orthogrid
-    material: aluminum
-    side: inward
-    skin_thickness: 0.002
-    total_height: 0.027
-    stringers: {width: 0.002, pitch: 0.100}
-    rings: {width: 0.002, pitch: 0.150}
+    layers:
+      - kind: grid
+        material: aluminum
+        height: 0.025
+        ribs:
+          - {name: stringer, width: 0.002, pitch: 0.1}
+          - {name: ring, width: 0.002, pitch: 0.15, angle: 1.5707963267948966}
+      - {kind: sheet, material: aluminum, thickness: 0.002}

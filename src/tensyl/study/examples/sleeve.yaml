@@ -4,7 +4,9 @@ units: SI
 materials:
   metal: {E: 70000000000, nu: 0.3, density: 2700}
 walls:
-  sheet: {kind: skin, material: metal, thickness: 0.01}
+  sheet:
+    layers:
+      - {kind: sheet, material: metal, thickness: 0.01}
 parts:
   - {name: outer, surface: {kind: cylinder, radius: 1, length: 0.15}, wall: sheet, elements: 6}
   - {name: sleeve, surface: {kind: cylinder, radius: 0.985, length: 0.15}, wall: sheet, elements: 6}

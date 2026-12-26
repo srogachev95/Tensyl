@@ -158,7 +158,7 @@ def _summary(data):
         lines.append(f"  {a['axisymmetric_free_dofs']} free coordinates at order zero")
     else:
         for name, section in data["sections"].items():
-            lines.append(f"  {name}    {section['model']}    {section['reference']}")
+            lines.append(f"  {name}    ABD")
             for row in section["abd"]:
                 lines.append("  " + "".join(f"{v:14.6g}" for v in row))
     for name, job in data["jobs"].items():

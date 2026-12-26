@@ -276,7 +276,7 @@ Continue with `stiffness` from the [family workflow](rib-patterns.md#independent
 --8<-- "docs/examples/scripts/panel_workflows.py:abaqus"
 ```
 
-Here `stiffness` is the local `ABDStiffness`. Define the `PANEL` element set
+Here `stiffness` is a scalar `Wall` or `Section`. Define the `PANEL` element set
 in the solver model; pass `orientation="name"` when using a named orientation. Align its section axes and positive
 normal with the Tensyl frame, and place the shell reference surface where the
 stiffness was calculated. The adapter applies no second offset or rotation.
@@ -295,11 +295,11 @@ unknown. Pass `explicit=True` to require positive known mass for Abaqus/Explicit
 This density does not provide rotary inertia; see
 [Using a General Shell Section](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEELMRefMap/simaelm-c-usingshellgensect.htm).
 
-The exporter requires positive definite `As`: the
+The exporter requires two positive values in `shear` and sets the cross term to zero. The
 [shear keyword](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-transverseshearstiffness.htm)
 silently replaces a zero shear diagonal with the other diagonal, so a mechanism
 cannot be handed over faithfully through this path. Abaqus's element-dependent
-shear treatment still applies. Inspect Tensyl's validity report before export.
+shear treatment still applies. Check the rib spacing against the response wavelength before export.
 Tests verify packing, signs, and density against these documented contracts;
 an Abaqus execution has not been qualified. Run the patch check below for the
 element and analysis procedure you intend to use.

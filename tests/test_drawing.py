@@ -23,7 +23,7 @@ def barrel(**changes):
                 conductivity=20.0,
             )
         },
-        walls={"sheet": dict(kind="skin", material="alloy", dimensions={"thickness": 0.01})},
+        walls={"sheet": dict(layers=[dict(kind="sheet", material="alloy", thickness=0.01)])},
         supports={"tube.start": "clamped"},
         actions={"pull": dict(at="tube.end", components=[1000.0, 0.0, 0.0, 0.0], measure="total")},
         cases={"pull": dict(geometry="linear", actions={"pull": 1.0})},
@@ -148,7 +148,7 @@ def test_dimensions_and_load_measure():
     from tensyl import study
 
     data = barrel().model_dump()
-    data["walls"]["heavy"] = dict(kind="skin", material="alloy", dimensions=dict(thickness=0.015))
+    data["walls"]["heavy"] = dict(layers=[dict(kind="sheet", material="alloy", thickness=0.015)])
     data["parts"]["tube"].update(
         features={
             "mount": dict(relative_to="end", value=-0.2),
@@ -248,8 +248,10 @@ def test_laminate():
         limits=dict(Xt=1e9, Xc=900e6, Yt=30e6, Yc=120e6, S=50e6),
     )
     d["walls"]["sheet"] = dict(
-        kind="laminate",
-        layers=[dict(material="carbon", angle=t, thickness=0.001) for t in (0.0, np.pi / 2)],
+        layers=[
+            dict(kind="sheet", material="carbon", angle=t, thickness=0.001)
+            for t in (0.0, np.pi / 2)
+        ],
     )
     m = Drawing.model_validate(d).prepare()
     sect = m.sections.prepare(np.full(len(m.u), 170.0))
@@ -503,9 +505,9 @@ def test_packaged_common_dome_and_taper():
             assert m.faces["aft"]["common"] == -m.faces["forward"]["common"]
             assert m.temperature("cold").iterations > 0
         else:
-            assert m.sections.dimensions("grid", 0.3, 0.7)["stringer_pitch"] == pytest.approx(
-                2 * np.pi * 0.7 / 48
-            )
+            assert m.sections.build(
+                "grid", m.sections.dimensions("grid", 0.3, 0.7), m.sections.ref
+            )[0].dimensions["stringer_pitch"] == pytest.approx(2 * np.pi * 0.7 / 48)
             result = m.solve("cooldown")
             assert result.report["events"][0]["kind"] == "allowable"
 
@@ -565,3 +567,37 @@ def test_insulated_window_heat_flux():
     assert abs(field.heat.sum()) < 1e-9
     assert 0 < field.heat[field.heat > 1e-9].sum() < 0.2 * 2 * np.pi * 50
     assert model.area["tube"] < 4 * np.pi
+
+
+def test_every_dimension_follows_the_station():
+    def slope(x):
+        return [[0.0, x], [1.0, 3 * x]]
+
+    layers = [
+        dict(
+            kind="grid",
+            material="alloy",
+            height=slope(0.01),
+            ribs=[
+                dict(name="axial", count=100, width=slope(0.002), GJ=slope(1.0)),
+                dict(name="hoop", pitch=slope(0.08), width=slope(0.001), angle=np.pi / 2),
+            ],
+        ),
+        dict(kind="sheet", material="alloy", thickness=slope(0.003)),
+        dict(kind="core", thickness=slope(0.009), G13=1e8, G23=1e7, density=100.0),
+        dict(kind="sheet", material="alloy", thickness=slope(0.002)),
+    ]
+    d = barrel(walls={"sheet": dict(layers=layers, datum="middle", offset=slope(-0.01))})
+    model = d.prepare()
+    dims = model.sections.dimensions("sheet", 0.5, 1.0)
+    np.testing.assert_allclose(
+        dims, [-0.02, 0.02, 0.004, 2 * np.pi / 100, 2.0, 0.002, 0.16, 0.006, 0.018, 0.004]
+    )
+    wall, *_ = model.sections.build("sheet", dims, d.reference_temperature)
+    assert wall.height == pytest.approx(0.048)
+    assert model.sections.build("sheet", dims, d.reference_temperature)[0] is wall
+    np.testing.assert_allclose(
+        model.sections.conductance("sheet", 0.5, 1.0, d.reference_temperature),
+        20 * np.diag([0.010 + 0.020 * 0.004 / (2 * np.pi / 100), 0.010 + 0.020 * 0.002 / 0.16]),
+        atol=1e-14,
+    )

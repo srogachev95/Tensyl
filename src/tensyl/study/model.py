@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -26,79 +26,16 @@ def _get(mapping, name, entity):
     return mapping[name]
 
 
-def _layer(item):
-    builder = (
-        ts.IsotropicMaterial if isinstance(item.material, spec.Metal) else ts.OrthotropicPlyMaterial
-    )
-    material = builder(**item.material.model_dump())
-    return ts.PlateLayer(ts.Ply(material, item.thickness, item.angle, item.label), item.inward)
-
-
-def _recoverable(item, data, context):
-    # Keep the solver-neutral artifact unmodified. The same section
-    # preparation checks integrated ply stress and member moduli on replay.
-    cell = isinstance(data, ts.CanonicalUnitCell)
-    skin = data.skin if cell else data
-    if item.layers:
-        skin = replace(skin, layers=tuple(_layer(layer) for layer in item.layers))
-    if item.profiles:
-        if not cell or len(item.profiles) != len(data.members):
-            raise ValueError("Supply one profile or null per member of a canonical cell.")
-        members = []
-        for m, profile in zip(data.members, item.profiles, strict=True):
-            if profile is not None:
-                geometry = ts.BeamProfile(**profile.model_dump())
-                m = replace(m, section=replace(m.section, profile=geometry))
-            members.append(m)
-        data = replace(data, members=tuple(members))
-    thermal = None
-    if item.thermal is not None:
-        thermal = ts.ThermalResultants(
-            np.asarray(item.thermal.N_T),
-            np.asarray(item.thermal.M_T),
-            frame=data.frame,
-            convention=data.convention,
-        )
-    return ts.prepare(replace(data, skin=skin) if cell else skin, context=context, thermal=thermal)
-
-
-def _wall(item, materials, system):
-    context = None
-    if item.context is not None:
-        scales = item.context.model_dump()
-        if scales["min_radius"] == "flat":
-            scales["min_radius"] = np.inf
-        context = ts.ValidityContext(**scales)
-    if isinstance(item, spec.Section):
-        return _recoverable(item, item.data.to_tensyl(), context)
-    if isinstance(item, spec.Import):
-        from tensyl.io import from_schema
-
-        data = from_schema(item.data)
-        scales = ("m", "N", "kg", "K") if system == "SI" else ("in", "lbf", "lbm", "degF")
-        units = item.data.get("units") or {}
-        for key, expected in zip(("length", "force", "mass", "temperature"), scales, strict=True):
-            if key in units and units[key] != expected:
-                raise ValueError(f"Expected {expected} for {key} in a {system} study.")
-        if not isinstance(data, (ts.CanonicalUnitCell, ts.ABDStiffness)):
-            raise ValueError("Use an inline canonical_unit_cell or abd_stiffness artifact.")
-        return _recoverable(item, data, context)
-    m = _get(materials, item.material, "material")
-    if isinstance(item, spec.Sheet):
-        return ts.prepare(
-            ts.Skin(thickness=item.thickness, material=m, offset=item.offset), context=context
-        )
-    return ts.prepare(
-        ts.Orthogrid(
-            material=m,
-            skin_thickness=item.skin_thickness,
-            total_height=item.total_height,
-            side=item.side,
-            stringers=ts.Ribs(**item.stringers.model_dump()),
-            rings=ts.Ribs(**item.rings.model_dump()),
-        ),
-        context=context,
-    )
+def _wall(item, materials, study, name):
+    if isinstance(item, spec.SectionInput):
+        return item.build()
+    radii = {
+        p.surface.radius if isinstance(p.surface, spec.Cylinder) else None
+        for p in study.parts
+        if p.wall == name or any(b.wall == name for b in p.regions.values())
+    }
+    radius = next(iter(radii)) if len(radii) == 1 else None
+    return item.build(materials, item.dimensions(radius))
 
 
 _SURFACES = {
@@ -139,13 +76,13 @@ def _assembly(study, sections):
     parts = {
         p.name: ts.Shell(
             surface=_surface(p.surface),
-            section=_get(sections, p.wall, "wall"),
+            wall=_get(sections, p.wall, "wall"),
             elements=p.elements,
             cluster=p.cluster,
             regions=tuple(
                 ts.Land(
                     name=name,
-                    section=_get(sections, b.wall, "region wall"),
+                    wall=_get(sections, b.wall, "region wall"),
                     **b.model_dump(exclude={"wall"}),
                 )
                 for name, b in p.regions.items()
@@ -182,7 +119,7 @@ def _validate_target(base, probe, model):
     from tensyl.shells.results.probe import FACE
 
     shell = _get(base.assembly.parts, probe.part, "probe part")
-    section = shell.section
+    section = shell.wall
     labels = {b.name: b for b in shell.regions}
     if not labels and probe.region is not None:
         raise ValueError("Choose a region only on a part with longitudinal lands.")
@@ -190,7 +127,7 @@ def _validate_target(base, probe, model):
         if labels and probe.region is None:
             raise ValueError("Choose region='land' or 'acreage' for a peak on this part.")
         if probe.region not in (None, "acreage"):
-            section = _get(labels, probe.region, "region").section
+            section = _get(labels, probe.region, "region").wall
         if probe.angles is not None:
             if model is base and probe.angles != 1:
                 raise ValueError("Use one angle for an axisymmetric peak.")
@@ -231,10 +168,8 @@ def _sweep(base, job):
         updates.setdefault(part, {})[dim] = a
     parts = {}
     for part, axes in updates.items():
-        wall = base.assembly.parts[part].section.wall
-        ctor = ts.SkinSweep if isinstance(wall, ts.Skin) else ts.OrthogridSweep
-        parts[part] = ctor(wall, **axes)
-    return base.designs(parts)
+        parts[part] = base.assembly.parts[part].wall.resize(**axes)
+    return base.sweep(parts)
 
 
 @dataclass(slots=True)
@@ -242,7 +177,7 @@ class PreparedStudy:
     """A bound local study. Retain the drawing for replay and inspection."""
 
     study: spec.Study
-    sections: dict[str, ts.PreparedSection]
+    sections: dict[str, ts.Section]
     base: Any
     model: Any
     cases: dict[str, ts.Case]
@@ -400,11 +335,16 @@ def prepare(study: spec.Study) -> PreparedStudy:
     if not isinstance(study, spec.Study):
         raise TypeError("Pass a Study from read() or parse().")
     study = study.model_copy(deep=True)
-    materials = {key: ts.IsotropicMaterial(**m.model_dump()) for key, m in study.materials.items()}
+    materials = {
+        key: (ts.IsotropicMaterial if isinstance(m, spec.Metal) else ts.OrthotropicPlyMaterial)(
+            **m.model_dump()
+        )
+        for key, m in study.materials.items()
+    }
     sections = {}
     for key, wall in study.walls.items():
         try:
-            sections[key] = _wall(wall, materials, study.units)
+            sections[key] = _wall(wall, materials, study, key)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"walls.{key} — {exc}") from exc
     if not study.parts:

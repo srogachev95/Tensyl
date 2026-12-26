@@ -70,16 +70,13 @@ def _description(bound):
     sections = {
         label: _values(
             section,
-            "model",
             "dimensions",
             "abd",
-            "As",
-            "frame",
-            "reference",
+            "shear",
+            "height",
+            "pitch",
             "areal_mass",
-            "validity",
-            "assumptions",
-            "capabilities",
+            "thermal",
         )
         for label, section in bound.sections.items()
     }

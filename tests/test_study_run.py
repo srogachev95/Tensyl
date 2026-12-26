@@ -20,7 +20,7 @@ def test_replay_section_input_without_solver():
     assert report["status"] == "computed" and report["jobs"] == {}
     section = report["sections"]["inward"]
     assert section["abd"][0][3] < 0 and section["areal_mass"] > 5.4
-    assert "skin_stress" in section["capabilities"]
+    assert len(section["shear"]) == 2
     replay = study.validate(study.parse(report["input"]))
     assert replay["input_sha256"] == report["input_sha256"]
     assert replay["status"] == "validated"
@@ -88,7 +88,7 @@ def test_preserve_successful_answers_and_following_jobs_on_analysis_failure():
     pytest.importorskip("numba")
     data = study.parse(study.example()).model_dump()
     data["jobs"]["service"].update(wrt=["unknown"])
-    data["jobs"]["gauges"]["dimensions"]["barrel.skin_thickness"][0] = 0.04
+    data["jobs"]["gauges"]["dimensions"]["barrel.skin_thickness"][0] = -0.04
     run = study.run(study.parse(data), jobs=["service", "gauges"])
     report = json.loads(run.json())
     assert report["status"] == "partial"

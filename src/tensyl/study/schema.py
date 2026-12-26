@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 import tensyl as ts
-from tensyl.io.schema import ABDStiffnessSchema, CanonicalUnitCellSchema
+from tensyl.io._wall import DrawingInput, SectionInput
 from tensyl.shells.results.probe import QUANTITIES
 
 type Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
@@ -69,40 +69,6 @@ Metal = _record(
     nu=Annotated[float, Field(gt=-1, lt=0.5)],
     density=Annotated[float, Field(ge=0)] | None,
 )
-Blades = _record("Blades", ts.Ribs, width=PositiveFloat, pitch=PositiveFloat)
-Scales = _record(
-    "Scales",
-    ts.ValidityContext,
-    characteristic_height=PositiveFloat | None,
-    pitch=PositiveFloat | None,
-    min_radius=PositiveFloat | Literal["flat"] | None,
-    response_length=PositiveFloat | None,
-)
-
-
-class WallInput(_Spec):
-    context: Scales | None = None
-
-
-Sheet = _record(
-    "Sheet",
-    ts.Skin,
-    base=WallInput,
-    kind=Literal["skin"],
-    material=Name,
-    thickness=PositiveFloat,
-)
-Grid = _record(
-    "Grid",
-    ts.Orthogrid,
-    base=WallInput,
-    kind=Literal["orthogrid"],
-    material=Name,
-    skin_thickness=PositiveFloat,
-    total_height=PositiveFloat,
-    stringers=Blades,
-    rings=Blades,
-)
 Lamina = _record(
     "Lamina",
     ts.OrthotropicPlyMaterial,
@@ -115,43 +81,7 @@ Lamina = _record(
 )
 
 
-class Layer(_Spec):
-    material: Metal | Lamina
-    thickness: PositiveFloat
-    inward: float
-    angle: float = 0.0
-    label: str = ""
-
-
-Profile = _record("Profile", ts.BeamProfile, area=PositiveFloat, Iy=PositiveFloat)
-
-
-class Expansion(_Spec):
-    N_T: Triple
-    M_T: Triple
-
-
-class _Recoverable(WallInput):
-    layers: list[Layer] = Field(default_factory=list)
-    profiles: list[Profile | None] = Field(default_factory=list)
-    thermal: Expansion | None = None
-
-
-class Section(_Recoverable):
-    """Mechanical data in study units, with optional nominal stress recovery."""
-
-    kind: Literal["section"]
-    data: CanonicalUnitCellSchema | ABDStiffnessSchema
-
-
-class Import(_Recoverable):
-    """Older studies contain a separate versioned external workflow envelope."""
-
-    kind: Literal["artifact"]
-    data: dict[str, Any]
-
-
-type Wall = Annotated[Sheet | Grid | Section | Import, Field(discriminator="kind")]
+type Wall = DrawingInput | SectionInput
 
 
 Cylinder = _record(
@@ -529,7 +459,7 @@ class Study(_Spec):
     stage: Stage | None = None
     id: Name
     units: Literal["SI", "in-lbf"]
-    materials: dict[Name, Metal] = Field(default_factory=dict)
+    materials: dict[Name, Metal | Lamina] = Field(default_factory=dict)
     walls: Annotated[dict[Name, Wall], Field(min_length=1)]
     parts: list[Part] = Field(default_factory=list)
     pressure_offset: float = 0.0

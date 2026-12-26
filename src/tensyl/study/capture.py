@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal
 
 import tensyl as ts
+from tensyl.io._wall import record
 from tensyl.study import schema as spec
 from tensyl.study.model import _ACTIONS, _SURFACES, prepare
 from tensyl.study.schema import Study, parse
@@ -24,57 +25,6 @@ def _tag(values, collection, prefix):
     name = f"{prefix}{len(collection) + 1}"
     collection[name] = values
     return name
-
-
-def _wall(section, materials):
-    context = section._input_context
-    scales = None if context is None else asdict(context)
-    if scales is not None and scales["min_radius"] == float("inf"):
-        scales["min_radius"] = "flat"
-    wall = section.wall
-    if isinstance(wall, ts.Skin) and isinstance(wall.material, tuple):
-        wall = wall.stiffness()
-    if isinstance(wall, (ts.Skin, ts.Orthogrid)):
-        value = asdict(wall)
-        value["material"] = _tag(value["material"], materials, "material")
-        value["kind"] = "skin" if isinstance(wall, ts.Skin) else "orthogrid"
-        return dict(value, context=scales)
-    from tensyl.io.schema import ABDStiffnessSchema, CanonicalUnitCellSchema
-
-    data = (
-        CanonicalUnitCellSchema.from_tensyl(wall)
-        if isinstance(wall, ts.CanonicalUnitCell)
-        else ABDStiffnessSchema.from_tensyl(wall)
-    )
-
-    profiles = []
-    if section.cell is not None:
-        profiles = [
-            None if m.section.profile is None else asdict(m.section.profile)
-            for m in section.cell.members
-        ]
-    layers = [
-        dict(
-            material=asdict(layer.ply.material),
-            thickness=layer.ply.thickness,
-            label=layer.ply.label,
-            angle=layer.ply.angle_rad,
-            inward=layer.inward,
-        )
-        for layer in section.layers
-    ]
-    thermal = section.thermal
-    expansion = (
-        None if thermal is None else dict(N_T=thermal.N_T.tolist(), M_T=thermal.M_T.tolist())
-    )
-    return dict(
-        kind="section",
-        data=data,
-        context=scales,
-        profiles=profiles,
-        layers=layers,
-        thermal=expansion,
-    )
 
 
 def _surface(surface):
@@ -104,7 +54,7 @@ _ACTIONS_INVERSE = {value: key for key, value in _ACTIONS.items()}
 
 
 def capture(
-    model: Model | ts.PreparedSection,
+    model: Model | ts.Section,
     *,
     id: str,
     units: Literal["SI", "in-lbf"],
@@ -113,7 +63,7 @@ def capture(
     probes: Mapping[str, ts.Probe | ts.Peak] | None = None,
     jobs: Mapping[str, Mapping] | None = None,
 ) -> Study:
-    """Save a prepared wall or a shell model as a validated study.
+    """Save a wall or a shell model as a validated study.
 
     A wall alone is stored under wall1. Rebuild it with
     study.prepare(study.read(path)).sections["wall1"].
@@ -124,11 +74,11 @@ def capture(
     The snapshot stores dimensions and actions, never Python code, callbacks,
     optimizer settings, warm starts or the states of a previous solution.
     """
-    if isinstance(model, ts.PreparedSection):
+    if isinstance(model, ts.Section):
         if tuple(cases) or loads or probes or jobs:
             raise ValueError("Supply a shell model for cases, loads, probes or jobs.")
         materials = {}
-        wall = _wall(model, materials)
+        wall = record(model, materials)
         result = parse(
             dict(
                 format="tensyl.study/v1",
@@ -149,18 +99,18 @@ def capture(
     materials, walls = {}, {}
 
     def key(section):
-        return _tag(_wall(section, materials), walls, "wall")
+        return _tag(record(section, materials), walls, "wall")
 
     parts = [
         dict(
             name=name,
             surface=_surface(shell.surface),
-            wall=key(shell.section),
+            wall=key(shell.wall),
             elements=shell.elements,
             cluster=shell.cluster,
             regions={
                 b.name: dict(
-                    wall=key(b.section),
+                    wall=key(b.wall),
                     count=b.count,
                     width=b.width,
                     span=b.span,

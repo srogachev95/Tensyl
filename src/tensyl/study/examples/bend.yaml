@@ -4,7 +4,9 @@ units: SI
 materials:
   metal: {E: 70000000000, nu: 0.33, density: 2700, alpha: 0.000023}
 walls:
-  skin: {kind: skin, material: metal, thickness: 0.010}
+  skin:
+    layers:
+      - {kind: sheet, material: metal, thickness: 0.01}
 parts:
   - name: tube
     surface: {kind: cylinder, radius: 1.2, length: 6.0}
@@ -28,4 +30,4 @@ jobs:
     case: bend
     stability: {through: 20}
     strength: true
-    wrt: [tube.thickness, load.0.scale]
+    wrt: [tube.skin_thickness, load.0.scale]

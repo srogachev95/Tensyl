@@ -38,13 +38,13 @@ for in, lbf, lbm and °F differences. Density is mass per volume for this
 static model. Supply angles in radians. Convert all values **before** writing
 the file. Labels never rescale a number.
 
-- Name `materials` and `walls`. A `skin` takes thickness and optional [offset](prepared-wall.md#keep-a-plate-face-flush-at-a-thickness-step). An `orthogrid`
-  takes its side, skin thickness, overall height and two sets of blade
-  dimensions. A `kind: section` wall stores a canonical cell or plate
-  stiffness in the study units. Older `kind: artifact` walls that embed
-  [version 3 records](external-workflows.md) remain readable. Any
-  length, force, mass and temperature labels there must agree with
-  the study units.
+- Name `materials` and `walls`. List the layers from inside to outside.
+  Each sheet names its material and thickness. A grid gives the clear
+  rib height, material and a list of ribs. Give each rib a width and
+  pitch measured normal to it. On a cylinder a meridional rib can take
+  `count` in place of pitch. Its spacing is $2\pi r / \mathrm{count}$.
+  Use radians for angles. A core takes thickness, `G13`, `G23` and
+  optional density. Use `kind: section` with `abd` for a supplied matrix.
 - List `parts` from start to end. Each gives a name, surface, wall name,
   element count and optional mesh grading. The surface kinds are
   `cylinder`, `head`, `cone`, `sphere`, `cap` and `arc`.
@@ -188,7 +188,7 @@ search or Polars table for every job that reached that point.
 
 `run.json()` writes `tensyl.result/v1`. It includes the normalized `input`,
 its SHA-256 over `spec.model_dump_json().encode("utf-8")`, the package
-version, units, matrices, capabilities, section warnings and model size.
+version, units, matrices, dimensions and model size.
 Use `study.parse(report["input"])` to replay the input. The digest describes
 the calculation requested. Store the source revision with any engineering
 record made from a development checkout.
@@ -287,7 +287,7 @@ from pathlib import Path
 from tensyl import study
 
 tank = study.prepare(study.parse(study.example("tank")))
-changed = tank.base.resize({"aft.thickness": 0.0035})
+changed = tank.base.resize({"aft.skin_thickness": 0.0035})
 drawing = study.capture(
     changed, id="heavier aft head", units="SI",
     cases=tank.cases.values(), probes=tank.probes,
@@ -318,31 +318,16 @@ import tensyl as ts
 from tensyl import study
 
 metal = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700.0)
-wall = ts.prepare(ts.Skin.laminate([ts.Ply(metal, 0.002)], offset=0.001))
+wall = ts.Wall(ts.Grid(0.02, metal, ts.Rib(0.002, 0.1)), ts.Sheet(0.002, metal))
 saved = study.capture(wall, id="barrel skin", units="SI")
 replayed = study.prepare(study.parse(saved.yaml())).sections["wall1"]
 assert replayed.layers == wall.layers
 ```
 
-Capture stores the physical dimensions for a skin or orthogrid. A
-custom cell or laminate goes into a `section` wall under the same
-study format. The optional `layers`, `profiles` and `thermal` next to
-`data` retain the physical inputs for recovery. A bare external workflow
-artifact carries only the mechanical information encoded there.
-A cell with known beam stiffness can give member forces while still
-lacking the profile needed for stress.
-
-Each layer includes its material, thickness, inward coordinate, angle
-in radians and label. Profiles follow the cell's member order. A null
-entry means the profile is unknown. The [same recovery checks](prepared-wall.md)
-verify that integrated layers reproduce A, B and D and that EA and EIy
-give the same modulus on a supplied homogeneous profile. Thermal forces
-and moments refer to one temperature increment in the section axes.
-If the constituent expansions determine these loads independently,
-the supplied values must agree. The `context` on a wall carries optional
-validity scales, with `flat` for an infinite minimum radius. A dimensional
-sweep keeps the explicitly supplied scales when you select a design.
-Review them if the intended wavelength or pitch changes.
+Capture writes the layers, datum and offset. Replaying those layers
+preserves the depths used to recover stresses. A supplied section
+keeps its matrix and any known shear, mass, thermal resultants per
+degree, pitch and height. It has no individual sheets or ribs to probe.
 
 ## Follow a load transfer or a turning point
 

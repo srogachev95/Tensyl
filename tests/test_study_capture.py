@@ -37,7 +37,7 @@ def test_capture_existing_drawings(name):
     for key, shell in replay.base.assembly.parts.items():
         p = original.base.assembly.parts[key]
         np.testing.assert_array_equal(shell.stations, p.stations)
-        np.testing.assert_array_equal(shell.section.abd, p.section.abd)
+        np.testing.assert_array_equal(shell.wall.abd, p.wall.abd)
     if original.coupled:
         assert original.model.orders == replay.model.orders
         assert original.model.angles == replay.model.angles
@@ -46,12 +46,12 @@ def test_capture_existing_drawings(name):
 
 def test_candidate_retains_independent_head_gauges_and_all_selected_cases():
     data = study.parse(study.example("tank")).model_dump()
-    data["walls"]["sheet"]["context"] = {"response_length": 0.55}
+    data["walls"]["sheet"]["offset"] = 0.0001
     job = data["jobs"]["gauges"]
     job.update(
         layout="product", cases=["fill", "external"], candidates=[5, 1], accuracy={"max_pairs": 5}
     )
-    job["dimensions"]["aft.thickness"] = [0.0035, 0.004]
+    job["dimensions"]["aft.skin_thickness"] = [0.0035, 0.004]
     bound = study.prepare(study.parse(data))
     shortlist = study.run(bound, jobs="gauges").report["jobs"]["gauges"]["rows"]
     frozen = bound.candidate("gauges", 5)
@@ -60,11 +60,11 @@ def test_candidate_retains_independent_head_gauges_and_all_selected_cases():
     assert len(frozen.walls) == 3 and len(frozen.materials) == 1
     result = study.run(study.parse(frozen.yaml()))
     assert result.report["status"] == "computed"
-    assert result.bound.base.assembly.parts["aft"].section.context.response_length == 0.55
+    assert result.bound.base.assembly.parts["aft"].wall.offset == 0.0001
     dims = result.bound.model.dimensions
     assert dims["barrel.skin_thickness"] == 0.0022
-    assert dims["aft.thickness"] == 0.004 and dims["forward.thickness"] == 0.003
-    assert bound.model.dimensions["aft.thickness"] == 0.003
+    assert dims["aft.skin_thickness"] == 0.004 and dims["forward.skin_thickness"] == 0.003
+    assert bound.model.dimensions["aft.skin_thickness"] == 0.003
     for row in shortlist[:2]:
         assert row["candidate"] == 5
         item = result.report["jobs"][row["case"]]
@@ -105,100 +105,58 @@ def test_capture_ring_and_reject_unmatched_actions():
 
 def _model(section):
     return ts.Assembly(
-        {"shell": ts.Shell(section=section, surface=ts.Cylinder(1.2, 3.5), elements=12)}
+        {"shell": ts.Shell(wall=section, surface=ts.Cylinder(1.2, 3.5), elements=12)}
     ).prepare(start=ts.Edge.clamped(), end=ts.Edge(), quadrature=6)
 
 
-def test_all_gallery_drawings_preserve_layer_and_member_profiles_in_solver():
-    import runpy
-    from pathlib import Path
-
-    gallery = runpy.run_path(
-        str(Path(__file__).parents[1] / "docs/examples/scripts/pattern_gallery.py")
-    )
+def test_supplied_section_keeps_resultants_and_rejects_member_probes():
+    source = study.prepare(study.parse(study.example("tank"))).sections["grid"]
+    m = _model(ts.Section(source.abd))
     case = ts.Case(name="compress", axial_force=-20000.0)
-    for pattern in gallery["build_patterns"]():
-        section = ts.prepare(
-            pattern.cell, context=ts.ValidityContext(min_radius=1.2, response_length=1.0)
-        )
-        model = _model(section)
-        original = model.solve(case)
-        drawing = study.capture(model, id=pattern.slug, units="SI", cases=[case])
-        run = study.run(study.parse(drawing.yaml()))
-        assert run.report["status"] == "computed"
-        solved = run.objects["compress"]
-        assert run.bound.base._mesh.quadrature == 6
-        state = solved.at("shell", u=0.5)
-        assert state.section.context == section.context
-        assert state.section.layers == section.layers
-        assert state.section.capabilities == section.capabilities
-        expected = original.at("shell", u=0.5)
-        np.testing.assert_allclose(state.ply_stress(), expected.ply_stress(), rtol=1e-11, atol=1e-6)
-        stresses = state.recover().axial_stress(fiber="inward")
-        for index, m in enumerate(pattern.cell.members):
-            c, s = np.cos(m.angle_rad), np.sin(m.angle_rad)
-            z = m.axial_eccentricity + m.section.profile.z_min
-            strain = expected.strain_at(z) @ [c * c, s * s, s * c]
-            assert stresses[index] == pytest.approx(70e9 * strain, rel=1e-10, abs=1e-6)
-        assert solved.stability(orders=range(5)).positive_definite
-
-
-def test_editing_profiles_or_layers_cannot_bypass_the_recovery_checks():
-    point = study.prepare(study.parse(study.example("tank"))).sections["grid"].cell
-    assert point is not None
-    wall = ts.prepare(point)
-    drawing = study.capture(_model(wall), id="import", units="SI")
-    for fn, match in [
-        (lambda d: d["layers"][0].update(inward=0.1), "do not reproduce"),
-        (lambda d: d["profiles"].pop(), "one profile"),
-        (lambda d: d["profiles"][0].update(area=1.0), "different moduli"),
-    ]:
-        data = drawing.model_dump()
-        fn(data["walls"]["wall1"])
-        with pytest.raises(ValueError, match=match):
-            study.prepare(study.parse(data))
+    doc = study.capture(m, id="import", units="SI", cases=[case])
+    state = study.prepare(study.parse(doc.yaml())).model.solve(case).at("shell", u=0.3)
+    np.testing.assert_allclose(
+        state.membrane_force, m.solve(case).at("shell", u=0.3).membrane_force
+    )
+    with pytest.raises(ts.MissingFeature):
+        state.rib_stress()
 
 
 def test_biased_laminate_preserves_thermal_recovery_and_offsets():
     mat = ts.OrthotropicPlyMaterial(125e9, 10e9, 4e9, 0.3, 5e9, 4e9, alpha1=2e-6, alpha2=18e-6)
-    plate = ts.laminate_plate(
-        [
-            ts.Ply.from_degrees(mat, 0.002, 42, "bias"),
-            ts.Ply(ts.IsotropicMaterial(70e9, 0.31, alpha=22e-6), 0.003),
-        ]
-    )
-    section = ts.prepare(
-        ts.shift_reference_surface(plate, 0.002), context=ts.ValidityContext(min_radius=np.inf)
+    section = ts.Wall(
+        ts.Sheet(0.002, mat, angle=np.deg2rad(42), name="bias"),
+        ts.Sheet(0.003, ts.IsotropicMaterial(70e9, 0.31, alpha=22e-6)),
+        offset=-0.002,
     )
     model = _model(section)
     case = ts.Case(name="cold", delta_temperature=-5.0)
     s = study.capture(model, id="mixed", units="SI", cases=[case])
     text = s.yaml()
-    assert "min_radius: flat" in text
+    assert "offset: -0.002" in text
     live = study.run(study.parse(text)).objects["cold"]
     np.testing.assert_allclose(
-        live.at("shell", u=0.4).ply_stress(axes="material"),
-        model.solve(case).at("shell", u=0.4).ply_stress(axes="material"),
+        live.at("shell", u=0.4).sheet_stress(axes="material"),
+        model.solve(case).at("shell", u=0.4).sheet_stress(axes="material"),
         rtol=2e-11,
         atol=1e-6,
     )
     bad = s.model_dump()
-    bad["walls"]["wall1"]["thermal"]["N_T"][1] += 1.0
-    with pytest.raises(ValueError, match="disagree"):
-        study.prepare(study.parse(bad))
+    bad["walls"]["wall1"]["thermal"] = [0.0] * 6
+    with pytest.raises(ValueError, match="thermal"):
+        study.parse(bad)
 
 
 def test_saved_skin_retains_ply_offsets_and_thermal_response():
     metal = ts.IsotropicMaterial(70e9, 0.3, alpha=23e-6, density=2700.0)
-    skin = ts.Skin.laminate([ts.Ply(metal, 0.001), ts.Ply(metal, 0.002)], offset=-0.0015)
-    section = ts.prepare(skin)
-    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=section, elements=4)
+    section = ts.Wall(ts.Sheet(0.001, metal), ts.Sheet(0.002, metal), offset=-0.0015)
+    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), wall=section, elements=4)
     m = ts.Assembly({"tube": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     case = ts.Case(name="heat", delta_temperature=15)
     stored = study.capture(m, id="ply", units="SI", cases=[case])
     replay = study.prepare(study.parse(stored.yaml())).model
 
     def stresses(model):
-        return model.solve(case).at("tube", u=0.5).ply_stress()
+        return model.solve(case).at("tube", u=0.5).sheet_stress()
 
     np.testing.assert_allclose(stresses(replay), stresses(m), atol=1e-6)

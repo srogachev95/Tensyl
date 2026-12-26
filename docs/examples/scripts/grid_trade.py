@@ -1,9 +1,9 @@
-"""Screen the same joined shell with every gallery pattern. All quantities are SI."""
+"""Screen the same joined shell with several straight rib patterns. All quantities are SI."""
 
 import argparse
-import runpy
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 import tensyl as ts
@@ -12,20 +12,27 @@ from tensyl import study
 
 def compare():
     """Use a common pressure envelope and mesh, with no requirement for shared rib labels."""
-    gallery = runpy.run_path(str(Path(__file__).with_name("pattern_gallery.py")))
-    patterns = gallery["build_patterns"]()
     tank = study.prepare(study.parse(study.example("tank")))
-    catalog = ts.SectionSweep([ts.prepare(p.cell) for p in patterns])
-    variants = tank.base.designs({"barrel": catalog})
+    metal = ts.IsotropicMaterial(70e9, 0.33, 2700.0)
+
+    def panel(angles):
+        ribs = [ts.Rib(0.002, 0.12, angle=np.deg2rad(a)) for a in angles]
+        return ts.Wall(ts.Grid(0.025, metal, *ribs), ts.Sheet(0.002, metal))
+
+    patterns = {
+        "orthogrid": tank.sections["grid"],
+        "diamond": panel([-45, 45]),
+        "triangle": panel([0, 60, -60]),
+        "braced": panel([0, 90, 45, -45]),
+    }
+    variants = tank.base.sweep({"barrel": list(patterns.values())})
     probes = {
         "hoop": ts.Probe("barrel", "N22", u=0.5),
         "skin": ts.Peak("barrel", "von_mises"),
         "rib": ts.Peak("barrel", "axial_stress"),
     }
     table = variants.solve(tank.cases.values(), probes=probes, orders=range(81), size=16)
-    labels = pl.DataFrame(
-        {"candidate": range(len(patterns)), "pattern": [p.slug for p in patterns]}
-    )
+    labels = pl.DataFrame({"candidate": range(len(patterns)), "pattern": list(patterns)})
     table = labels.join(table, on="candidate", validate="1:m").sort("candidate", "case")
     return table, variants, tank.cases, probes
 
@@ -54,7 +61,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Save the full table and one standalone study.")
     parser.add_argument(
-        "--pattern", default="kagome", help="Gallery slug for the standalone study."
+        "--pattern", default="triangle", help="Pattern name for the standalone study."
     )
     args = parser.parse_args()
     table, variants, cases, probes = compare()

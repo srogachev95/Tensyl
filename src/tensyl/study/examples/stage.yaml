@@ -4,15 +4,18 @@ units: SI
 materials:
   metal: {E: 70000000000, nu: 0.3, density: 2700}
 walls:
-  sheet: {kind: skin, material: metal, thickness: 0.010}
+  sheet:
+    layers:
+      - {kind: sheet, material: metal, thickness: 0.01}
   grid:
-    kind: orthogrid
-    material: metal
-    side: inward
-    skin_thickness: 0.008
-    total_height: 0.025
-    stringers: {width: 0.003, pitch: 0.08}
-    rings: {width: 0.003, pitch: 0.12}
+    layers:
+      - kind: grid
+        material: metal
+        height: 0.017
+        ribs:
+          - {name: stringer, width: 0.003, pitch: 0.08}
+          - {name: ring, width: 0.003, pitch: 0.12, angle: 1.5707963267948966}
+      - {kind: sheet, material: metal, thickness: 0.008}
 parts:
   - {name: skirt, surface: {kind: cylinder, radius: 1, length: 0.8}, wall: grid, elements: 6}
   - {name: aft, surface: {kind: head, radius: 1, depth: 0.5, end: start}, wall: sheet, elements: 10}

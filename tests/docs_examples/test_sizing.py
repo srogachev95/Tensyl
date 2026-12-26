@@ -38,7 +38,7 @@ def test_continuous_solution_keeps_counts_rechecks_both_constraints_and_flags_sc
     assert result.assembly.mass < base.assembly.mass
     for key in ("stringer_pitch", "ring_pitch"):
         assert result.dimensions["barrel." + key] == base.dimensions["barrel." + key]
-    assert result.dimensions["aft.thickness"] == result.dimensions["forward.thickness"]
+    assert result.dimensions["aft.skin_thickness"] == result.dimensions["forward.skin_thickness"]
     state, _, loss, peak = study["replay"](result.refine(2))
     # Wider order set, doubled mesh and more recovery samples. Both
     # limits should remain active, to sampling and search accuracy.
@@ -65,7 +65,9 @@ def test_mass_ordered_review_preserves_the_shorter_competing_wave(tmp_path):
     study["export"](tmp_path, trade, checks.row(1, named=True))
     saved = api.read(tmp_path / "candidate-290.yaml")
     model = api.prepare(saved)
-    assert model.model.dimensions["barrel.total_height"] == 0.03
+    assert sum(
+        model.model.dimensions[f"barrel.{k}"] for k in ("web_height", "skin_thickness")
+    ) == pytest.approx(0.03)
     import json
 
     job = json.loads((tmp_path / "candidate-290.json").read_text())["jobs"]["vacuum"]

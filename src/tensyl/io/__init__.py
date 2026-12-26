@@ -1,6 +1,5 @@
 """Solver-neutral external workflow serialization."""
 
-from tensyl.io.legacy import StoredGrid
 from tensyl.io.schema import (
     SCHEMA_NAME,
     SCHEMA_VERSION,
@@ -18,7 +17,6 @@ from tensyl.io.schema import (
 )
 
 __all__ = [
-    "StoredGrid",
     "SCHEMA_NAME",
     "SCHEMA_VERSION",
     "SchemaError",

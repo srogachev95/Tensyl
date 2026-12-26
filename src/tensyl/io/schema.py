@@ -6,13 +6,12 @@ import json
 from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Any, Literal, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import yaml
 from pydantic import (
     BaseModel,
-    BeforeValidator,
     ConfigDict,
     Field,
     ValidationError,
@@ -21,38 +20,13 @@ from pydantic import (
 )
 
 from tensyl._version import tensyl_version
-from tensyl.cells import (
-    BeamMember,
-    CanonicalUnitCell,
-    CellGeometry,
-    CellGeometryEdge,
-    CellNode,
-    CellVector,
-)
-from tensyl.core.constitutive import ABDStiffness
-from tensyl.core.conventions import Frame2D, StrainConvention
-from tensyl.core.thermal import ThermalResultants
-from tensyl.core.typing import FloatArray
-from tensyl.homogenizers import HomogenizationResult, ValidityReport
-from tensyl.io.legacy import PARAMETERS, StoredGrid
-from tensyl.sections import BeamSection
+from tensyl.io._wall import DrawingInput, SectionInput, record
+from tensyl.materials import IsotropicMaterial, OrthotropicPlyMaterial
+from tensyl.wall import Section, Wall
 
 SCHEMA_NAME = "tensyl.external_workflow"
-SCHEMA_VERSION = 3
-
-type SchemaName = Literal["tensyl.external_workflow"]
-type SchemaVersion = Literal[2, 3]
-type ArtifactType = Literal[
-    "abd_stiffness",
-    "homogenization_result",
-    "canonical_unit_cell",
-    "abd_atlas",
-    "thermal_resultants",
-]
-type WorkflowObject = (
-    ABDStiffness | HomogenizationResult | CanonicalUnitCell | StoredGrid | ThermalResultants
-)
-type HomogenizationSource = Literal["energy", "direct_ec", "rve", "imported"]
+SCHEMA_VERSION = 4
+type WorkflowObject = Section
 type PlainYaml = None | str | bool | int | float | list[PlainYaml] | dict[str, PlainYaml]
 
 
@@ -158,10 +132,6 @@ def _finite_matrix(value: Any, *, shape: tuple[int, int], path: str) -> list[lis
     ]
 
 
-def _as_array(values: Sequence[float] | Sequence[Sequence[float]]) -> FloatArray:
-    return np.array(values, dtype=np.float64)
-
-
 class ProducerSchema(_SchemaModel):
     name: str
     version: str
@@ -184,50 +154,23 @@ class FrameSchema(_SchemaModel):
     def _validate_vector(cls, value: Any) -> list[float]:
         return _finite_vector(value, length=3, path="frame vector")
 
-    @classmethod
-    def from_tensyl(cls, frame: Frame2D) -> FrameSchema:
-        return cls(
-            e1=frame.e1.tolist(),
-            e2=frame.e2.tolist(),
-            n=frame.n.tolist(),
-            label=frame.label,
-        )
-
-    def to_tensyl(self) -> Frame2D:
-        return Frame2D(
-            e1=_as_array(self.e1),
-            e2=_as_array(self.e2),
-            n=_as_array(self.n),
-            label=self.label,
-        )
+    @model_validator(mode="after")
+    def check_axes(self):
+        basis = np.array([self.e1, self.e2, self.n])
+        if np.linalg.det(basis) <= 0 or not np.allclose(
+            basis @ basis.T, np.eye(3), atol=1e-10, rtol=0
+        ):
+            raise ValueError("Expected a right-handed orthonormal frame.")
+        return self
 
 
 class StrainConventionSchema(_SchemaModel):
-    """Serialized generalized strain/resultant ordering and sign convention."""
-
-    membrane_order: tuple[str, str, str]
-    bending_order: tuple[str, str, str]
-    shear_order: tuple[str, str]
-    engineering_shear: bool
+    membrane_order: tuple[Literal["e11"], Literal["e22"], Literal["g12"]]
+    bending_order: tuple[Literal["k11"], Literal["k22"], Literal["k12"]]
+    shear_order: tuple[Literal["g13"], Literal["g23"]]
+    engineering_shear: Literal[True]
     reference_surface: str
-    normal_positive: str
-
-    @classmethod
-    def from_tensyl(cls, convention: StrainConvention) -> StrainConventionSchema:
-        return cls(
-            membrane_order=convention.membrane_order,
-            bending_order=convention.bending_order,
-            shear_order=convention.shear_order,
-            engineering_shear=convention.engineering_shear,
-            reference_surface=convention.reference_surface,
-            normal_positive=convention.normal_positive,
-        )
-
-    def to_tensyl(self) -> StrainConvention:
-        convention = StrainConvention(reference_surface=self.reference_surface)
-        if self != self.from_tensyl(convention):
-            raise ValueError("Unsupported ordering, engineering shear or normal direction.")
-        return convention
+    normal_positive: Literal["+n"]
 
 
 class ValidityReportSchema(_SchemaModel):
@@ -256,25 +199,6 @@ class ValidityReportSchema(_SchemaModel):
             str(key): _finite_float(item, path=f"coupling_ratios.{key}")
             for key, item in value.items()
         }
-
-    @classmethod
-    def from_tensyl(cls, validity: ValidityReport) -> ValidityReportSchema:
-        return cls(
-            h_over_R=validity.h_over_R,
-            p_over_R=validity.p_over_R,
-            p_over_L_response=validity.p_over_L_response,
-            coupling_ratios=dict(validity.coupling_ratios),
-            warnings=validity.warnings,
-        )
-
-    def to_tensyl(self) -> ValidityReport:
-        return ValidityReport(
-            h_over_R=self.h_over_R,
-            p_over_R=self.p_over_R,
-            p_over_L_response=self.p_over_L_response,
-            coupling_ratios=self.coupling_ratios,
-            warnings=self.warnings,
-        )
 
 
 class ABDStiffnessSchema(_SchemaModel):
@@ -305,37 +229,18 @@ class ABDStiffnessSchema(_SchemaModel):
         checked = _plain_yaml_mapping(value, path="metadata")
         return {} if checked is None else checked
 
-    @classmethod
-    def from_tensyl(cls, stiffness: ABDStiffness) -> ABDStiffnessSchema:
-        if stiffness.validity is not None and not isinstance(stiffness.validity, ValidityReport):
-            # Keep the external boundary explicit even for objects supplied
-            # by callers outside the typed constructor path.
-            msg = "validity must be None or a ValidityReport for schema export."
-            raise SchemaError(msg)
-        return cls(
-            tangent_c8=stiffness.C8.tolist(),
-            frame=FrameSchema.from_tensyl(stiffness.frame),
-            strain_convention=StrainConventionSchema.from_tensyl(stiffness.convention),
-            areal_mass=stiffness.areal_mass,
-            metadata=cast(
-                dict[str, PlainYaml], _plain_yaml_value(stiffness.metadata, path="metadata")
-            ),
-            validity=(
-                None
-                if stiffness.validity is None
-                else ValidityReportSchema.from_tensyl(stiffness.validity)
-            ),
-        )
+    def build(self) -> Section:
+        c = np.array(self.tangent_c8)
+        if not np.allclose(c, c.T, rtol=1e-12, atol=0) or c[:6, 6:].any():
+            raise ValueError("C8 must be symmetric with no shear coupling to ABD.")
+        shear = np.diag(c)[6:]
+        # A coupled shear law cannot be represented by two independent values.
+        if c[6, 7] or min(shear) <= 0:
+            shear = None
+        return Section(c[:6, :6], shear=shear, areal_mass=self.areal_mass)
 
-    def to_tensyl(self) -> ABDStiffness:
-        return ABDStiffness.from_tangent(
-            _as_array(self.tangent_c8),
-            frame=self.frame.to_tensyl(),
-            convention=self.strain_convention.to_tensyl(),
-            areal_mass=self.areal_mass,
-            metadata=self.metadata,
-            validity=None if self.validity is None else self.validity.to_tensyl(),
-        )
+
+type HomogenizationSource = Literal["energy", "direct_ec", "rve", "imported"]
 
 
 class HomogenizationResultSchema(_SchemaModel):
@@ -363,429 +268,83 @@ class HomogenizationResultSchema(_SchemaModel):
             raise ValueError(msg)
         return self
 
-    @classmethod
-    def from_tensyl(cls, result: HomogenizationResult) -> HomogenizationResultSchema:
-        return cls(
-            stiffness=ABDStiffnessSchema.from_tensyl(result.stiffness),
-            validity=ValidityReportSchema.from_tensyl(result.validity),
-            diagnostics=cast(
-                dict[str, PlainYaml],
-                _plain_yaml_value(result.diagnostics, path="diagnostics"),
-            ),
-            assumptions=result.assumptions,
-            source=result.source,
-        )
-
-    def to_tensyl(self) -> HomogenizationResult:
-        validity = self.validity.to_tensyl()
-        stiffness = self.stiffness.to_tensyl()
-        diagnostics = self.diagnostics.copy()
-        source = self.source
-        if source == "direct_ec" or source == "rve":
-            diagnostics["legacy_source"] = source
-            source = "imported"
-        return HomogenizationResult(
-            stiffness=stiffness.with_validity(validity),
-            validity=validity,
-            diagnostics=diagnostics,
-            assumptions=self.assumptions,
-            source=source,
-        )
-
-
-def _mechanics_number(value: Any) -> float:
-    return _finite_float(value, path="mechanics value")
-
-
-type MechanicsNumber = Annotated[float, BeforeValidator(_mechanics_number)]
-type Index = Annotated[int, Field(strict=True, ge=0)]
-
-
-class _MetadataSchema(_SchemaModel):
-    metadata: dict[str, PlainYaml]
-
-    @field_validator("metadata", mode="before")
-    @classmethod
-    def _validate_metadata(cls, value: Any) -> dict[str, PlainYaml]:
-        checked = _plain_yaml_mapping(value, path="metadata")
-        return {} if checked is None else checked
-
-
-class BeamSectionSchema(_MetadataSchema):
-    EA: MechanicsNumber
-    EIy: MechanicsNumber
-    EIz: MechanicsNumber
-    GJ: MechanicsNumber
-    kGAy: MechanicsNumber | None
-    kGAz: MechanicsNumber | None
-    EIyz: MechanicsNumber
-    mass_per_length: MechanicsNumber | None
-    thermal_expansion: MechanicsNumber | None
-
-    @classmethod
-    def from_tensyl(cls, section: BeamSection) -> BeamSectionSchema:
-        return cls(**{name: getattr(section, name) for name in cls.model_fields})
-
-    def to_tensyl(self) -> BeamSection:
-        return BeamSection(**self.model_dump())
-
-
-class BeamMemberSchema(_SchemaModel):
-    section: BeamSectionSchema
-    length: MechanicsNumber
-    angle_rad: MechanicsNumber
-    axial_eccentricity: MechanicsNumber
-    shear_eccentricity: MechanicsNumber
-    multiplicity: MechanicsNumber
-    label: str
-
-    @classmethod
-    def from_tensyl(cls, member: BeamMember) -> BeamMemberSchema:
-        values = {name: getattr(member, name) for name in cls.model_fields}
-        values["section"] = BeamSectionSchema.from_tensyl(member.section)
-        return cls(**values)
-
-    def to_tensyl(self) -> BeamMember:
-        return BeamMember(
-            section=self.section.to_tensyl(),
-            length=self.length,
-            angle_rad=self.angle_rad,
-            axial_eccentricity=self.axial_eccentricity,
-            shear_eccentricity=self.shear_eccentricity,
-            multiplicity=self.multiplicity,
-            label=self.label,
-        )
-
-
-class CellNodeSchema(_SchemaModel):
-    e1: MechanicsNumber
-    e2: MechanicsNumber
-    label: str
-
-
-class CellVectorSchema(_SchemaModel):
-    e1: MechanicsNumber
-    e2: MechanicsNumber
-
-
-class CellGeometryEdgeSchema(_SchemaModel):
-    start: Index
-    end: Index
-    family: str
-    label: str
-
-
-class CellGeometrySchema(_SchemaModel):
-    nodes: tuple[CellNodeSchema, ...]
-    edges: tuple[CellGeometryEdgeSchema, ...]
-    repeat_vectors: tuple[CellVectorSchema, CellVectorSchema]
-    boundary: tuple[Index, ...]
-
-    @classmethod
-    def from_tensyl(cls, geometry: CellGeometry) -> CellGeometrySchema:
-        return cls(
-            nodes=tuple(CellNodeSchema(e1=n.e1, e2=n.e2, label=n.label) for n in geometry.nodes),
-            edges=tuple(
-                CellGeometryEdgeSchema(start=e.start, end=e.end, family=e.family, label=e.label)
-                for e in geometry.edges
-            ),
-            repeat_vectors=(
-                CellVectorSchema(
-                    e1=geometry.repeat_vectors[0].e1, e2=geometry.repeat_vectors[0].e2
-                ),
-                CellVectorSchema(
-                    e1=geometry.repeat_vectors[1].e1, e2=geometry.repeat_vectors[1].e2
-                ),
-            ),
-            boundary=geometry.boundary,
-        )
-
-    def to_tensyl(self) -> CellGeometry:
-        return CellGeometry(
-            nodes=tuple(CellNode(**node.model_dump()) for node in self.nodes),
-            edges=tuple(CellGeometryEdge(**edge.model_dump()) for edge in self.edges),
-            repeat_vectors=(
-                CellVector(**self.repeat_vectors[0].model_dump()),
-                CellVector(**self.repeat_vectors[1].model_dump()),
-            ),
-            boundary=self.boundary,
-        )
-
-
-class CanonicalUnitCellSchema(_MetadataSchema):
-    area: MechanicsNumber
-    skin: ABDStiffnessSchema
-    members: tuple[BeamMemberSchema, ...]
-    frame: FrameSchema
-    strain_convention: StrainConventionSchema
-    geometry: CellGeometrySchema | None
-    family_pitches: tuple[MechanicsNumber, ...] = Field(default=(), exclude_if=lambda v: not v)
-
-    @classmethod
-    def from_tensyl(cls, cell: CanonicalUnitCell) -> CanonicalUnitCellSchema:
-        return cls(
-            area=cell.area,
-            family_pitches=cell.family_pitches,
-            skin=ABDStiffnessSchema.from_tensyl(cell.skin),
-            members=tuple(BeamMemberSchema.from_tensyl(m) for m in cell.members),
-            frame=FrameSchema.from_tensyl(cell.frame),
-            strain_convention=StrainConventionSchema.from_tensyl(cell.convention),
-            geometry=None
-            if cell.geometry is None
-            else CellGeometrySchema.from_tensyl(cell.geometry),
-            metadata=dict(cell.metadata),
-        )
-
-    def to_tensyl(self) -> CanonicalUnitCell:
-        pitches = self.family_pitches
-        # v3 originally stored independent-family spacing only in provenance.
-        # Reconstruct from the represented length, never from untrusted metadata values.
-        if (
-            "family_pitches" not in self.model_fields_set
-            and self.geometry is None
-            and self.metadata.get("source") == "stiffener_family_cell"
-        ):
-            pitches = tuple(self.area / m.length for m in self.members if m.length > 0)
-        return CanonicalUnitCell(
-            family_pitches=pitches,
-            area=self.area,
-            skin=self.skin.to_tensyl(),
-            members=tuple(m.to_tensyl() for m in self.members),
-            frame=self.frame.to_tensyl(),
-            convention=self.strain_convention.to_tensyl(),
-            geometry=None if self.geometry is None else self.geometry.to_tensyl(),
-            metadata=self.metadata,
-        )
-
-
-class SurfaceSchema(_SchemaModel):
-    """Finite built-in geometry parameters; no executable factories."""
-
-    kind: Literal[
-        "flat_plate", "cylinder", "sphere", "spherical_cap", "conical_frustum", "ellipsoid"
-    ]
-    parameters: dict[str, Any]
-
-    @model_validator(mode="after")
-    def _validate_parameters(self) -> SurfaceSchema:
-        expected = PARAMETERS[self.kind] | {"label"}
-        if set(self.parameters) != expected:
-            raise ValueError(f"Surface parameters for {self.kind} must be {sorted(expected)}.")
-        for name, value in self.parameters.items():
-            if name == "label":
-                if not isinstance(value, str):
-                    raise ValueError("Surface label must be a string.")
-            elif name in ("origin", "e1", "e2"):
-                _finite_vector(value, length=3, path=name)
-            elif value is None and self.kind == "cylinder" and name == "length":
-                continue
-            else:
-                if _finite_float(value, path=name) <= 0:
-                    raise ValueError("Surface dimensions must be positive.")
-                if name == "half_angle_rad" and value > np.pi:
-                    raise ValueError("Invalid half angle.")
-        return self
-
-
-class StoredGridSchema(_MetadataSchema):
-    surface: SurfaceSchema
-    u_values: tuple[MechanicsNumber, ...]
-    v_values: tuple[MechanicsNumber, ...]
-    stiffnesses: tuple[tuple[ABDStiffnessSchema, ...], ...]
-
-    @classmethod
-    def from_tensyl(cls, atlas: StoredGrid) -> StoredGridSchema:
-        return cls(
-            surface=SurfaceSchema.model_validate(atlas.surface),
-            u_values=atlas.u_values,
-            v_values=atlas.v_values,
-            stiffnesses=tuple(
-                tuple(ABDStiffnessSchema.from_tensyl(s) for s in row) for row in atlas.stiffnesses
-            ),
-            metadata=dict(atlas.metadata),
-        )
-
-    def to_tensyl(self) -> StoredGrid:
-        atlas = StoredGrid(
-            surface=self.surface.model_dump(),
-            u_values=self.u_values,
-            v_values=self.v_values,
-            stiffnesses=tuple(tuple(s.to_tensyl() for s in row) for row in self.stiffnesses),
-            metadata=self.metadata,
-        )
-        return atlas
-
-
-class ThermalResultantsSchema(_SchemaModel):
-    N_T: list[float]
-    M_T: list[float]
-    frame: FrameSchema
-    strain_convention: StrainConventionSchema
-
-    @field_validator("N_T", "M_T", mode="before")
-    @classmethod
-    def _validate_vector(cls, value: Any) -> list[float]:
-        return _finite_vector(value, length=3, path="thermal resultant")
-
-    @classmethod
-    def from_tensyl(cls, result: ThermalResultants) -> ThermalResultantsSchema:
-        return cls(
-            N_T=result.N_T.tolist(),
-            M_T=result.M_T.tolist(),
-            frame=FrameSchema.from_tensyl(result.frame),
-            strain_convention=StrainConventionSchema.from_tensyl(result.convention),
-        )
-
-    def to_tensyl(self) -> ThermalResultants:
-        return ThermalResultants(
-            _as_array(self.N_T),
-            _as_array(self.M_T),
-            self.frame.to_tensyl(),
-            self.strain_convention.to_tensyl(),
-        )
-
-
-type WorkflowPayload = (
-    ABDStiffnessSchema
-    | HomogenizationResultSchema
-    | CanonicalUnitCellSchema
-    | StoredGridSchema
-    | ThermalResultantsSchema
-)
-
 
 class ExternalWorkflowEnvelope(_SchemaModel):
-    """Versioned top-level envelope for solver-neutral workflow artifacts."""
-
-    schema_name: SchemaName
-    schema_version: SchemaVersion
-    artifact_type: ArtifactType
+    schema_name: Literal["tensyl.external_workflow"]
+    schema_version: Literal[2, 3, 4]
+    artifact_type: str
     producer: ProducerSchema
     units: dict[str, PlainYaml] | None = None
-    payload: WorkflowPayload
+    payload: dict[str, Any]
 
     @field_validator("units", mode="before")
     @classmethod
-    def _validate_units(cls, value: Any) -> dict[str, PlainYaml] | None:
+    def check_units(cls, value):
         return _plain_yaml_mapping(value, path="units")
 
-    @model_validator(mode="after")
-    def _validate_artifact_payload(self) -> ExternalWorkflowEnvelope:
-        expected = {
-            "abd_stiffness": ABDStiffnessSchema,
-            "homogenization_result": HomogenizationResultSchema,
-            "canonical_unit_cell": CanonicalUnitCellSchema,
-            "abd_atlas": StoredGridSchema,
-            "thermal_resultants": ThermalResultantsSchema,
-        }
-        if self.schema_version == 2 and self.artifact_type not in (
-            "abd_stiffness",
-            "homogenization_result",
-        ):
-            raise ValueError(
-                "Schema version 2 supports only stiffness and homogenization result artifacts."
-            )
-        if not isinstance(self.payload, expected[self.artifact_type]):
-            raise ValueError(
-                f"{self.artifact_type} artifact requires an "
-                f"{expected[self.artifact_type].__name__} payload."
-            )
-        return self
+    def build(self) -> Section:
+        kind = self.artifact_type
+        if self.schema_version < 4:
+            if kind == "abd_stiffness":
+                return ABDStiffnessSchema.model_validate(self.payload).build()
+            if kind == "homogenization_result":
+                return HomogenizationResultSchema.model_validate(self.payload).stiffness.build()
+            if kind in ("canonical_unit_cell", "abd_atlas"):
+                raise SchemaError("Open this file with Tensyl 0.4 and export its stiffness.")
+            if kind == "thermal_resultants":
+                raise SchemaError(
+                    "Open this file with Tensyl 0.4 and supply thermal loads per degree."
+                )
+        elif kind == "section":
+            return SectionInput.model_validate(self.payload).build()
+        elif kind == "wall":
+            fields = self.payload.copy()
+            data = fields.pop("materials", None)
+            if not isinstance(data, dict):
+                raise SchemaError("Supply the materials for the wall.")
+            materials = {}
+            for key, props in data.items():
+                if not isinstance(key, str) or not isinstance(props, dict):
+                    raise SchemaError("Each named material requires a mapping.")
+                material = OrthotropicPlyMaterial if "E1" in props else IsotropicMaterial
+                values: dict[str, Any] = {
+                    k: None if v is None else _finite_float(v, path=k) for k, v in props.items()
+                }
+                materials[key] = material(**values)
+            return DrawingInput.model_validate(fields).build(materials)
+        raise SchemaError(f"Unsupported artifact_type {kind!r} for version {self.schema_version}.")
 
-    @classmethod
-    def from_tensyl(
-        cls,
-        obj: WorkflowObject,
-        *,
-        units: Mapping[str, Any] | None = None,
-    ) -> ExternalWorkflowEnvelope:
-        if isinstance(obj, HomogenizationResult):
-            # Preserve the result envelope when it exists; exporting only the
-            # stiffness would orphan diagnostics and validity context.
-            artifact_type: ArtifactType = "homogenization_result"
-            payload: WorkflowPayload = HomogenizationResultSchema.from_tensyl(obj)
-        elif isinstance(obj, ABDStiffness):
-            artifact_type = "abd_stiffness"
-            payload = ABDStiffnessSchema.from_tensyl(obj)
-        elif isinstance(obj, CanonicalUnitCell):
-            artifact_type = "canonical_unit_cell"
-            payload = CanonicalUnitCellSchema.from_tensyl(obj)
-        elif isinstance(obj, StoredGrid):
-            artifact_type = "abd_atlas"
-            payload = StoredGridSchema.from_tensyl(obj)
-        elif isinstance(obj, ThermalResultants):
-            artifact_type = "thermal_resultants"
-            payload = ThermalResultantsSchema.from_tensyl(obj)
-        else:
-            msg = f"unsupported schema object type {type(obj).__name__!r}."
-            raise SchemaError(msg)
 
-        return cls(
+def to_schema(obj: WorkflowObject, *, units: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Write a scalar wall or supplied section. The units describe the numbers as given."""
+    if not isinstance(obj, Section):
+        raise SchemaError("Supply a Wall or Section.")
+    try:
+        materials = {}
+        data = record(obj, materials)
+        kind = "section"
+        if isinstance(obj, Wall):
+            kind = "wall"
+            data["materials"] = materials
+        return ExternalWorkflowEnvelope(
             schema_name=SCHEMA_NAME,
             schema_version=SCHEMA_VERSION,
-            artifact_type=artifact_type,
+            artifact_type=kind,
             producer=ProducerSchema.from_tensyl(),
             units=_plain_yaml_mapping(units, path="units"),
-            payload=payload,
-        )
-
-    def to_tensyl(self) -> WorkflowObject:
-        return self.payload.to_tensyl()
-
-
-def _model_dump(model: BaseModel) -> dict[str, Any]:
-    # JSON mode normalizes tuples and constrained values into plain containers
-    # before YAML or JSON serialization sees them.
-    return model.model_dump(mode="json")
-
-
-def to_schema(
-    obj: WorkflowObject,
-    *,
-    units: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Return a versioned solver-neutral schema payload.
-
-    Args:
-        obj: Stiffness, homogenization result, canonical cell, atlas, or thermal loads.
-        units: Optional plain mapping describing the unit system. Tensyl stores
-            these values as metadata; it does not convert units.
-
-    Returns:
-        Plain Python mapping compatible with JSON and safe YAML.
-
-    Raises:
-        SchemaError: If the object cannot be represented by the external
-            workflow schema.
-    """
-
-    try:
-        return _model_dump(ExternalWorkflowEnvelope.from_tensyl(obj, units=units))
-    except ValidationError as exc:
-        raise _validation_error(exc) from exc
-    except ValueError as exc:
+            payload=data,
+        ).model_dump(mode="json")
+    except (TypeError, ValueError) as exc:
         raise SchemaError(str(exc)) from exc
 
 
 def from_schema(payload: Mapping[str, Any]) -> WorkflowObject:
-    """Reconstruct a Tensyl object from a schema payload.
-
-    Args:
-        payload: Versioned external-workflow mapping.
-
-    Returns:
-        The stiffness, result, cell, atlas, or thermal loads described by the payload.
-
-    Raises:
-        SchemaError: If the payload is missing required fields, has unexpected
-            fields, or violates schema validation.
-    """
-
+    """Read a drawing, section or an earlier stiffness in its original local axes."""
     try:
-        return ExternalWorkflowEnvelope.model_validate(payload).to_tensyl()
+        return ExternalWorkflowEnvelope.model_validate(payload).build()
     except ValidationError as exc:
         raise _validation_error(exc) from exc
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         raise SchemaError(str(exc)) from exc
 
 
@@ -797,7 +356,7 @@ def to_yaml(
     """Serialize an object to a safe YAML string.
 
     Args:
-        obj: Stiffness, homogenization result, canonical cell, atlas, or thermal loads.
+        obj: A scalar wall or section.
         units: Optional plain mapping describing the unit system.
 
     Returns:
@@ -818,7 +377,7 @@ def to_json(
     """Serialize an object to deterministic JSON text.
 
     Args:
-        obj: Stiffness, homogenization result, canonical cell, atlas, or thermal loads.
+        obj: A scalar wall or section.
         units: Optional plain mapping describing the unit system.
 
     Returns:
@@ -842,7 +401,7 @@ def from_yaml(text: str) -> WorkflowObject:
         text: YAML text containing a versioned external-workflow mapping.
 
     Returns:
-        The stiffness, result, cell, atlas, or thermal loads described by the payload.
+        A wall or supplied section.
 
     Raises:
         SchemaError: If the YAML is invalid, unsafe, not a mapping, or fails
@@ -875,7 +434,7 @@ def from_json(text: str) -> WorkflowObject:
         text: JSON text containing a versioned external-workflow mapping.
 
     Returns:
-        The stiffness, result, cell, atlas, or thermal loads described by the payload.
+        A wall or supplied section.
 
     Raises:
         SchemaError: If the JSON is invalid, contains NaN or infinity, is not a
@@ -902,7 +461,7 @@ def write_yaml(
     """Write an object to a safe YAML file.
 
     Args:
-        obj: Stiffness, homogenization result, canonical cell, atlas, or thermal loads.
+        obj: A scalar wall or section.
         path: Destination file path.
         units: Optional plain mapping describing the unit system.
 
@@ -923,7 +482,7 @@ def write_json(
     """Write an object to a JSON file.
 
     Args:
-        obj: Stiffness, homogenization result, canonical cell, atlas, or thermal loads.
+        obj: A scalar wall or section.
         path: Destination file path.
         units: Optional plain mapping describing the unit system.
 
@@ -942,7 +501,7 @@ def read_yaml(path: str | PathLike[str]) -> WorkflowObject:
         path: Source YAML file path.
 
     Returns:
-        The stiffness, result, cell, atlas, or thermal loads described by the file.
+        A wall or supplied section.
 
     Raises:
         SchemaError: If the file contents fail YAML or schema validation.
@@ -959,7 +518,7 @@ def read_json(path: str | PathLike[str]) -> WorkflowObject:
         path: Source JSON file path.
 
     Returns:
-        The stiffness, result, cell, atlas, or thermal loads described by the file.
+        A wall or supplied section.
 
     Raises:
         SchemaError: If the file contents fail JSON or schema validation.

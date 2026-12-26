@@ -2,80 +2,35 @@
 
 ## Schema
 
-Every external-workflow artifact has:
+Use `tensyl.io` for a single section. The envelope records
+`schema_name: tensyl.external_workflow`, `schema_version: 4`, the
+`artifact_type`, producer name and version, optional units and a
+`payload`. Units are labels. Choose one consistent system before export.
 
-- `schema_name`;
-- `schema_version`;
-- `artifact_type`;
-- `producer`;
-- `units`;
-- `payload`.
+- A `wall` holds named material properties, ordered `layers`, `datum` and
+  `offset`. Each layer follows the [study format](../user-guide/studies.md).
+  Use pitch here because a standalone file has no shell radius.
+- A `section` holds `kind: section` and a symmetric six by six `abd`.
+  Optional fields are `shear` and `pitch` in axis order, `areal_mass`,
+  `height` and six `thermal` resultants per degree. A missing value stays
+  unknown. Supply explicit zeros when the expansion vanishes.
 
-Schema **version 3** supports:
-
-| Artifact type | Reconstructed object | Preserved inputs |
-| --- | --- | --- |
-| `abd_stiffness` | `ABDStiffness` | Tangent, frame, convention, mass, metadata, validity |
-| `homogenization_result` | `HomogenizationResult` | Stiffness plus diagnostics and assumptions |
-| `canonical_unit_cell` | `CanonicalUnitCell` | Skin, area, members and full beam sections, offsets, multiplicity, frame, drawing, metadata |
-| `abd_atlas` | `StoredGrid` | Built-in surface definition, coordinate grids, stiffness samples, metadata |
-| `thermal_resultants` | `ThermalResultants` | N_T and M_T per temperature increment, frame and convention |
-
-The canonical stiffness payload is the $8\times8$ `tangent_c8` operator. ABD and
-transverse-shear blocks are reconstructed from that canonical tangent on load.
-
-Malformed payloads raise `SchemaError`. Loading cells and atlases runs their
-normal constructors, so positive dimensions, valid indices, compatible frames,
-consistent conventions, increasing grids, and rectangular sample shape remain
-mandatory. Mechanics numbers must be finite numbers, not booleans or numeric
-strings. If an atlas carries a `sample_digest`, it must match the restored
-samples. This is a numeric consistency check, not a digital signature.
-
-Older results marked `rve` or `direct_ec` load as `imported`. The original
-method remains in `diagnostics["legacy_source"]`. The reader checks every
-strain component, the engineering shear flag and the positive normal against
-the [fixed conventions](../theory/conventions.md). Only the name of the
-reference surface varies.
+The first three components are 11, 22 and engineering 12, followed by
+the corresponding bending terms. The normal points outward. Files
+describe one drawing. Select an array row with `wall.take(i)` first.
 
 ## Migration from Version 2
 
-The readers still accept version 2 stiffness and homogenization-result
-artifacts. Their numerical meaning is unchanged. All writers now emit version
-3, including when re-exporting a v2 artifact. Version 2 cannot claim one of the
-new artifact types, and other versions are refused. Downstream readers should
-accept v3 before consuming newly written files. The package version remains
-independent of this schema version; the validation campaign schemas have their
-own names and versions.
+Version 2 and 3 stiffnesses and homogenization results import as
+`Section`. The reader checks ordering, frame, symmetry and coupling,
+then retains the local ABD block and mass at the original datum.
+It keeps shear only for two positive, independent directions.
+Preserve the old file for frame orientation, diagnostics, validity
+and provenance. An isolated thermal load is insufficient to define
+a section. Read it with 0.4 and establish the load per degree.
 
 ## Cell Inputs and Sampled Atlases
 
-Save the canonical inputs alongside a result when you need to repeat its
-homogenization. For example, after building `cell`:
-
-```python
-from tensyl import CanonicalUnitCell, EnergyHomogenizer
-from tensyl.io import from_json, to_json
-
-saved = to_json(cell)
-restored = from_json(saved)
-assert isinstance(restored, CanonicalUnitCell)
-recomputed = EnergyHomogenizer().compute(restored)
-```
-
-Independent stiffener families carry one normal pitch per member in
-`family_pitches`. The reader of an older family cell recovers each pitch
-from the represented area divided by the member length. A drawn cell uses
-its repeat vectors. Changes to descriptive metadata leave the calculated
-scale separation unchanged.
-
-The artifact stores the resolved skin and beam properties used in the solve.
-It does not serialize a Python factory or reconstruct the original material
-layup or named-builder arguments. Member thermal expansion is preserved; skin
-thermal loads remain a separate `thermal_resultants` artifact.
-
-The version 3 reader returns a `tensyl.io.StoredGrid` for an archived
-`abd_atlas`. Read `stiffnesses[i][j]` at the original `u_values[i]` and
-`v_values[j]`. The original chart parameters remain in `surface`. These
-coordinates predate the [meridian convention](../user-guide/geometry.md).
-The reader checks the original frames and sample digest before handing
-back the data. It does not interpolate or create new samples.
+Open old cells and stored grids with Tensyl 0.4 and export their
+stiffnesses. Keep a record of the coordinates of each grid sample.
+To recover stresses, [draw the layers](../user-guide/prepared-wall.md).

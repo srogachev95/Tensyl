@@ -145,6 +145,17 @@ in the case's `actions`.
 
 ## Reuse a drawing on a different profile
 
+Use the [same wall layers](studies.md#carry-a-custom-grid-into-a-study)
+as in a section study. In a stage drawing, any layer thickness, rib
+height, width, pitch, torsion constant `GJ` or wall offset can be a table
+of `[u, value]` pairs. Cover the part with increasing stations. Tensyl
+interpolates linearly. A meridional rib count uses the local radius at
+each station. For heat flow along the surface each sheet contributes
+its thickness times its rotated conductivity and each rib contributes
+only along its length, weighted by width over pitch. A shear core
+contributes no in-plane conductance in this model.
+
+
 ```python
 from tensyl import study
 

@@ -13,18 +13,18 @@ materials:
     limits: {yield: [[90, 290e6], [290, 240e6]]}
     conductivity: 120
 walls:
-  sheet: {kind: skin, material: alloy, dimensions: {thickness: 0.012}}
+  sheet:
+    layers:
+      - {kind: sheet, material: alloy, thickness: 0.012}
   grid:
-    kind: orthogrid
-    material: alloy
-    side: outward
-    stringer_count: 48
-    dimensions:
-      skin_thickness: [[0, 0.009], [1, 0.011]]
-      total_height: 0.025
-      stringer_width: 0.004
-      ring_width: 0.004
-      ring_pitch: 0.1
+    layers:
+      - {kind: sheet, material: alloy, thickness: [[0, 0.009], [1, 0.011]]}
+      - kind: grid
+        material: alloy
+        height: [[0, 0.016], [1, 0.014]]
+        ribs:
+          - {name: stringer, width: 0.004, count: 48}
+          - {name: ring, width: 0.004, pitch: 0.1, angle: 1.5707963267948966}
 parts:
   aft:
     surface: {kind: head, radius: 1, depth: 0.6, end: start}

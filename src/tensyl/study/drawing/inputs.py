@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import Field, NonNegativeFloat, PositiveFloat, PositiveInt, model_validator
 
+from tensyl.io._wall import DrawingInput, SectionInput
 from tensyl.study.schema import Arc, Cap, Cone, Cylinder, Head, Name, Sphere, _Dumper, _Spec
 
 type Point = Annotated[list[float], Field(min_length=2, max_length=2)]
@@ -58,19 +59,7 @@ class Material(_Spec):
         return self
 
 
-class Layer(_Spec):
-    material: Name
-    thickness: PositiveFloat
-    angle: float = 0.0
-
-
-class Wall(_Spec):
-    kind: Literal["skin", "orthogrid", "laminate"]
-    material: Name | None = None
-    layers: list[Layer] = []
-    dimensions: dict[Name, Value] = {}
-    stringer_count: PositiveInt | None = None
-    side: Literal["inward", "outward"] = "inward"
+type Wall = DrawingInput | SectionInput
 
 
 class Station(_Spec):

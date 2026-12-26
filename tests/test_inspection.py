@@ -54,12 +54,7 @@ def test_sampling_preserves_member_fields_one_sided_limits_and_mode_phases(tmp_p
     assert key not in aft["values"]
     assert barrel["x"][0] == aft["x"][-1]
     assert barrel["u"][3] == barrel["u"][4]
-    expected = (
-        run.objects["service"]
-        .sample("barrel")
-        .recover()
-        .axial_stress(member="stringer", fiber="inward")
-    )
+    expected = run.objects["service"].sample("barrel").rib_stress()[..., 0, 0]
     values = array(barrel["values"][key])
     np.testing.assert_array_equal(values, expected.ravel())
     assert values[3] != values[4]
