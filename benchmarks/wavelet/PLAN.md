@@ -445,7 +445,9 @@ $$
   next rejected or untested group. A budget stop leaves that reading open.
   The [moving peak comparison](EVIDENCE.md#where-is-the-largest-compression)
   now tests both fields at each competing station on two reporting
-  grids. The nominal end forces still require a separate check.
+  grids. [Shorter elements at both ends](EVIDENCE.md#what-can-we-report-at-the-cut)
+  settled the section averages on both nominal cylinders. Raising
+  both degrees still changed the corner forces by more than 4%.
 
 Give the analyst control through `Accuracy` and the requested probes.
 Keep the existing meaning of a fixed mesh and fixed orders. Add separate

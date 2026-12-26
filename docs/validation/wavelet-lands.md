@@ -866,6 +866,16 @@ on inward Design 1 were still 1.21% on the land and 1.47% in the
 panel. Both exceed the 0.5% target. The midspan checks above give
 no basis for quoting a peak at the end of this seam.
 
+For the section average I kept the pressure and cap thrust at zero,
+integrated the axial force on both cuts and compared with the applied
+−1,000 kip. The start reaction including the applied pair was
++1,000 kip. With shorter elements at both ends, 192 elements inward
+and 384 outward brought the cut imbalance below 1 lbf. The mean
+land force at the start was −3,138.82 lbf/in inward and −3,122.21
+lbf/in outward. Both means, the panel means and pickup changed by
+less than 0.16% in the final comparisons. Raising the two local degrees
+together still changed the point force at the corner by over 4%.
+
 ### Could the polynomial degrees hide a lower load?
 
 After the length and harmonic checks, keep the final meridian and

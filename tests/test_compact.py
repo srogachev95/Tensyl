@@ -762,6 +762,26 @@ def test_refine_reporting_grid_inside_a_narrow_strip(study):
     assert value == pytest.approx(where(state))
 
 
+def test_end_force_checks_distinguish_section_averages_from_the_corner(study):
+    from benchmarks.wavelet.end_force import assess, measure
+
+    base = study.drawing(study.Case(elements=48)).remesh(cluster={"wall": "both"})
+    radius = base._mesh.reference[0, 0, 0]
+    row = measure(base, 2 / radius, 36, study.Fit(reflect=True))
+    assert row["start"] == pytest.approx(1e6, rel=1e-6)
+    assert row["sections"] == pytest.approx([-1e6, -1e6], rel=2e-5)
+    assert row["means"][:3] == pytest.approx(row["means"][3:], rel=1e-6)
+    assert row["corners"][:4] == pytest.approx(row["corners"][4:], rel=1e-6)
+    assert row["quadrature"] < 1e-6
+    passing = dict(row, imbalance=1e-7, change=dict(means=1e-4, corners=1e-4))
+    degree = dict(passing, change=dict(means=1e-3, corners=0.04))
+    history = [row, passing, passing]
+    checks = assess(history, [degree])
+    assert checks["means"] and not checks["corners"]
+    assert not assess(history, [dict(degree, imbalance=2e-6)])["means"]
+    assert not assess(history, [dict(degree, quadrature=2e-6)])["means"]
+
+
 def test_separate_polynomial_and_reach_checks(study):
     import json
     from dataclasses import replace

@@ -512,6 +512,32 @@ at competing sites were 0.0084% and 0.0863%. The sampled minima
 were −1,476.99 and −1,810.85 lbf/in. A converged finite grid cannot
 settle whether the continuum has a singularity at the end of a seam.
 
+### What can we report at the cut?
+
+I [checked the two cuts separately](results/fold/ends.jsonl) under
+the same −1,000 kip axial pair. The start cut carries +1,000 kip.
+The [static calculation](end_force.py) records the signed integral,
+the mean force per unit width on the land and the panel, their ratio
+and both edge limits. No eigenvalue enters this comparison.
+
+With uniform spacing, the largest cut imbalance at 384 elements
+was 29.2 lbf inward and 30.0 lbf outward, rounded up. The target
+is 1 lbf. I repeated the doublings with shorter elements at both
+ends. Require two successive changes within 0.5%, with the two
+latest meshes in balance. Repeat orders 42 and 48 on those meshes
+and all seven local checks on the last one. For the section
+integral I compared quadrature orders of at least 36 and 72.
+
+| Design 1 | Elements | Mean land N11 (lbf/in) | Mean panel N11 (lbf/in) | Largest change in means or pickup | Largest corner change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Inward | 192 | −3,138.82 | −1,413.28 | 0.143% | 4.15% |
+| Outward | 384 | −3,122.21 | −1,413.89 | 0.158% | 4.33% |
+
+The means shown are at the start. The changes include both ends.
+Raising the two degrees together from 6/7 to 8/9 exposed both
+corner discrepancies. Use the averages for this comparison. The
+force per inch where the weld reaches the cut remains unresolved.
+
 ### Do the local degree and reach change the answer?
 
 On each selected meridian and Fourier order I [repeated the
@@ -1744,6 +1770,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.polynomials
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials cubic
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials peaks
+uv run --locked --extra solver python -m benchmarks.wavelet.end_force
 uv run --locked --extra solver python -m benchmarks.wavelet.finite_check
 uv run --locked --extra solver python -m benchmarks.wavelet.seam
 for load in heated twist bend
