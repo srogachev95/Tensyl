@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 AL = ts.IsotropicMaterial(70e9, 0.33, density=2700, alpha=23.0e-6)
 GRID = ts.prepare(
     ts.Orthogrid(

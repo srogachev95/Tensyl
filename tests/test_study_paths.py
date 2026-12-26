@@ -7,7 +7,7 @@ import pytest
 
 from tensyl import study
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def test_land_drawing_reaction_grids_and_trial_orders():

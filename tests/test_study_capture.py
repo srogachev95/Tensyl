@@ -10,7 +10,7 @@ import tensyl as ts
 from tensyl import study
 from tensyl.study.cli import main
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 @pytest.mark.parametrize("name", ["tank", "cap", "bend", "lands", "hydrostatic"])

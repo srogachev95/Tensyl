@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def models(scale=1.0, contrast=1.0):

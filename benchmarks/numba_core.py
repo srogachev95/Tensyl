@@ -148,6 +148,7 @@ def measure(case):
     warm = median(times[1:])
     return dict(
         case=case,
+        **({"liquid_level": "fixed_level"} if case in STAGES else {}),
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         first_seconds=times[0],
         warm_seconds=warm,
@@ -158,7 +159,7 @@ def measure(case):
         threads=int(os.environ["NUMBA_NUM_THREADS"]),
         versions={
             name: version(name)
-            for name in ("numpy", "scipy", "polars", "jax", "numba")
+            for name in ("numpy", "scipy", "polars", "numba", "llvmlite")
             if name in sys.modules
         },
     )

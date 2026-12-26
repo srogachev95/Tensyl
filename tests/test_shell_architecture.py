@@ -108,7 +108,7 @@ def test_shell_boundaries():
 
 def test_local_imports_only_defer_optional_solver_dependencies():
     # The base install exposes drawings, accuracy controls and strength queries.
-    # Their implementations need JAX or SciPy only when a calculation starts.
+    # Their implementations need Numba or SciPy only when a calculation starts.
     deferred = {
         "assembly": {"model"},
         "analysis.accuracy": {
@@ -127,7 +127,7 @@ def test_local_imports_only_defer_optional_solver_dependencies():
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for module, name in imports(node, package):
-                if module.partition(".")[0] in {"jax", "polars", "scipy"}:
+                if module.partition(".")[0] in {"numba", "polars", "scipy"}:
                     continue
                 target = module.removeprefix("tensyl.shells.")
                 allowed = deferred.get(source, set())

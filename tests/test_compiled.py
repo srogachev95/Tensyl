@@ -9,11 +9,13 @@ from pathlib import Path
 import pytest
 
 
-def test_base_import_does_not_load_numba():
-    subprocess.run(
-        [sys.executable, "-c", "import sys, tensyl; assert 'numba' not in sys.modules"],
-        check=True,
-    )
+def test_base_import_does_not_load_solver_dependencies():
+    script = """
+import sys, tensyl
+loaded = {"numba", "scipy", "polars", "jax"}.intersection(sys.modules)
+assert not loaded, loaded
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
 
 
 def test_concurrent_python_threads_share_the_pool(tmp_path):

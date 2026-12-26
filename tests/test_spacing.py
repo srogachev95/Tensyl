@@ -9,7 +9,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs/examples/scripts/sensitivity.py"
 AL = ts.IsotropicMaterial(70e9, 0.3, density=2700)

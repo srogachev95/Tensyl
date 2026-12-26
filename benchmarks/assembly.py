@@ -5,7 +5,7 @@ import sys
 from statistics import median
 from time import perf_counter
 
-import jax
+import numba
 import numpy as np
 import scipy
 
@@ -138,9 +138,9 @@ if __name__ == "__main__":
         np.__version__,
         "SciPy",
         scipy.__version__,
-        "JAX",
-        jax.__version__,
-        jax.default_backend(),
+        "Numba",
+        numba.__version__,
+        numba.get_num_threads(),
     )
     run(8, 256, 64)
     run(40, 64, 32)

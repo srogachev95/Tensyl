@@ -18,6 +18,11 @@ const unitScales = {
 const number = (v, d = 5) => (Number.isFinite(v) ? String(Number(v.toPrecision(d))) : "—");
 const degrees = (t) => number((t * 360) / TAU, 5) + "°";
 const words = (text) => text.replaceAll("_", " ");
+function modeOrder(view, short = false) {
+  if (view.order == null) return "Edge-only mode";
+  if (short) return (view.coupled ? "dominant " : "") + "n = " + view.order;
+  return (view.coupled ? "Dominant order " : "Order ") + view.order;
+}
 function node(tag, text, parent) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -246,7 +251,7 @@ function choose(index) {
   let label;
   const c = view.case;
   if (mode) {
-    label = (view.coupled ? "Dominant order " : "Order ") + view.order + " · " + words(view.search);
+    label = modeOrder(view) + " · " + words(view.search);
     $("sub").textContent =
       (view.method === "frozen"
         ? "Frozen prestress"
@@ -969,7 +974,7 @@ if (source.views.length) {
       v.name +
       (v.at ? " · " + v.at : "") +
       (v.governing ? " · governing" : "") +
-      (v.kind === "mode" ? " · " + (v.coupled ? "dominant " : "") + "n = " + v.order : "");
+      (v.kind === "mode" ? " · " + modeOrder(v, true) : "");
     const button = node("button", label, $("cases"));
     button.onclick = () => choose(index);
   }

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 pytest.importorskip("polars")
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "docs/examples/scripts/tank.py"

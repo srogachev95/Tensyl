@@ -9,7 +9,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 from tensyl.shells.analysis.continuation import _border
 
 

@@ -1393,7 +1393,6 @@ dependencies = [
 
 [package.optional-dependencies]
 solver = [
-    { name = "jax" },
     { name = "numba" },
     { name = "numpy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "polars" },
@@ -1418,7 +1417,6 @@ reference = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jax", marker = "extra == 'solver'", specifier = ">=0.8.0" },
     { name = "numba", marker = "extra == 'solver'", specifier = ">=0.68" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "numpy", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'solver'", specifier = ">=2.3.5" },

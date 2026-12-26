@@ -29,7 +29,7 @@ def test_replay_section_input_without_solver():
 
 
 def test_section_response_buckling_and_replayable_rows():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     data = study.parse(study.example()).model_dump()
     data["jobs"]["vacuum"]["mode_shapes"] = True
     run = study.run(study.parse(data))
@@ -85,7 +85,7 @@ def test_section_response_buckling_and_replayable_rows():
 
 
 def test_preserve_successful_answers_and_following_jobs_on_analysis_failure():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     data = study.parse(study.example()).model_dump()
     data["jobs"]["service"].update(wrt=["unknown"])
     data["jobs"]["gauges"]["dimensions"]["barrel.skin_thickness"][0] = 0.04
@@ -101,7 +101,7 @@ def test_preserve_successful_answers_and_following_jobs_on_analysis_failure():
 
 
 def test_coupled_study_rechecks_wider_orders():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     spec = study.parse(study.example("bend"))
     run = study.run(spec, jobs="combined")
     job = json.loads(run.json())["jobs"]["combined"]

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 
 study = runpy.run_path(str(Path(__file__).parents[2] / "docs/examples/scripts/sizing.py"))

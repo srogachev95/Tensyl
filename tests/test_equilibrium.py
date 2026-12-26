@@ -9,7 +9,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 AL = ts.IsotropicMaterial(10.6e6, 0.33, density=0.102, alpha=1.0e-5)
 SKIN = ts.prepare(ts.Skin(thickness=0.2, material=AL))
 R = 165.0

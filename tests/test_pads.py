@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def test_narrow_pad_gram_and_applied_work():

@@ -8,6 +8,17 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- The shell solver uses Numba, SciPy and Polars. JAX is needed only
+  for the independent test calculations. Allow for compilation on
+  the first solve and keep the compiled cache between runs.
+- Check the lowest work ratio by factoring each cyclic family where
+  its bands fit in memory. Read the mode residual and the equilibrium
+  error alongside the bound. A mode carried entirely by land edges
+  has no dominant ordinary Fourier order.
+- Correct angular integration and transfer of the equilibrium on
+  tapered shells with fixed edge enrichment. Recheck earlier results
+  for these shells. The sign, critical order and load can be affected.
+
 - Set a partial stage fill with `Fill(level=..., density=..., ullage_pressure=...)`.
   The level is an axial station fixed throughout the analysis. Remove
   `fill_control` from Python and study cases and replace `mass`, `volume`

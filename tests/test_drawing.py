@@ -5,7 +5,7 @@ import pytest
 
 from tensyl.study.drawing import Drawing
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def barrel(**changes):

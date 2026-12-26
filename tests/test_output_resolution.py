@@ -7,7 +7,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 from tests.test_accuracy import models
 
 

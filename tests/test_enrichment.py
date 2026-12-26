@@ -8,7 +8,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs/examples/scripts/enrich.py"
 

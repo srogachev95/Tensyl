@@ -63,7 +63,7 @@ def _parser():
 
 def _doctor():
     versions = {}
-    for package in ("numpy", "pyyaml", "pydantic", "scipy", "jax", "polars"):
+    for package in ("numpy", "pyyaml", "pydantic", "scipy", "numba", "polars"):
         try:
             versions[package] = metadata.version(package)
         except metadata.PackageNotFoundError:
@@ -119,6 +119,10 @@ def _batch(args):
             if data["status"] != "computed":
                 code = 1
     return code
+
+
+def _dominant(order, label="Dominant order"):
+    return "Edge-only mode" if order is None else f"{label} {order}"
 
 
 def _summary(data):
@@ -182,7 +186,8 @@ def _summary(data):
             c = job["linear_buckling"]
             lines.append(
                 f"  Frozen {c['status']}    factor {c['factor']}    "
-                f"dominant order {c['dominant_order']}    {c['quality']}    {c['action']}"
+                f"{_dominant(c['dominant_order'], 'dominant order')}    "
+                f"{c['quality']}    {c['action']}"
             )
         if "termination" in job:
             lines.append(f"  Path {job['termination']}    {len(job.get('points', []))} equilibria")
@@ -205,7 +210,7 @@ def _summary(data):
                 )
             for row in c.get("families", []):
                 lines.append(
-                    f"  Family {row['family']}    order {row['dominant_order']}    "
+                    f"  Family {row['family']}    {_dominant(row['dominant_order'], 'order')}    "
                     f"work ratio {row['ratio']:.6g}" + ("    governing" if row["governing"] else "")
                 )
         if "search" in job:
@@ -213,7 +218,7 @@ def _summary(data):
             if job.get("factor") is not None:
                 lines.append(f"  Factor {job['factor']:.8g}")
             if "upper_check" in job:
-                lines.append(f"  Dominant order {job['upper_check']['dominant_order']}")
+                lines.append(f"  {_dominant(job['upper_check']['dominant_order'])}")
             for mode in job.get("modes", []):
                 lines.append(f"  Order {mode['order']}    residual {mode['residual']:.3g}")
             if "competition_limit" in job:

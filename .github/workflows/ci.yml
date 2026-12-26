@@ -26,7 +26,7 @@ jobs:
         run: python -m pip install --upgrade uv
 
       - name: Install dependencies
-        run: uv sync --dev --extra solver --locked
+        run: uv sync --dev --extra solver --group reference --locked
 
       - name: Ruff lint
         run: uv run ruff check .
@@ -35,10 +35,10 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Type check
-        run: uv run ty check
+        run: uv run --locked --extra solver --group reference ty check
 
       - name: Test
-        run: uv run --locked --extra solver pytest
+        run: uv run --locked --extra solver --group reference pytest
 
       - name: Build docs
         run: uv run mkdocs build --strict
@@ -66,10 +66,10 @@ jobs:
         run: python -m pip install --upgrade uv
 
       - name: Install dependencies
-        run: uv sync --dev --extra solver --locked --python ${{ matrix.python-version }}
+        run: uv sync --dev --extra solver --group reference --locked --python ${{ matrix.python-version }}
 
       - name: Test
-        run: uv run --locked --extra solver --python ${{ matrix.python-version }} pytest
+        run: uv run --locked --extra solver --group reference --python ${{ matrix.python-version }} pytest
 
   package:
     name: Package
@@ -116,6 +116,7 @@ jobs:
           PY
           /tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py
           uv pip install --python /tmp/tensyl-wheel-smoke/bin/python "$(realpath dist/tensyl-*.whl)[solver]"
+          /tmp/tensyl-wheel-smoke/bin/python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
           /tmp/tensyl-wheel-smoke/bin/python scripts/check_study_install.py --solver
 
       - name: Upload distributions

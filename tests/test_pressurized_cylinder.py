@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 bench = runpy.run_path(str(Path(__file__).parents[1] / "benchmarks/pressurized_cylinder.py"))
 
 

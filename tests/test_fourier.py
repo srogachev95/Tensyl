@@ -6,7 +6,7 @@ import pytest
 import tensyl as ts
 from tensyl.shells.element.kinematics import measures
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def sphere(n=48):

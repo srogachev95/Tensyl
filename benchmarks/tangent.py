@@ -34,15 +34,12 @@ if __name__ == "__main__":
         direct, x = timing(op, v)
         op.prepare()
         assert op._action is not None
-        op._action.main.H.block_until_ready()
         times = []
         for _ in range(5):
             op._action = None
             t = perf_counter()
             op.prepare()
             assert op._action is not None
-            op._action.main.H.block_until_ready()
-            op._action.strips[0][1].H.block_until_ready()
             times.append(perf_counter() - t)
         cached, y = timing(op, v)
         print(

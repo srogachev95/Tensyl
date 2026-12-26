@@ -82,7 +82,7 @@ def test_section_names_are_available_by_module_and_explicit_import():
 
 
 def test_public_shell_types_resolve():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     for name in tensyl.shells.__all__:
         assert getattr(tensyl.shells, name).__name__ == name
     assert tensyl.Model is tensyl.shells.Model

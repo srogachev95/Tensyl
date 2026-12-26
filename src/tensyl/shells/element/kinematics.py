@@ -21,8 +21,8 @@ def measures(field, reference, *, xp=np):
     optional fifth component z, integrate the pressure volume at distance
     z along the current normal. Use a regular parallel surface throughout.
 
-    Use the same operations with NumPy for field queries and JAX for the
-    derivatives of virtual work. Quadrature points must lie off the axis.
+    Field queries use NumPy. The compiled force and stiffness in energy.py
+    differentiate the same measures. Quadrature points must lie off the axis.
     """
     strain, dv, _ = volume_moments(field, reference, xp=xp)
     return strain, dv

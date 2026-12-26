@@ -8,7 +8,7 @@ import pytest
 from tensyl import study
 from tensyl.study.cli import main
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def test_full_stage_round_trip(tmp_path, capsys):

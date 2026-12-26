@@ -150,7 +150,7 @@ def test_gauge_trend_and_close_pair():
 
 
 def test_plain_thin_land_at_fixed_order(monkeypatch):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "benchmarks"))
     from importlib import import_module
 

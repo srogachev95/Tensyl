@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 CHECK = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "benchmarks/orthogrid_cylinders.py")
 )

@@ -39,7 +39,10 @@ the shorter arc. For \(i=1,2\) the other two columns of this rotation
 are \(e_i-h_i(h+e_3)/(1+h_3)\). This follows by reflecting first in
 the plane normal to \(e_3\), then in the plane normal to \(h+e_3\).
 The columns are orthonormal and the rotation fixes the direction
-perpendicular to the two hoop vectors. Tensyl requires \(t_3>0\).
+perpendicular to the two hoop vectors. The Fourier model requires
+\(t_3>0\). The drawing model rejects a nonfinite residual or tangent
+but does not impose this orientation check. Inspect the deformed
+attachment ring before using a large-rotation result.
 
 Apply the independent ring spin in this transported plane. The offset
 moves with the ring, and each shell can add its own relative translation

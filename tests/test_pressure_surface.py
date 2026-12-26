@@ -77,7 +77,7 @@ def test_lobed_extrusion_against_independent_area_and_perimeter():
 
 
 def test_loaded_sphere_by_single_parameter_energy_and_pressure_derivative():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     from scipy.optimize import brentq
 
     z, p = -0.015, 250000.0
@@ -109,7 +109,7 @@ def test_loaded_sphere_by_single_parameter_energy_and_pressure_derivative():
 
 
 def test_cap_thrust_and_coupled_and_batch_use_the_same_volume():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     z, p = -0.015, 24000.0
     s = ts.Assembly({"wall": part(ts.Cylinder(R, 4))}, pressure_offset=z)
     hold = ts.Edge.clamped()
@@ -142,7 +142,7 @@ def test_cap_thrust_and_coupled_and_batch_use_the_same_volume():
 
 
 def test_study_reports_reference_and_fluid_volumes():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     from tensyl import study
 
     data = study.parse(study.example("tank")).model_dump()

@@ -1,6 +1,6 @@
 """Compare high-order equilibrium on the same six-land wall at 1,000 kip.
 
-First times can include JAX compilation. Warm times are medians.
+First times can include Numba compilation. Warm times are medians.
 RSS is cumulative process high water including compiler and retained caches.
 The largest direct bands are intentionally never allocated.
 """
@@ -12,7 +12,7 @@ import sys
 from statistics import median
 from time import perf_counter
 
-import jax
+import numba
 import numpy as np
 import scipy
 from weld_lands import INCREMENT, drawing
@@ -24,7 +24,7 @@ def run(orders, *, geometry, elements, repeats):
         sys.version.split()[0],
         np.__version__,
         scipy.__version__,
-        jax.__version__,
+        numba.__version__,
     )
     print(
         "solver order unknowns direct_band_MB first_s warm_s its products residual "

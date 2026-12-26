@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 
 def test_left_inverse_nonorthogonal():

@@ -54,7 +54,7 @@ class Assembly(Drawing):
         try:
             from tensyl.shells.model import Model
         except ModuleNotFoundError as exc:
-            if exc.name not in ("scipy", "jax", "jaxlib"):
+            if exc.name not in ("scipy", "numba", "llvmlite"):
                 raise
             raise ImportError(
                 "Shell analysis requires the solver extra. "

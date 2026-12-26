@@ -8,7 +8,7 @@ Tensyl is a Python 3.12+ scientific library. The public import name is
 Use `uv` for dependency management and command execution:
 
 ```bash
-uv sync --dev --extra solver
+uv sync --dev --extra solver --group reference
 ```
 
 Run the full local verification set before opening a pull request:
@@ -16,8 +16,8 @@ Run the full local verification set before opening a pull request:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run ty check
-uv run --locked --extra solver pytest
+uv run --extra solver --group reference ty check
+uv run --locked --extra solver --group reference pytest
 uv run mkdocs build --strict
 uv run python scripts/check_docs_links.py site
 ```
@@ -30,7 +30,11 @@ UV_PROJECT_ENVIRONMENT=/tmp/tensyl-base uv sync --dev --locked
 /tmp/tensyl-base/bin/python -m pytest -q
 ```
 
-Tests that use Numba, JAX, SciPy or Polars must declare that requirement.
+The solver extra contains Numba, SciPy and Polars. Keep them optional at
+import time. The separate `reference` group installs JAX for the frozen
+calculations in `tests/jax_reference.py`. Run `uv run --isolated --extra
+solver pytest` to check the solver without the reference group.
+Tests that use an optional package must declare that requirement.
 The section calculator and its CLI remain usable in the base installation.
 
 Numba checks the file defining each compiled function. If you change

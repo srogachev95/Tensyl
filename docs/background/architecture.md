@@ -23,7 +23,7 @@ shells/drawing     parts, lands, supports, rings, cavities and loads
 
 The arrows follow the data. Source dependencies go back up the page.
 The public assembly starts preparation on demand so that wall calculations
-can run without importing JAX or SciPy.
+can run without importing Numba, SciPy or Polars.
 
 1. **Prepare the wall.** `prepare(wall)` determines the section stiffness,
    mass and recovery operators at one datum. See [axes and reference
@@ -68,12 +68,21 @@ per accepted level. A failed enlargement supplies no new comparison. An
 unresolved preload can withhold a critical factor even when two
 successive mode calculations agree.
 
+The element force and tangent in `element/energy.py` are the first
+two derivatives of the same shell potential. The solver compiles them
+for real or complex fields. In a plain design sweep, one Numba worker
+retains the bands for one design and load case through equilibrium and
+the order scan. In a landed sweep, the workers share assembly of the
+current design. The cyclic solver checks every requested family and
+discards its factor before starting another. An oversized band falls
+back to tangent products. See [the storage limits](../user-guide/coupled.md).
+
 The dependency checks in `tests/test_shell_architecture.py` include imports
 inside functions. Runtime imports must respect the layer order and remain
 acyclic. A module or function with a leading underscore belongs to its
 own layer. The other layers use shared names such as
-`element.kernel.energy_density` and `system.fourier.restriction`.
+`element.energy.hessian` and `system.fourier.restriction`.
 Keep imports at the top of the module. Defer a solver import only where
-a base installation must work without JAX, SciPy or Polars.
+a base installation must work without Numba, SciPy or Polars.
 Applications should use the [public API](../api/shells.md).
 A separate check limits each shell function to a McCabe complexity of 15.

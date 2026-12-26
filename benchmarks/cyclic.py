@@ -11,7 +11,7 @@ from dataclasses import replace
 from statistics import median
 from time import perf_counter
 
-import jax
+import numba
 import numpy as np
 import scipy
 from weld_lands import INCREMENT, drawing
@@ -60,7 +60,7 @@ if __name__ == "__main__":
     print(
         platform.platform(),
         platform.python_version(),
-        jax.__version__,
+        numba.__version__,
         np.__version__,
         scipy.__version__,
     )

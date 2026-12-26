@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 MATERIAL = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700)
 SECTION = ts.prepare(ts.Skin(thickness=0.006, material=MATERIAL))

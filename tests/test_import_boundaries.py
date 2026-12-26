@@ -61,6 +61,16 @@ def test_public_package_does_not_depend_on_validation_tooling() -> None:
     assert violations == []
 
 
+def test_jax_imports_stay_in_the_reference_tests() -> None:
+    violations = [
+        f"{path.relative_to(ROOT)} imports {module}"
+        for path in (ROOT / "src").rglob("*.py")
+        for module in _imports_for(path)
+        if module.partition(".")[0] in {"jax", "jaxlib"}
+    ]
+    assert violations == []
+
+
 def test_core_does_not_depend_on_higher_layers() -> None:
     forbidden_prefixes = (
         "tensyl.adapters",

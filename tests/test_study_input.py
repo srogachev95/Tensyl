@@ -76,7 +76,7 @@ def test_duplicate_keys_unsafe_tags_and_missing_units():
 
 
 def test_shell_identity_and_references():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     tank = prepare(parse(example()))
     assert tank.base.free_dofs == 962
     assert tank.base.assembly.mass == pytest.approx(516.7417260)

@@ -68,9 +68,34 @@ def test_batch_resumes_after_corrupt_and_semantically_bad_record(monkeypatch, ca
 
 
 def test_selected_job_human_summary(monkeypatch, capsys):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     monkeypatch.setattr(sys, "stdin", StringIO(study.example("tank")))
     assert main(["run", "--job", "vacuum", "--format", "text"]) == 0
     text = capsys.readouterr().out
     assert "Order 5" in text and "bracketed" in text and "Review barrel" in text
     assert "service" not in text and "gauges" not in text
+
+
+def test_edge_only_summary_distinguishes_the_absent_order_from_zero():
+    from tensyl.study.cli import _summary
+
+    family = dict(family=1, dominant_order=None, ratio=-0.2, governing=True)
+    check = dict(
+        ratio=-0.2,
+        equilibrium_residual=0.0,
+        equilibrium_resolved=True,
+        families=[family, dict(family, family=0, dominant_order=0, governing=False)],
+    )
+    job = dict(
+        kind="check",
+        status="computed",
+        stability=check,
+        search="bracketed",
+        lower=0.8,
+        upper=1.0,
+        upper_check=family,
+    )
+    s = _summary(dict(id="tube", units="SI", status="computed", sections={}, jobs={"trial": job}))
+    assert "Family 0    order 0" in s
+    assert s.count("Edge-only mode") == 2
+    assert "order None" not in s

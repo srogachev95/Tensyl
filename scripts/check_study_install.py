@@ -17,7 +17,7 @@ def check(solver: bool) -> None:
         section = study.run(study.parse(study.example("section")))
         page = section.write_html(work / "wall.html")
         assert section.report["status"] == "computed" and 'id="data">' in page.read_text()
-        assert all(package not in sys.modules for package in ("jax", "polars", "scipy"))
+        assert all(package not in sys.modules for package in ("numba", "polars", "scipy", "jax"))
         stage = study.parse(study.example("stage"))
         sleeve = study.parse(study.example("sleeve"))
         patterned = study.parse(study.example("patterned"))

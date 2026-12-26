@@ -81,7 +81,7 @@ def test_reprepare_updates_implicit_height_and_preserves_explicit_context():
 
 
 def test_fixed_meridian_replacement_and_mass():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     joint = ts.Joint("a", "b.1")
     model = ts.Assembly(
         {

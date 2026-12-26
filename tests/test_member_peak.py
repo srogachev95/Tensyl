@@ -10,7 +10,7 @@ import pytest
 import tensyl as ts
 from tensyl import study
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 
 

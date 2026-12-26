@@ -4,7 +4,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 from tests.test_accuracy import models
 from tests.test_stage_capability import fixture
 

@@ -5,7 +5,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 from tests.test_pads import sleeve
 from tests.test_patterned_stage import models
 

@@ -17,7 +17,7 @@ _SLOTS = np.array([3, 9])
 
 
 def slope_correction(y):
-    """Scalar joint relation shared by NumPy assembly and higher JAX derivatives."""
+    """Slope of each meridian in the common tangent plane."""
     e, b, g, a, d, z = (y[..., i] for i in range(6))
     return b * e + g * (d - b * a) / (1.0 + z)
 

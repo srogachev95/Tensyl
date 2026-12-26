@@ -9,7 +9,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs/examples/scripts/shape.py"
 
 

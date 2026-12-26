@@ -40,7 +40,7 @@ def test_no_shell_installation_required_for_wall_html(tmp_path, capsys):
 
 
 def test_sampling_preserves_member_fields_one_sided_limits_and_mode_phases(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     run = study.run(study.parse(study.example("tank")), jobs=["service", "vacuum"])
     data = payload(run.write_html(tmp_path / "tank.html"))
     assert data["report"] == run.report
@@ -72,7 +72,7 @@ def test_sampling_preserves_member_fields_one_sided_limits_and_mode_phases(tmp_p
 
 
 def test_two_phase_solution_is_portable_without_a_study(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     spec = study.prepare(study.parse(study.example("bend")))
     result = spec.model.solve(spec.cases["bend"], loads=spec.loads["bend"])
     page = ts.write_html(tmp_path / "inspection.htm", result, title="Local", units="SI", angles=45)
@@ -88,7 +88,7 @@ def test_two_phase_solution_is_portable_without_a_study(tmp_path):
 
 
 def test_regional_readings_match_the_two_limits_and_a_linear_prediction(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     run = study.run(study.parse(study.example("lands")))
     views = payload(run.write_html(tmp_path / "zoned.html"))["views"]
     nonlinear, *families, linear, mode = views
@@ -128,7 +128,7 @@ def test_regional_readings_match_the_two_limits_and_a_linear_prediction(tmp_path
 
 
 def test_traced_branch_and_its_first_loss_are_distinct_views(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     run = study.run(study.parse(study.example("cap")))
     a, b, mode = payload(run.write_html(tmp_path / "cap.html"))["views"]
     assert [a["at"], b["at"]] == ["Turn 1", "Turn 2"]
@@ -143,7 +143,7 @@ def test_traced_branch_and_its_first_loss_are_distinct_views(tmp_path):
 
 
 def test_enriched_mode_reconstructs_the_physical_displacement(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     from tests.test_accuracy import models
 
     chain, _ = models(contrast=1.25)

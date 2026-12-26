@@ -42,7 +42,7 @@ def test_eccentric_face_of_a_moving_bulged_cylinder_by_disks():
 
 
 def tube():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     skin = ts.prepare(ts.Skin(thickness=0.004, material=ts.IsotropicMaterial(70e9, 0.3)))
     shell = ts.Shell(surface=ts.Cylinder(1, 3), section=skin, elements=16)
     return ts.Assembly({"tube": shell}, pressure_offset=-0.002).prepare(
@@ -94,7 +94,7 @@ def test_first_moment_reciprocity_and_net_reaction():
 
 
 def test_pressure_support_and_loaded_cavity_contract():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     b = study.prepare(study.parse(study.example("tank")))
     with pytest.raises(ValueError, match="explicit axial"):
         b.base.solve(replace(LOAD, caps=False))
@@ -105,7 +105,7 @@ def test_pressure_support_and_loaded_cavity_contract():
 
 
 def test_tank_support_volume_and_critical_tangent(tmp_path):
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     b = study.prepare(study.parse(study.example("hydrostatic")))
     run = study.run(b)
     s = run.objects["service"]

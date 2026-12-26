@@ -13,8 +13,11 @@ uv run --locked --extra solver python docs/examples/scripts/tank.py
 In an existing Python environment, install the working tree with
 `python -m pip install -e '.[solver]'`. The [tank walkthrough](first-tank.md)
 explains the output. The base dependencies suffice for the section
-calculator. The solver extra adds JAX, SciPy and Polars. Importing
-Tensyl leaves the numerical solver unloaded.
+calculator. The solver extra adds Numba, SciPy and Polars. Importing
+Tensyl leaves the numerical solver unloaded. On the first solve,
+Numba compiles the kernels for the argument types in use. See
+[design sweeps](../user-guide/design-sweeps.md) for cache location
+and worker count. Only the separate test group uses JAX.
 
 On Apple Silicon the solver extra requests NumPy 2.3.5 or later. With
 NumPy 2.0.2 on the test Mac, matrix products in the joint transformation

@@ -35,7 +35,7 @@ def test_shifted_midplane_and_thermal_recovery(offset):
 
 
 def test_sweep_and_sensitivity_hold_the_same_physical_offset():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     land = ts.Skin(thickness=0.004, offset=-0.001, material=METAL)
     shell = ts.Shell(surface=ts.Cylinder(1, 3), section=ts.prepare(land), elements=32)
     tank = ts.Assembly({"wall": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
@@ -51,7 +51,7 @@ def test_sweep_and_sensitivity_hold_the_same_physical_offset():
 
 
 def test_flush_face_changes_both_gauge_and_eccentricity():
-    pytest.importorskip("jax")
+    pytest.importorskip("numba")
     land = ts.Skin(thickness=0.004, offset=-0.001, material=METAL)
     shell = ts.Shell(surface=ts.Cylinder(1, 3), section=ts.prepare(land), elements=32)
     tank = ts.Assembly({"wall": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
