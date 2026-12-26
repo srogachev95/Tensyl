@@ -543,6 +543,77 @@ Exchanging the outward prestresses moved either result by less than
 during buckling. These tests neither establish the STAGS interpolation
 nor close the difference.
 
+### Does one offset explain the three exterior differences?
+
+The [three positions](datum.py) start with the physical strip flush
+with the smooth skin face. Move it toward the ribs by half a skin
+thickness, then by a whole skin thickness, leaving the entire acreage
+unchanged. This makes the middle trial's land offset independent of
+the skin gauge. It is 0.1625 in outward on all three exterior drawings.
+The choice was explored after seeing Table 6.2. It supplies a hypothesis
+for checking the original input. The published table gives no local
+field or land offset card that could confirm it.
+
+The [18 rows](results/datum/position.jsonl) include all inward controls
+and [loads in kip](../../docs/validation/wavelet-lands.md#where-does-the-land-start).
+For Designs 1, 2 and 3 the exterior differences changed from −4.254%,
+−4.592% and −3.111% to −0.076%, −0.004% and −0.108% with the half-skin
+change. Moving the full thickness overshot all three. The original
+inward drawings agreed within 0.18%. All three moved further away
+when the strip started at the middle.
+
+What changed in the work? On outward Design 1 at 48 elements I used
+split 10/28 to hold the original displacement fixed. Moving only the
+land center from +0.1125 to +0.1625 in raised the elastic work by
+7.583%. With the old stress, the quotient increased from 3,903.65
+to 4,199.66 kip. Rebalancing the new stock changed compressive work
+by −0.0294%, moving the quotient to 4,200.89 kip. Allowing the shape
+to change and searching all four phases brought the load down to
+4,073.94 kip. The force redistribution alone cannot explain that rise.
+Use the original 4.25% shortfall for the unchanged flush geometry.
+
+### Independent spatial shell
+
+The [spline shell](spatial.py) has no Tensyl imports. The
+[comparison](spatial_check.py) passes the dimensions and the two
+section locations. It checks the ABD matrices at the same datum and
+compares six midspan resultants before computing the modes. The
+[16 rows](results/datum/spatial.jsonl) and [handbook table](../../docs/validation/wavelet-lands.md#does-a-separate-spatial-shell-agree)
+use the drawing and signed end forces of the preceding test.
+
+Use axial position and clockwise arc length on the exact cylinder.
+For tangent increments \(a,b\) and original tangents \(x,y\), expand
+the area vector as
+\(x\times y+h(a\times y+x\times b)+h^2 a\times b\).
+Normalize through second order, contract with the second derivatives
+of the deformed position and polarize the resulting quadratic forms.
+This gives the geometric work for each of the six resultants in the
+[reference metric](../../docs/theory/shell-energy.md). Four axial end
+conditions hold both the radial motion and its slope at zero. The
+loaded axial coordinates share one displacement under the sector
+force of −1,000/6 kip. The other phases have zero axial end motion.
+
+The axial splines have degree four. The clockwise splines have degree
+five and a repeated knot at the strip edge. Tie the radial derivatives
+there and at the sector boundary. The two in-plane derivatives can
+differ. The end rotation between adjacent sectors multiplies the whole
+field by the appropriate complex phase. Compare the clockwise field
+to the conjugate of the increasing-azimuth Fourier field.
+
+Increase the axial spans from 36 to 48, then the panel and strip spans
+from 28/4 to 36/6. The wide strip uses 72 to 96 and 22/5 to 30/7.
+Finally add two Gauss points along each axis in every span. The last
+change moved every load by less than a millionth of a kip.
+The sparse search checks positive pivots immediately below the lowest
+Rayleigh quotient and counts negative pivots in a common gap.
+A row interchange or ambiguous pivot supplies no count.
+The [initial run](results/datum/ambiguous.jsonl) lost phase 2 on the
+coarsest shifted drawing. The largest imaginary pivot was 4.71 × 10⁻⁷,
+above 10⁻⁷. I repeated the same shift on the equivalent real system.
+Each complex eigenvector gives two real vectors so an odd count fails.
+The repeated calculation recovered the two complex directions in phase 2.
+Every row now reports retries. This is a working-precision check.
+
 ## What changes without a repeated sector?
 
 The [full-circle benchmark](circle.py) uses a 0.75 in strip on inward
@@ -1037,6 +1108,8 @@ uv run --locked --extra solver python -m benchmarks.wavelet.length remaining
 uv run --locked --extra solver python -m benchmarks.wavelet.length retry
 uv run --locked --extra solver python -m benchmarks.wavelet.length automatic
 uv run --locked --extra solver python -m benchmarks.wavelet.length audit
+uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
+uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
 uv run --locked --extra solver python -m benchmarks.wavelet.continuity
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.resolution

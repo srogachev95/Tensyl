@@ -695,6 +695,75 @@ both sides of a land. On 48 elements that raised the outward load by
 the outward result by less than 0.24 kip in each test. This isolates a
 sensitivity to the allowed buckling shape. The 4.25% gap remains open.
 
+### Where does the land start?
+
+A change of half the skin thickness accounts for nearly all the
+outward difference on **three** designs. It also makes every inward
+comparison worse. Check the actual section before using a published
+load as a target.
+
+Let \(z=0\) be the skin middle, positive outward. Let \(t\) be the
+skin thickness and \(g=0.325\) in the land thickness. The land replaces
+the panel across a 4 in width. For exterior ribs the flush strip
+occupies \([-t/2,g-t/2]\). I also tested \([0,g]\) and
+\([t/2,g+t/2]\). The two changes move the stock while the panel,
+skin radius, end shortening constraint and applied load stay fixed.
+They change both the coupling and the bending stiffness about the
+skin middle. Translating the reference surface of the entire wall
+would be a different operation.
+
+| Ribs and design | Flush, kip | Starts at skin middle, kip | Starts at opposite face, kip | Published smeared with lands, kip |
+| --- | ---: | ---: | ---: | ---: |
+| Outward 1 | 3,903.57 | 4,073.88 | 4,228.99 | 4,077 |
+| Outward 2 | 6,232.05 | 6,531.72 | 6,735.81 | 6,532 |
+| Outward 3 | 860.37 | 887.04 | 914.41 | 888 |
+| Inward 1 | 2,692.33 | 2,613.71 | 2,543.25 | 2,693 |
+| Inward 2 | 4,323.88 | 4,160.90 | 4,003.18 | 4,326 |
+| Inward 3 | 597.96 | 592.18 | 588.57 | 599 |
+
+For the inward controls I reversed the signs of both limits and the
+rib offsets. All 18 calculations passed two changes along the length,
+two angular changes on each of the last two meshes and the signed
+force check. Each finished on 96 elements.
+
+The published column comes from [NASA/TM-2010-216876, Tables 2.1 and
+6.2](https://ntrs.nasa.gov/citations/20110004012). Section 6 describes
+reflection to the outside. The report supplies no input record confirming
+a land centered at \(+g/2\). The middle column is a sensitivity test
+suggested by the observed difference. Keep the flush drawing for the
+original comparison. The position of the stock in the STAGS model
+needs confirmation before attributing the difference to that offset.
+
+### Does a separate spatial shell agree?
+
+The first split comparison shared the meridian elements with Tensyl.
+I repeated the calculation with a two-dimensional spline mesh. It uses
+its own section integration, end constraints, first and second changes of
+the surface metric and curvature, sparse assembly and eigensolve.
+Both calculations assume the same [thin shell energy](../theory/shell-energy.md).
+The check can reveal errors in implementing those assumptions. It cannot
+determine which drawing was supplied to STAGS.
+
+Before looking for a buckle, compare the six midspan section actions
+on the same physical points. For all four drawings the RMS difference
+in axial force per unit width was below one millionth of its RMS value.
+The start cut carried +1,000 kip and the midspan integral was −1,000 kip
+within 0.001 kip. Pressure and cap thrust were zero.
+
+| Drawing | Fourier plus local polynomials, kip | Spatial splines, kip | Real modes in the first group |
+| --- | ---: | ---: | ---: |
+| Inward 1, flush | 2,692.330 | 2,692.323 | 2 |
+| Outward 1, flush | 3,903.570 | 3,903.548 | 12 |
+| Outward 1, starts at skin middle | 4,073.882 | 4,073.862 | 12 |
+| Outward 2, 8 in reversed strip | 3,795.231 | 3,794.842 | 12 |
+
+The least squared cosine between the radial subspaces exceeded 0.99999.
+Each comparison counted both members of a conjugate pair and included
+one further mode per phase above the group. The largest load difference
+was 0.011% or less. These checks cover four straight cylinders at zero
+pressure. They do not settle nonlinear collapse, weld toe stress or
+the choice of datum in the published exterior model.
+
 ### Which buckles travel together along the cylinder?
 
 Two adjacent loads \(a\le b\) share a group if their relative windows
@@ -856,6 +925,8 @@ uv run --extra solver python -m benchmarks.wavelet.fallback
 uv run --extra solver python -m benchmarks.wavelet.length
 uv run --extra solver python -m benchmarks.wavelet.length remaining
 uv run --extra solver python -m benchmarks.wavelet.length retry
+uv run --extra solver python -m benchmarks.wavelet.spatial_check
+uv run --extra solver python -m benchmarks.wavelet.datum
 uv run --extra solver python -m benchmarks.wavelet.outward
 uv run --extra solver python -m benchmarks.wavelet.verification
 uv run --extra solver python -m benchmarks.wavelet.gap

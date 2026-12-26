@@ -76,8 +76,13 @@ The [outward
 difference](EVIDENCE.md#how-much-of-the-outward-shortfall-comes-from-the-mesh)
 remains 4.25% on the refined Design 1. [Sharing the in-plane slopes](EVIDENCE.md#could-a-common-in-plane-slope-account-for-the-gap)
 raised the outward load by only 3.02 kip at degrees 12/36.
-A separate mode and load-share
-comparison with STAGS is still needed.
+A [separate spatial shell](EVIDENCE.md#independent-spatial-shell)
+agreed with the four tested drawings to 0.011% in load and reproduced
+the mode groups. Starting the land at the skin middle instead of flush
+with the skin face [reduced the three exterior differences](EVIDENCE.md#does-one-offset-explain-the-three-exterior-differences)
+to at most 0.108%. That change worsened the three inward results.
+The original STAGS input, load shares and modes are still needed to
+confirm the physical offset. Keep the flush geometry unchanged.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 
