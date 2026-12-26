@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from math import pi
 from time import perf_counter
 
 from tensyl import study
@@ -43,34 +42,17 @@ def run(name, data, job):
 
 
 if __name__ == "__main__":
-    for variant in ("continuous", "interrupted", "mixed", "notch", "window", "rounded"):
+    for variant in ("continuous", "elastic"):
         d = study.parse(study.example("interstage")).model_dump()
-        ring = d["rings"]["mount"]
-        if variant == "continuous":
-            ring["attachments"] = {}
-        if variant == "mixed":
-            ring["attachments"]["skirt.end"] = {
-                "weld": dict(count=2, span=4 * pi / 9, angle=pi / 4),
-                "flexible": dict(
-                    count=2,
-                    span=4 * pi / 9,
-                    angle=3 * pi / 4,
-                    kind="elastic",
-                    stiffness=[1e9, 1e9, 1e9, 1e6],
-                ),
+        if variant == "elastic":
+            d["rings"]["mount"]["attachments"]["skirt.end"] = {
+                "flexible": dict(kind="elastic", stiffness=[1e9, 1e9, 1e9, 1e6])
             }
-        if variant in ("notch", "window", "rounded"):
-            opening = dict(kind="window", start=0.8, end=1.0, count=4, span=pi / 18)
-            if variant == "window":
-                opening.update(start=0.75, end=0.95)
-            if variant == "rounded":
-                opening.update(kind="rounded", radius=0.035, divisions=12)
-            d["parts"]["skirt"]["openings"] = {"slots": opening}
         run(variant, d, "biased")
     for variant in ("fixed_pitch", "fixed_count"):
         d = study.parse(study.example("taper")).model_dump()
         if variant == "fixed_pitch":
-            grid = d["walls"]["grid"]
-            grid.pop("stringer_count")
-            grid["dimensions"].update(stringer_pitch=0.09, skin_thickness=0.01)
+            ribs = d["walls"]["grid"]["layers"][1]["ribs"]
+            stringer = next(rib for rib in ribs if rib["name"] == "stringer")
+            stringer.update(count=None, pitch=0.09)
         run(variant, d, "firing")

@@ -240,6 +240,133 @@ chart. The solver uses the first and second variations of the slope
 relation. Omitting the term from force times the second derivative of
 the constraint would change the stability calculation.
 
+### A longitudinal edge
+
+The same relation holds in an orthonormal frame with the first
+direction across the bond, the second normal to the reference shell
+and the third along the bond. For a straight longitudinal land on a
+cylinder these directions are positive azimuth, outward radial and
+axial. The two sides share \(a,d,z,\beta\). Each side has its own
+\(e,g\). At rest the first variation is \(\delta w=\delta\beta\).
+This leaves two independent jumps in the in-plane derivatives and
+no jump in the normal derivative.
+
+With these eight inputs collected in \(x\), write \(y=\phi(x)\) for
+the two sets of tangent increments and \(J=\partial\phi/\partial x\).
+For force \(f\) conjugate to \(y\) and its derivative \(K\), the
+corresponding force and tangent in the eight coordinates are
+
+\[
+ J^T f,\qquad J^T K J+\sum_{i=1}^2 f_{w_i}\,\nabla^2 w_i.
+\]
+
+Only the two transverse normal slopes contribute a second derivative.
+The local test applies the shell energy on both sides, including an
+offset section and unequal thermal resultants. It checks the normals
+by cross products and the tangent by perturbing the force.
+
+#### How to keep the plane between nodes
+
+A constraint at a node does not fix the relative rotation halfway
+along the edge. I tested the following extension in a separate
+cylinder equilibrium calculation. The installed sharp strip still
+requires linear geometry.
+
+Write the displacement components as \((u,v,h)\) in the axial,
+radial and positive azimuthal directions, and put \(y=R\theta\).
+The common tangent along the edge has increments
+\((a,d,z)=(h_s,v_s,u_s)\) in the edge frame. The transverse tangent
+on side \(i\) has increments \(e_i=h_{y,i}+v/R\), \(g_i=u_{y,i}\)
+and \(w_i=v_{y,i}-h/R\). The last terms in \(e_i\) and \(w_i\)
+account for rotation of the cylindrical basis.
+
+Let the panel be side 0. Recover its normal parameters from its actual
+tangents and correct only the land, side 1. With
+\(D=(1+z)(1+e_0)-a g_0\),
+
+\[
+ \beta=\frac{(1+z)w_0-dg_0}{D},\qquad
+ \psi=\frac{(1+e_0)d-a w_0}{D},\qquad
+ \Delta=w_1-w_0=\beta(e_1-e_0)+\psi(g_1-g_0).
+\]
+
+Require positive axial stretch and positive projected area on both
+sides. A smooth motion, including a rigid rotation, needs no correction.
+
+A second difficulty arises at the next meridian node. The cubic
+displacement has a continuous first derivative, but its second
+derivative can jump. Extending \(\Delta\) across the same width
+everywhere would then put a kink in the land.
+
+Let \(t\) run from zero to one along this meridian element, let \(b\)
+be half the land width and let \(r\) measure distance into the land.
+Interpolate the two end values of \(\Delta\) with a cubic \(B(t)\)
+having zero end slopes. With \(f(r,b)=r(1-r/b)^2\) inside \(0\le r<b\)
+and zero elsewhere, add the radial displacement
+
+\[
+ \operatorname{sign}(\mathrm d y/\mathrm d r)\,
+ \left[B f(r,b)+(\Delta-B) f(r,4bt(1-t))\right].
+\]
+
+The second term loses its support at a node. Its amplitude also
+vanishes there, so the displacement and first derivatives match
+the neighboring element. At the edge the transverse derivative of
+the correction is exactly \(\Delta\). At midwidth both halves meet
+with zero correction and zero slope. I split the integration at the
+moving break and differentiate both terms twice along the length.
+The [finite strip comparison](../validation/wavelet-lands.md#does-the-finite-strip-balance)
+checks the resulting forces, tangent and end work.
+
+#### What work crosses the seam?
+
+A check of the clamp reaction can miss an error on one edge. To
+compare what the panel transmits with what the land receives, use
+the same orientation of increasing azimuth on both sides. Resolve the
+forces in the axial, radial and positive azimuthal frame at that edge.
+The couple is about the actual edge tangent. Keep the same surface
+datum on both sides so the section stiffness includes the offset.
+
+Write \(G_i\) for the three derivatives of the energy per reference
+area with respect to displacement derivative \(i\). Let \(l=X_s\)
+and \(c=X_\theta\) be the two deformed tangents of the position
+\(X\), and let \(S(a,b,c)=(0,-c,b)\) differentiate the rotating
+basis. Integrating the virtual work by parts in azimuth gives an
+edge term proportional to \(G_{\theta\theta}\) acting on
+\(\delta u_\theta\). That vector of forces is normal to the shell.
+The variation of the physical transverse tangent also includes
+\(S\delta u\). Splitting the transverse tangent into its projections
+along and across the edge therefore gives
+
+\[
+ A=R\left(G_{s\theta}
+    +\frac{c\cdot l}{l\cdot l}G_{\theta\theta}\right),\qquad
+ M=R\frac{l}{|l|}\cdot(c\times G_{\theta\theta}).
+\]
+
+The first term does work on the along-edge displacement derivative.
+The second does work on rotation about the edge. For a reading over
+a physical interval \([a,b]\) on the reference cylinder, integrate
+the first term by parts along the edge. The mean force per unit
+length becomes
+
+\[
+ \bar F=\frac{1}{b-a}\left[
+   \int_a^b R\left(G_\theta-\partial_\theta G_{\theta\theta}
+     +S G_{\theta\theta}\right)\,ds - A(b)+A(a)\right].
+\]
+
+The angular derivative acts on the local components. Use the trace
+from the section being checked. The two end terms include the work
+of twist, even if the averaging interval crosses meridian nodes.
+For uniform radial expansion by \(v\), the hoop force must reduce
+to \((1+v/R)N_{22}+M_{22}/R\) and the couple to
+\((1+v/R)M_{22}\). That test exercises both the lever arm and the
+rotation of the frame. Compare interval readings away from a cut.
+A finite average gives no point value at a singular end.
+
+### Reading a circumferential joint
+
 Coupled equilibrium projects the corrected slopes onto the retained
 harmonics. `solution.joints()` reconstructs both physical normals and
 returns the largest sampled angle between them, `normal_gap`, and its

@@ -1,0 +1,4 @@
+{"side":"inward","design":1,"width":0.75,"thickness":0.36,"eccentricity":0.2,"elements":24,"uniform":false,"status":"unresolved","diagnostic":"The angular block has no complete pair of reflection parities."}
+{"side":"outward","design":1,"width":0.75,"thickness":0.36,"eccentricity":0.2,"elements":24,"uniform":false,"status":"unresolved","diagnostic":"The angular block has no complete pair of reflection parities."}
+{"side":"inward","design":2,"width":0.75,"thickness":0.36,"eccentricity":0.2,"elements":24,"uniform":false,"status":"unresolved","diagnostic":"The angular block has no complete pair of reflection parities."}
+{"side":"outward","design":2,"width":0.75,"thickness":0.36,"eccentricity":0.2,"elements":24,"uniform":false,"status":"unresolved","diagnostic":"The angular block has no complete pair of reflection parities."}

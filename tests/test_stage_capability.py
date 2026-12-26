@@ -95,3 +95,67 @@ def test_mechanical_and_bending():
     )
     assert b.bound == 2000
     assert b.last_stable.state.model.orders == (0, 1, 2)
+
+
+def test_automatic_windows_keep_the_doubler_when_testing_a_bound():
+    from dataclasses import replace
+
+    from tensyl.shells.system.compact import Fit
+
+    base, test = fixture(elements=3)
+    cap = base.assembly.parts["cap"]
+    land = ts.Land(
+        wall=ts.Wall(ts.Sheet(0.00205, cap.wall.layers[0].material)),
+        count=1,
+        span=0.25,
+        start=0.3,
+        end=0.85,
+    )
+    stage = ts.Assembly({"cap": replace(cap, regions=(land,))}, rings={}).prepare(
+        supports={"cap.end": ts.Edge.clamped()}
+    )
+    model = stage.fourier((0, 1), enrichment=Fit(stock=4, panel=4, sharp=False))
+    result = model.capability(
+        replace(test, through=-10000),
+        steps=1,
+        accuracy=ts.Accuracy(max_pairs=3, max_order=3, guard=1),
+    )
+    assert result.bound == -10000
+    assert result.critical is None and result.bracket is None
+    assert [h["orders"][-1] for h in result.convergence.history] == [2, 3]
+    for row in result.convergence.history:
+        assert row["equilibria"]
+        for check in row["equilibria"]:
+            for key in ("basis", "test_basis"):
+                space = check[key]
+                assert space["columns"] == 2 * len(space["orders"]) - 1 + 9
+                assert space["intervals"] == model.space.record()["intervals"]
+
+
+def test_recorded_doubler_turns_preserve_work_and_rejected_steps(monkeypatch):
+    from importlib import import_module
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    rows = import_module("benchmarks.wavelet.review").rows("finite/cap")
+    assert [(r["elements"], r["order"], r["degree"]) for r in rows] == [
+        (5, 3, 4),
+        (5, 5, 4),
+        (5, 7, 4),
+        (5, 9, 4),
+        (5, 7, 5),
+        (10, 7, 4),
+        (20, 7, 4),
+    ]
+    for r in rows:
+        assert r["status"] == "turning_point" and r["bound_pa"] is None
+        assert r["bracket_pa"] == [r["last_stable_pa"], r["critical_pa"]]
+        assert ("coupled_basis_edge" in r["findings"]) == (r["order"] < 7)
+        assert r["rejected"] and all(message for _, message in r["rejected"])
+        (mode,) = r["modes"]
+        assert mode["work"][0] > 0 > mode["work"][1]
+        assert mode["residual"] < 1e-7 and mode["order"] is None
+    p = np.array([r["critical_pa"] for r in rows])
+    assert max(abs(p[3:5] - p[2])) < 0.01
+    assert 200 < p[5] - p[2] < 220
+    assert 14 < p[6] - p[5] < 15

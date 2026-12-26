@@ -140,6 +140,24 @@ omitted stiffness stays fixed. Tests compare the small response of a
 preloaded common dome with its installed response and check the coupling
 of two cuts against the axial stiffness of a parallel cylinder.
 
+## Thermal load on a linear ring assembly
+
+For a linear equilibrium, form the elastic stiffness on the unloaded
+reference geometry. Evaluate the thermal force and moment at zero
+displacement and include them in the right-hand side. With fixed
+material data, doubling a prescribed uniform temperature change
+doubles the linear displacement and reaction. The same rule holds
+for the local contribution from each replacement strip. Including
+initial stress in the stiffness here would change the problem as the
+load increased.
+
+In a nonlinear equilibrium the [energy](shell-energy.md) gives both
+the thermal force and the contribution of the current stress to the
+tangent. Keep this term when testing the loaded state for stability.
+The plain and landed cylinder tests in `tests/test_shell_equivalence.py`
+compare the linear displacement, forces and moments independently
+through the narrow band and the explicit rings.
+
 ## Independent shell comparison
 
 The reference uses full-circumference quadratic shell elements in

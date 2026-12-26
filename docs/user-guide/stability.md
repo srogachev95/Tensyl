@@ -280,6 +280,22 @@ When the two bands and a factor would exceed 1 GiB, Tensyl switches to
 matrix-free Lanczos with an iterative elastic solve. That search and the
 uniform-wall iteration leave `bound` unset.
 
+For a resolved direct prediction, `factor_interval` returns
+\((-1/\mathrm{bound},1/\mu)\), in load multipliers. The first number
+comes from the successful shifts. The second is the Rayleigh quotient
+of an admissible mode. The interval covers the first loss in the
+searched space at working precision. It says nothing about an omitted
+order, a finer meridian or an error in the preload. Without both a
+prediction and a lower bound the interval is `None`.
+
+Read `families` to audit the direct search. Each entry gives the phase,
+the Rayleigh value \(\theta\), the successful shift below it, the
+residual and the counts of factorizations and operator products.
+`coordinates` counts free real unknowns in that solve. On the
+[mirror-symmetric cylinder](../validation/wavelet-lands.md#when-a-reflection-supplies-the-other-real-mode),
+`paired` records whether one computed parity supplies both real modes.
+An empty tuple means this search supplied no individual phase records.
+
 The residual divides \(\|-Gv-\mu Kv\|\) in acreage coordinates by the
 larger action norm or a reference scale times \(\|v\|\), whichever is
 greatest. The direct search uses the largest absolute diagonal quotient

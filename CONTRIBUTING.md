@@ -22,6 +22,22 @@ uv run mkdocs build --strict
 uv run python scripts/check_docs_links.py site
 ```
 
+CI runs the full solver and reference suite on Python 3.12, 3.13 and
+3.14. Each runner gives four pytest workers whole files so that related
+tests reuse the same compiled kernels. Each worker uses one thread for
+Numba and OpenBLAS. The thread-count checks start fresh interpreters
+with their own pool sizes. To reproduce the CI test step locally, run
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  uv run --locked --extra solver --group reference pytest -n 4 --dist=loadfile --durations=15
+```
+
+Use the serial command above to debug a failure in isolation. The Actions
+log lists the 15 slowest test phases. A new push to a pull request cancels
+the previous CI run for that pull request. Each push to `main` keeps its
+own run.
+
 The package job runs the suite a second time with only development
 dependencies. Use a separate environment to check this locally.
 

@@ -271,6 +271,10 @@ over 0.325 in. The polynomial check favors 0.325 in by 20.49 kip. Test the
 direction of this change alongside the load on the nominal drawing. The
 outward discrepancy in the smeared comparison remains open.
 
+The [comparison with Fourier plus local polynomials](wavelet-lands.md) repeats
+the six gauges with ribs on either face. It also checks what happens when
+two buckles nearly coincide and the first one changes with refinement.
+
 ## Bonded edge functions on the same meridian
 
 The production comparison at revision `dbefef0` uses 24 elements,
@@ -285,7 +289,10 @@ in Tables 2.1 and 6.2 cited above.
 | 2 | 4,324.34 | 4,326 | 6,235.34 | 6,532 |
 | 3 | 598.24 | 599 | 861.62 | 888 |
 
-The outward shortfall remains for all three drawings. The source model,
+The outward shortfall remains for all three drawings. The
+[Design 1 work comparison](wavelet-lands.md#what-can-explain-the-outward-difference)
+separates the change with lengthwise refinement from the sensitivity
+to how much force the land carries. The source model,
 element idealization and numerical resolution still need separate
 investigation. These comparisons do not supply a knockdown factor.
 

@@ -1,0 +1,12 @@
+2663 free coordinates, relative equilibrium residual 1.491331929251021e-14
+first three reciprocal loads 0.03671740246468566 0.035983132851025466 0.03581036036305357
+dense relative eigenpair residual 8.450795802666272e-13
+family reciprocal and bound 0.036717402464691996 -0.03671740613643224
+family relative eigenvalue error 1.7252865802674933e-13
+family relative mode residual in dense metric 2.3994811070109026e-10
+2927 free coordinates, relative equilibrium residual 2.24739338356759e-14
+first three reciprocal loads 0.03672431752941982 0.03598846523460552 0.035816338414115016
+dense relative eigenpair residual 1.0466724079444948e-12
+family reciprocal and bound 0.036724317529418855 -0.03672432120185061
+family relative eigenvalue error 2.631228568361621e-14
+family relative mode residual in dense metric 2.4276076517621423e-10

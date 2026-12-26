@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number
-from tensyl.geometry.meridian import CircularArc, Meridian, Profile, ProfileSlice, meridian
+from tensyl.geometry.meridian import CircularArc, Cubic, Meridian, Profile, ProfileSlice, meridian
 from tensyl.shells.drawing.lands import Land, validate_regions
 from tensyl.shells.drawing.loads import Joint
 from tensyl.shells.drawing.quadrature import POINTS, WEIGHTS
@@ -53,6 +53,11 @@ class Shell:
         if self.cluster not in (None, "start", "end", "both"):
             raise ValueError("Use cluster='start', 'end', 'both' or None for uniform intervals.")
         object.__setattr__(self, "regions", tuple(self.regions))
+        source = self.surface
+        while isinstance(source, ProfileSlice):
+            source = source.parent
+        if isinstance(source, Cubic) and len(source.points) > 4:
+            raise ValueError("Use one shell per cubic piece so each knot is a shared node.")
         validate_regions(self)
         u = np.arange(self.elements + 1) / self.elements
         # Keep refinement nested and the shortest parameter interval at
@@ -112,6 +117,11 @@ def _parallel_volume(parts: Mapping[str, Shell], z: float) -> float:
     names = tuple(parts)
     for name, part in parts.items():
         s = part.surface
+        parent = s
+        while isinstance(parent, ProfileSlice):
+            parent = parent.parent
+        if isinstance(parent, Cubic):
+            raise ValueError("A cubic needs an interior curvature check for offset pressure.")
         points = [0.0, 1.0]
         if isinstance(s, CircularArc) and s.angle_start * s.angle_end < 0:
             points.append(-s.angle_start / (s.angle_end - s.angle_start))

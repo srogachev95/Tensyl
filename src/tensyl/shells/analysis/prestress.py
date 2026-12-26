@@ -6,7 +6,7 @@ sections 2 and 6. See the handbook for the precise prestress convention.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil, gcd
 
 import numpy as np
@@ -22,13 +22,28 @@ from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
 from tensyl.shells.solve.lowest import Lowest, lowest
 from tensyl.shells.solve.metric import Metric
+from tensyl.shells.solve.spectrum import lower_factor
 from tensyl.shells.system import action as tangent_action
-from tensyl.shells.system import families
+from tensyl.shells.system import families, reflection
 from tensyl.shells.system.angular import Angular
 from tensyl.shells.system.fourier import orders_tuple
 from tensyl.wall.state import _readonly
 
 dsbmv = get_blas_funcs("sbmv", dtype=float)
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyEstimate:
+    """Rayleigh value and tested lower shift for G v = theta K v."""
+
+    phase: int
+    value: float
+    bound: float
+    residual: float
+    factorizations: int
+    products: int
+    paired: bool = False
+    coordinates: int = 0
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -60,6 +75,14 @@ class LinearBuckling(HarmonicShape):
     _space: Angular | None = field(default=None, repr=False)
     _unresolved_preload: bool = field(default=False, repr=False)
     bound: float | None = None
+    families: tuple[FamilyEstimate, ...] = ()
+
+    @property
+    def factor_interval(self) -> tuple[float, float] | None:
+        """Bracket first loss on this mesh only, if every tested block has a bound."""
+        if self.factor is None or self.bound is None or not self.bound < -self.reciprocal:
+            return None
+        return -1.0 / self.bound, self.factor
 
     @property
     def status(self) -> Status:
@@ -230,6 +253,7 @@ class _Candidate:
     a: np.ndarray
     b: np.ndarray
     scale: float
+    pair: reflection.Pair | None = None
 
     def shape(self, state, zero, full, tol):
         metric = (
@@ -246,7 +270,7 @@ class _Candidate:
 
         def lift(values):
             q = np.zeros(metric.raw)
-            q[metric.free] = values
+            q[metric.free] = self.pair.expand(values) if self.pair else values
             return q
 
         q = lift(self.mode.vector)
@@ -267,13 +291,23 @@ class _Candidate:
         if zero.joint:
             # The linearized slope correction is the identity at zero.
             c = amplitude[zero._indices]
-            local = np.concatenate((c[..., :1], c[..., 1::2] - 1j * c[..., 2::2]), axis=-1)
+            local = harmonics.complex_columns(c)
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 
-def _family(state, zero, space, below, tol, max_iterations, starts):
+def _bands(state, zero, space, axis, *, pair=None, terms=None):
     base = state.model.base
     fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
+    if axis is not None and space.phase and 2 * space.phase != state.model.repeats:
+        pair = reflection.pair(space, axis, base._mesh.size, fixed, ties)
+        pair.terms = terms
+    reuse = (
+        space.released
+        and pair is None
+        and space is zero.space
+        and state.model._linear is not None
+        and tangent_action.same_rule(state.model._projection, zero._projection)
+    )
     G, K = tangent_action.bands(
         zero._projection,
         zero.local,
@@ -288,13 +322,39 @@ def _family(state, zero, space, below, tol, max_iterations, starts):
         force=zero.raw,
         cache=zero._action,
         geometric=True,
+        pair=pair,
+        current_only=bool(reuse),
     )
+    if reuse:
+        K = families.compact_elastic(state.model._linear, zero._indices, space.width, fixed, ties)
+    return G, K, ties, pair
+
+
+def _family(space, bands, below, tol, max_iterations, starts):
+    G, K, ties, pair = bands
     # Only identical angular spaces share a previous family. The
     # certificate is still checked against the complete new pencil.
     prior = starts.get(space)
     if prior is not None and len(prior.vector) != G.shape[1]:
         prior = None
+    scaling = None
+    if space.nodal:
+        # Closely spaced edges can put many orders of magnitude between
+        # the bending work of two unit columns. Apply the same positive
+        # congruence to both bands before testing the shifted factors.
+        if not np.all(K[0] > 0):
+            raise ArithmeticError("The reference stiffness must be positive definite.")
+        scaling = 1 / np.sqrt(K[0])
+        for j in range(min(len(K), K.shape[1])):
+            cols = len(scaling) - j
+            weight = scaling[j:] * scaling[:cols]
+            G[j, :cols] *= weight
+            K[j, :cols] *= weight
+        if prior is not None:
+            prior = replace(prior, vector=prior.vector / scaling)
     settings = dict(tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
+    if space.released:
+        settings["probe"] = True
     if prior is None:
         mode = lowest(G, K, below=below, **settings)
     else:
@@ -304,11 +364,79 @@ def _family(state, zero, space, below, tol, max_iterations, starts):
             mode = lowest(G, K, below=below, **settings)
     a = dsbmv(len(G) - 1, -1.0, G, mode.vector, lower=1)
     b = dsbmv(len(K) - 1, 1.0, K, mode.vector, lower=1)
+    if scaling is not None:
+        mode = replace(mode, vector=mode.vector * scaling)
+        a /= scaling
+        b /= scaling
     scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
-    return _Candidate(space, mode, ties, a, b, scale)
+    return _Candidate(space, mode, ties, a, b, scale, pair)
 
 
-def _spaces(state, orders, angles):
+def _folded(zero, axis):
+    """Release the original blocks after accumulating the work on the half sector."""
+    if axis is None or zero._action is None:
+        return None
+    terms = tuple(reflection.folded(zero._projection, zero._action, axis))
+    zero._action = None
+    return terms
+
+
+def _parities(state, zero, space, axis, terms):
+    """A periodic or alternating phase needs both spectra even with reflection."""
+    if axis is None or (space.phase and 2 * space.phase != state.model.repeats):
+        return (None,)
+    free = zero.metric.free
+    if space.phase:
+        base = state.model.base
+        fixed, ties = families.constraints(base, state.case, space, omit_constant=True)
+        if ties:
+            raise ValueError("Reflection requires open cuts without pole ties.")
+        free = np.ones((base._mesh.size, space.width), dtype=bool)
+        free.flat[fixed] = False
+    return reflection.halves(space, axis, free, terms=terms)
+
+
+def _search(state, zero, space, below, tol, max_iterations, starts, axis, terms):
+    halves = _parities(state, zero, space, axis, terms)
+    if len(halves) == 1:
+        bands = _bands(state, zero, space, axis, terms=terms)
+        return _family(space, bands, below, tol, max_iterations, starts)
+    even = _family(
+        space, _bands(state, zero, space, axis, pair=halves[0]), below, tol, max_iterations, {}
+    )
+    odd_bands = _bands(state, zero, space, axis, pair=halves[1])
+    G, K = odd_bands[:2]
+    best = even
+    bound = even.mode.bound
+    scale = even.scale
+    factors, products = even.mode.factorizations, even.mode.products
+    # If K and K + lambda_even G are positive on the entire odd space,
+    # no odd vector can buckle first. A failed factor is inconclusive.
+    excluded = False
+    if even.mode.value < 0:
+        excluded = lower_factor(G, K, -1 / even.mode.value) is not None
+        factors += 2
+    if excluded:
+        scale = max(scale, float(np.max(abs(G[0] / K[0]))))
+    else:
+        odd = _family(space, odd_bands, even.mode.value, tol, max_iterations, {})
+        if odd.mode.value < even.mode.value:
+            best = odd
+        bound = min(bound, odd.mode.bound)
+        scale = max(scale, odd.scale)
+        factors += odd.mode.factorizations
+        products += odd.mode.products
+    mode = replace(
+        best.mode,
+        vector=best.pair.expand(best.mode.vector),
+        bound=bound,
+        factorizations=factors,
+        products=products,
+    )
+    return _Candidate(space, mode, (), best.pair.expand(best.a), best.pair.expand(best.b), scale)
+
+
+def _spaces(state, orders, angles, *, recover=True):
     model = state.model
     harmonics.columns(model.orders, orders)
     repeat = gcd(*orders)
@@ -324,24 +452,25 @@ def _spaces(state, orders, angles):
         # its translated edge functions still belong to the trial space.
         for k in range(1, copies // 2 + 1):
             groups.setdefault(k * repeat, ())
-    count = model.space.width - model.space.core
-    band = model.base._band
-    for k, group in groups.items():
-        edges = count if not k or 2 * k == model.repeats else 2 * count
-        width = 2 * len(group) + (1 if k else -1) + edges
-        if families.band_bytes(band.size, width, span=band.width) > 1024**3:
-            return None
+    axis = reflection.axis(model, state.case, state.loads)
+    if families.direct_bytes(model, groups, paired=axis is not None) > families.DIRECT_LIMIT:
+        return None
     zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
-    full = model.space.extend(orders, angles, repeat)
-    return zero, full, groups
+    # A count or a load window needs only the cyclic blocks. Build
+    # the full-circle field when a physical mode must be recovered.
+    full = model.space.extend(orders, angles, repeat) if recover else None
+    if axis is not None:
+        reflection.check_preload(zero, axis)
+    return zero, full, groups, axis
 
 
 def _direct(state, spaces, tol, max_iterations, limit, starts):
-    zero, full, groups = spaces
+    zero, full, groups, axis = spaces
     zero._action = tangent_action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations, starts)
+    terms = _folded(zero, axis)
+    winner = _search(state, zero, zero.space, 0.0, tol, max_iterations, starts, axis, terms)
     current = {zero.space: winner.mode}
     bound = winner.mode.bound
     products = winner.mode.products
@@ -351,7 +480,7 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         space = zero.space.extend(
             (0, *group), zero.angles * state.model.repeats, 1, cutoff=full.cutoff, phase=k
         )
-        candidate = _family(state, zero, space, below, tol, max_iterations, starts)
+        candidate = _search(state, zero, space, below, tol, max_iterations, starts, axis, terms)
         current[space] = candidate.mode
         below = candidate.mode.value
         bound = min(bound, candidate.mode.bound)
@@ -387,6 +516,19 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
         _space=full,
         _unresolved_preload=bool(state.convergence and not state.convergence.resolved),
         bound=bound,
+        families=tuple(
+            FamilyEstimate(
+                space.phase,
+                m.value,
+                m.bound,
+                m.residual,
+                m.factorizations,
+                m.products,
+                axis is not None and space.phase not in (0, state.model.repeats / 2),
+                len(m.vector),
+            )
+            for space, m in current.items()
+        ),
     )
     starts.clear()
     if result.factor is not None:

@@ -88,32 +88,6 @@ class Band(Sector):
     wall: Name
 
 
-class Opening(Sector):
-    kind: Literal["window", "circle", "rounded", "curve"]
-    start: Position | None = None
-    end: Position | None = None
-    center: Position | None = None
-    radius: PositiveFloat | None = None
-    points: list[Point] = []
-    divisions: Annotated[int, Field(ge=4)] = 12
-
-    @model_validator(mode="after")
-    def shape(self):
-        if self.kind in ("circle", "curve") and (
-            self.start is not None or self.end is not None or self.span != 6.283185307179586
-        ):
-            raise ValueError("Place the loop by center and angle.")
-        if self.kind in ("window", "rounded") and (
-            self.center is not None or self.span >= 6.283185307179586
-        ):
-            raise ValueError("Use two stations and a window span below one turn.")
-        if bool(self.points) != (self.kind == "curve") or (self.radius is not None) != (
-            self.kind in ("rounded", "circle")
-        ):
-            raise ValueError("Check the opening radius or curve control points.")
-        return self
-
-
 class Part(_Spec):
     surface: Annotated[
         Cylinder | Head | Sphere | Cone | Cap | Arc | CubicInput, Field(discriminator="kind")
@@ -122,17 +96,16 @@ class Part(_Spec):
     elements: PositiveInt = 6
     features: dict[Name, Station] = {}
     bands: dict[Name, Band] = {}
-    openings: dict[Name, Opening] = {}
 
 
-class Joint(Sector):
-    kind: Literal["tied", "elastic", "free"] = "tied"
+class Joint(_Spec):
+    kind: Literal["tied", "elastic"] = "tied"
     stiffness: Vector | list[Vector] | None = None
 
     @model_validator(mode="after")
     def law(self):
         if (self.kind == "elastic") != (self.stiffness is not None):
-            raise ValueError("Only elastic arcs take a stiffness.")
+            raise ValueError("Only elastic rings take a stiffness.")
         if self.stiffness is not None:
             import numpy as np
 
@@ -151,7 +124,7 @@ class Ring(_Spec):
     sides: Annotated[list[Name], Field(min_length=2)]
     radius: PositiveFloat | None = None
     smooth: bool = False
-    attachments: dict[Name, dict[Name, Joint]] = {}
+    attachments: dict[Name, Annotated[dict[Name, Joint], Field(min_length=1, max_length=1)]] = {}
 
 
 class HeatJoint(_Spec):

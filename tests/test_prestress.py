@@ -291,3 +291,61 @@ def test_moving_land_edges_on_an_enriched_frustum(monkeypatch):
     )
     assert full._corrections[0][2] is not None
     assert np.linalg.norm(full.elastic(v) - elastic) < 1e-9 * np.linalg.norm(elastic)
+
+
+@pytest.mark.parametrize("change", ["taper", "rotated", "refined", "one different", "narrow"])
+def test_edge_cache_preserves_jets_reactions_and_both_actions(change, monkeypatch):
+    from tensyl.shells.system.angular import AngularCache
+
+    base = tube(n=3)
+    strip = _land(6)
+    if change == "taper":
+        cone = ts.Shell(surface=ts.ConicalFrustum(1, 2, 3), wall=SHEET, elements=4)
+        base = ts.Assembly({"wall": cone}).prepare(start=base.start, end=base.end)
+    if change == "refined":
+        base = base.refine()
+    if change == "rotated":
+        strip = replace(strip, angle=0.003)
+    lands = (strip,)
+    step = 6
+    if change == "one different":
+        step = 1
+        lands = tuple(
+            replace(
+                strip,
+                count=1,
+                name=f"seam{i}",
+                angle=i * strip.period,
+                width=0.19 if i == 2 else strip.width,
+            )
+            for i in range(6)
+        )
+    if change == "narrow":
+        step = 1
+        lands = (replace(strip, count=1, width=0.025),)
+    base = base.with_regions({"wall": lands})
+    orders = (0, step, 2 * step)
+
+    def prepare():
+        return base.fourier(orders, enrichment="fixed").solve(LOAD, geometry="linear")
+
+    def readings(state, budget):
+        monkeypatch.setattr(tangent_action, "_MAX_BYTES", budget)
+        pencil = _Pencil(state, orders, None)
+        assert (pencil._action is not None) == bool(budget)
+        x, y = np.random.default_rng(173).normal(size=(2, pencil.shape[0]))
+        a = state.model.space.at(np.linspace(-0.04, 6.0, 87))
+        field = a @ state.q.reshape(-1, state.model.width).T
+        k, g = pencil.elastic(x), pencil @ x
+        work = np.array([y @ k, y @ g])
+        np.testing.assert_allclose(work, [x @ pencil.elastic(y), x @ (pencil @ y)], rtol=1e-8)
+        return field, state.reactions, k, g, work
+
+    direct = readings(prepare(), 0)
+    with AngularCache().activate():
+        first = prepare()
+        cached = prepare()
+        assert first.model.space is cached.model.space
+        got = readings(cached, 256 * 1024**2)
+    for a, b in zip(direct, got, strict=True):
+        np.testing.assert_allclose(a, b, rtol=2e-9, atol=1e-11)

@@ -1,0 +1,4 @@
+{"side":"inward","design":1,"width":4.0,"thickness":0.3,"eccentricity":0.0,"elements":24,"uniform":false,"kip":2680,"real_counts":{"0":2,"1":0,"2":0,"3":0}}
+{"side":"inward","design":1,"width":4.0,"thickness":0.325,"eccentricity":0.0,"elements":24,"uniform":false,"kip":2680,"real_counts":{"0":0,"1":0,"2":0,"3":0}}
+{"side":"inward","design":1,"width":4.0,"thickness":0.3,"eccentricity":0.0,"elements":96,"uniform":false,"kip":2680,"real_counts":{"0":2,"1":0,"2":0,"3":0}}
+{"side":"inward","design":1,"width":4.0,"thickness":0.325,"eccentricity":0.0,"elements":96,"uniform":false,"kip":2680,"real_counts":{"0":0,"1":0,"2":0,"3":0}}

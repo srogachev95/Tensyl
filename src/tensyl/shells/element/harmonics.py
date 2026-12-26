@@ -10,6 +10,13 @@ from tensyl.shells.element import energy
 from tensyl.shells.element.kinematics import measures
 
 
+def complex_columns(a):
+    """Pack real columns for modal output, keeping a lone last polynomial real."""
+    if a.shape[-1] % 2 == 0:
+        a = np.pad(a, [(0, 0)] * (a.ndim - 1) + [(0, 1)])
+    return np.concatenate((a[..., :1], a[..., 1::2] - 1j * a[..., 2::2]), axis=-1)
+
+
 def columns(retained, orders):
     """Columns of a full harmonic vector corresponding to the retained subspace."""
     lookup = {n: i for i, n in enumerate(orders)}
@@ -238,6 +245,74 @@ def _assemble(q, v, shape, ref, weights, abd, offset, pressure, phi, variable, o
             K[e],
             cache[e],
         )
+
+
+@parallel
+def _initial_work(shape, reference, weights, stiffness, thermal, dofs, blocks):
+    # At zero displacement and zero pressure, each Hessian is linear
+    # in the six frozen resultants. Contract their angular coefficients
+    # only after pulling the six unit Hessians back to this station.
+    for e in prange(len(blocks)):
+        x = np.zeros(18)
+        abd = np.zeros((6, 6))
+        pressure = np.zeros(2)
+        offset = np.zeros(6)
+        g = np.empty(18)
+        H = np.empty((18, 18))
+        basis = np.zeros((len(shape[e]) * 6, 36, 36))
+        coefficients = np.empty((len(dofs[e]), len(basis)))
+        strain = np.empty(6)
+        derivative = np.empty((6, 36))
+        for q in range(len(shape[e])):
+            for j in range(6):
+                offset[j] = -1.0
+                energy.hessian(x, reference[e, q], abd, offset, pressure, g, H)
+                offset[j] = 0.0
+                a = basis[q * 6 + j]
+                _stiffness_block(H, shape[e, q], 1.0, a)
+                _complete(a)
+                # The gradient for one unit resultant is the corresponding
+                # row of the linear strain operator at the same point.
+                derivative[j, :] = 0.0
+                _force_block(g, shape[e, q], 1.0, derivative[j].reshape(3, 12))
+            for t in range(len(dofs[e])):
+                _strain_work(derivative, dofs[e, t], strain)
+                for i in range(6):
+                    stress = -thermal[e, i]
+                    for j in range(6):
+                        stress += stiffness[e, i, j] * strain[j]
+                    coefficients[t, q * 6 + i] = weights[e, q, t] * stress
+        np.dot(coefficients, basis.reshape(len(basis), 36 * 36), blocks[e])
+
+
+@jit(inline="always")
+def _strain_work(derivative, dofs, strain):
+    for i in range(6):
+        value = 0.0
+        for j in range(36):
+            value += derivative[i, j] * dofs[j]
+        strain[i] = value
+
+
+def initial_work(local, shape, reference, weights, abd, offset, phi):
+    """Use the unit-resultant gradients and Hessians on a pressure-free strip."""
+    ne, points = shape.shape[:2]
+    angles = len(phi)
+    ref, _ = energy.normalize(reference, np.zeros(ne))
+    if weights.ndim == 2:
+        weights = np.broadcast_to(weights[..., None] / angles, (ne, points, angles))
+    values = phi.reshape(3 * angles, -1) @ local.reshape(ne, 12, -1).swapaxes(-1, -2)
+    blocks = np.empty((ne, angles, 36 * 36))
+    _initial_work(
+        shape.reshape(ne, points, 9, 12),
+        ref,
+        weights,
+        abd,
+        offset,
+        values.reshape(ne, angles, 36),
+        blocks,
+    )
+    return blocks.reshape(ne, angles, 36, 36)
 
 
 def _evaluate(op, q, shape, ref, weights, abd, offset, pressure, phi, v=None):

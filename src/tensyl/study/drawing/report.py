@@ -24,7 +24,7 @@ def _display(v):
 
 
 def _map(model, result):
-    """Plot only retained integration points. An opening should remain blank."""
+    """Plot the integration points on the physical surface."""
     field = model.temperature(result.checkpoint.temperature)
     lo, hi = float(field.values.min()), float(field.values.max())
     yield f"<details><summary>Final surface temperatures · {lo:.5g} to {hi:.5g} K</summary>"

@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number, positive_number
 from tensyl.core.typing import FloatArray
-from tensyl.geometry.meridian import CircularArc, ProfileSlice, meridian
+from tensyl.geometry.meridian import CircularArc, Cubic, ProfileSlice, meridian
 from tensyl.shells.drawing.quadrature import POINTS, WEIGHTS
 from tensyl.wall import Section
 from tensyl.wall.state import _real
@@ -152,6 +152,13 @@ class Pattern:
         ]
 
 
+def _divisions(target, bisect):
+    """Keep both edges and the midpoint, then halve the actual spacing."""
+    n = max(4, int(np.ceil(target)))
+    n += n % 2
+    return 2 * n if bisect else n
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Land(Pattern):
     """A named replacement wall on the common datum, active on [start, end]."""
@@ -237,11 +244,18 @@ class Land(Pattern):
             raise ValueError("Choose land or acreage.")
         return centers, width
 
-    def _grid(self, radius: np.ndarray | float, repeat: int, region: Region | None, angles: int):
+    def _grid(
+        self,
+        radius: np.ndarray | float,
+        repeat: int,
+        region: Region | None,
+        angles: int,
+        *,
+        bisect=False,
+    ):
         """At least four divisions in each strip, including both edges."""
         centers, width = self._intervals(radius, repeat, region)
-        n = max(4, int(np.ceil(angles * np.max(width) / (self.period * len(centers)))))
-        n += n % 2  # Include the exact strip center as well as both limits.
+        n = _divisions(angles * np.max(width) / (self.period * len(centers)), bisect)
         # Reuse a single angular basis where the width is constant.
         if np.ptp(width) == 0.0:
             radius = np.ravel(radius)[0]
@@ -256,13 +270,15 @@ class Land(Pattern):
 
 
 def min_radius(shell: Shell, a: float, b: float) -> float:
-    # Only a concave arc can have an interior radial minimum.
+    # Work in the original parameter even on a nested slice.
     surface = shell.surface
     while isinstance(surface, ProfileSlice):
         h = surface.end - surface.start
         a, b = surface.start + h * a, surface.start + h * b
         surface = surface.parent
     points = [a, b]
+    if isinstance(surface, Cubic):
+        points.extend(u for u in surface.radial_extrema if a < u < b)
     if isinstance(surface, CircularArc) and surface.angle_start < 0 < surface.angle_end:
         points.append(
             np.clip(-surface.angle_start / (surface.angle_end - surface.angle_start), a, b)
@@ -348,7 +364,9 @@ def arcs(bands: Sequence[Land], repeat: int, radius: np.ndarray | float):
         yield center, center - half, center + half, band
 
 
-def tiles(shell: Shell, repeat: int, region: Region | None, local: np.ndarray, count: int):
+def tiles(
+    shell: Shell, repeat: int, region: Region | None, local: np.ndarray, count: int, *, bisect=False
+):
     """One sample row per meridional subinterval and contiguous arc.
 
     Adjacent stock edges are independent traces. Keep the original element
@@ -385,8 +403,8 @@ def tiles(shell: Shell, repeat: int, region: Region | None, local: np.ndarray, c
     if not rows:
         raise ValueError(f"No exposed {region} in this part.")
     e, xi, first, last = (np.concatenate(c) for c in zip(*rows, strict=True))
-    n = max(4, int(np.ceil(count * np.max(last - first) / period)))
-    theta = first[..., None] + (last - first)[..., None] * np.linspace(0, 1, 1 + n + n % 2)
+    n = _divisions(count * np.max(last - first) / period, bisect)
+    theta = first[..., None] + (last - first)[..., None] * np.linspace(0, 1, n + 1)
     return e, xi, theta
 
 

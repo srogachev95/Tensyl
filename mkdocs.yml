@@ -56,7 +56,7 @@ nav:
       - Join the Heads and Barrel: user-guide/assembly.md
       - Longitudinal Lands: user-guide/lands.md
       - Example with a Common Dome: user-guide/stage.md
-      - Interrupted Joints and Thermal Histories: user-guide/drawings.md
+      - Continuous Rings and Thermal Histories: user-guide/drawings.md
   - Apply Loads:
       - Units: user-guide/units-and-consistency.md
       - Tank Equilibrium: user-guide/equilibrium.md
@@ -88,6 +88,7 @@ nav:
       - Evidence Overview: validation/index.md
       - Stage Capability: validation/stage.md
       - Compressed Orthogrids: validation/orthogrid-cylinders.md
+      - Fourier plus local polynomials: validation/wavelet-lands.md
       - Pressure and Compression: validation/pressurized-cylinder.md
       - CalculiX Skin Comparison: validation/calculix-skin.md
       - Nemeth Formulas: validation/nemeth-cells.md

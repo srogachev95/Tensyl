@@ -326,7 +326,7 @@ def evidence(state, orders, previous=None):
     # Their magnitudes guide selection only. The test above uses the
     # full positive quadratic form including every cross term.
     contribution = np.sum(r * d, axis=0)
-    pairs = np.abs(contribution[1:].reshape(-1, 2).sum(axis=1))
+    pairs = np.abs(contribution[1 : space.core].reshape(-1, 2).sum(axis=1))
     omitted = [j for j, n in enumerate(orders[1:]) if n not in state.model.orders]
     priority = max(omitted, key=pairs.__getitem__) if omitted else None
     return Evidence(
@@ -365,10 +365,7 @@ def _peak_pair(probe, state, previous):
     common = replace(probe, angles=len(theta))
     value, where = common.find(state)
     old, before = common.find(previous)
-    dense = replace(
-        common, angles=2 * len(theta), samples_per_element=2 * probe.samples_per_element - 1
-    )
-    finer, fine_site = dense.find(state)
+    finer, fine_site = common.refined(state)
     switched = any(
         (site.member, site.fiber) != (where.member, where.fiber) for site in (before, fine_site)
     )

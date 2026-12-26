@@ -18,6 +18,7 @@ class Model:
     """A resolved SI drawing. Rebuild after editing any source dimension or control."""
 
     bounds: dict
+    nodes: dict[tuple[str, int, int], int]
     theta: np.ndarray
     cell: np.ndarray
     owners: np.ndarray
@@ -25,7 +26,6 @@ class Model:
     angle: np.ndarray
     area: dict
     cells: list
-    outlines: dict
     edges: dict
 
     def __init__(self, study):
@@ -102,7 +102,7 @@ class Model:
         for name, sides in study.cavities.items():
             ends = {}
             for k in sides:
-                if k not in parts or study.parts[k].openings:
+                if k not in parts:
                     raise ValueError(f"Open or missing pressure face {k}.")
                 for side in ("start", "end"):
                     end = f"{k}.{side}"
@@ -111,7 +111,10 @@ class Model:
                     if end not in self.attached:
                         raise ValueError(f"Open cavity at {end}.")
                     ring = self.attached[end]
-                    if end in study.rings[ring].attachments:
+                    if any(
+                        law.kind == "elastic"
+                        for law in study.rings[ring].attachments.get(end, {}).values()
+                    ):
                         raise ValueError(f"Require a continuously sealed pressure face at {end}.")
                     ends[end] = ring
             f, v = orient_cavity(name, Cavity(*sides), parts, ends, points)
@@ -160,14 +163,11 @@ class Model:
         for side in points:
             k, feature = side.split(".")
             self.sides[side] = (k, int(np.argmin(abs(self.bounds[k] - self.features[k][feature]))))
-        for ring in study.rings.values():
-            for side, laws in ring.attachments.items():
-                self.arc_map(laws, [side])
         for joint in study.thermal_joints.values():
             a, b = joint.sides
             if a == b or not self.attached.get(a) or self.attached[a] != self.attached.get(b):
                 raise ValueError("Connect two different sides of the same thermal joint.")
-            self.arc_map(joint.arcs, joint.sides)
+            self.arc_map(joint.arcs)
         self.wall = np.empty(len(self.cell), object)
         for name, part in study.parts.items():
             mask = self.owners == name
@@ -190,7 +190,7 @@ class Model:
 
         self.sections = Sections(self)
 
-    def arc_map(self, laws, sides):
+    def arc_map(self, laws):
         arcs = {}
         for j, t in enumerate((self.theta[1:] + self.theta[:-1]) / 2):
             for label, law in laws.items():
@@ -198,8 +198,6 @@ class Model:
                     continue
                 if j in arcs:
                     raise ValueError(f"Overlapping arcs at {label}.")
-                if any(j not in self.edges[self.sides[s]] for s in sides):
-                    raise ValueError(f"Arc {label} crosses a missing edge.")
                 arcs[j] = (label, law)
         return arcs
 
@@ -242,10 +240,23 @@ class Model:
             mass=self.sections.mass,
             findings=sorted(self.sections.findings),
             volume=self.volumes,
-            outlines=self.outlines,
             cells=len(self.cells),
             jobs={},
         )
+
+    @cached_property
+    def thermal_nodes(self):
+        """Repeat the seam column for interpolation on the last angular interval."""
+        ids = {
+            k: np.empty((len(bounds), len(self.theta)), dtype=int)
+            for k, bounds in self.bounds.items()
+        }
+        for (part, i, j), node in self.nodes.items():
+            ids[part][i, j] = node
+        for grid in ids.values():
+            grid[:, -1] = grid[:, 0]
+            grid.setflags(write=False)
+        return ids
 
     def temperature(self, name, *, previous=None, fraction=1.0):
         """Resolve a steady surface field from the original drawing at a control fraction."""

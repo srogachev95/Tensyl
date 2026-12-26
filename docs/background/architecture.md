@@ -86,3 +86,81 @@ Keep imports at the top of the module. Defer a solver import only where
 a base installation must work without Numba, SciPy or Polars.
 Applications should use the [public API](../api/shells.md).
 A separate check limits each shell function to a McCabe complexity of 15.
+
+<a id="planned-fourier-and-wavelet-refinement"></a>
+
+## Fourier plus local polynomials
+
+The aim is to keep the same analysis when a smooth tank acquires a weld
+land, a pad or a change in stiffness. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
+favors a Fourier series with compact polynomials on the land and a
+short distance into each adjoining panel. The experimental
+[cylinder calculation](../validation/wavelet-lands.md#check-the-common-solver)
+uses `system/compact.py` for these intervals. Wavelets remain a separate
+experiment. Only a faster checked result on a partial land or a local
+buckle would justify reconsidering them.
+`system/angular.py` evaluates and records the field. The equilibrium
+and phase searches share the same slope restrictions in
+`system/families.py`. For the symmetric compression test,
+`system/reflection.py` checks the section, load, polynomial supports and preload
+before reducing a conjugate pair. The periodic and alternating phases
+retain both parities. Smooth calculations keep the existing harmonics.
+
+For the sharp linear cylinder the elastic preload and phase searches
+share angular products of the value, slope and curvature. At a fixed
+angular rule with zero pressure, `element/harmonics.py` evaluates
+the geometric work of six unit section actions once per meridian
+station. The gradient for each unit action supplies the corresponding
+row of the linear strain operator. This gives the prestress, including
+the thermal offset, without differentiating the field a second time.
+Weighting the six matrices by the frozen resultants reproduces
+the point Hessian because that work is linear in the resultants.
+Pressure and moving edges keep the point calculation. The pressure
+surface and the end work still belong to the original energy and loads.
+
+The cylinder experiment in `analysis/cluster.py` uses the same
+constrained bands to count crossings at a prescribed load.
+`solve/inertia.py` counts negative directions by block elimination.
+`solve/spectrum.py` compares that count with an independent mode
+search and checks each mode in the original elastic metric.
+
+`analysis/linear_check.py` compares equilibrated angular and meridian
+meshes under axial compression. It retains the attempted meshes,
+individual phase shifts and probe changes. It withholds the multiplier
+if either comparison runs out of work or loses a bound. An in-memory
+restart retains the same drawing, increment, fit and probes. It stores
+the measured values and phase bounds independently of the displayed
+history. A tighter tolerance rechecks those values before requesting
+new solves. A smaller total budget also counts the reused trials.
+Replay takes the saved level, angular orders and fit and repeats that
+solve directly on the supplied drawing. The caller must supply the
+original case and probes to reproduce the same readings. The intervals
+and degrees are prescribed for these tests. For a sharp cylinder,
+`section=(part, u)` also tests pickup and signed axial force balance.
+With `auto_order=True` the third proposed cutoff goes first. Only after
+two successful lengthwise changes do the two lower orders need solving
+on the last two meshes. A missed angular check then calls for the next
+order on the same three meshes. Each mesh and order counts against the
+solve limit. The history is chronological. Read `comparison.accepted`
+for the finest accepted calculation. It remains `None` until all six
+comparisons pass, even if the last solve returned a bounded multiplier.
+The order and memory limits still apply. In `analysis/linear_guard.py`
+a cheaper trial can be checked without extracting a new spectrum. The
+load needs a positive lower shift in every family and an admissible
+upper witness after rebalancing. The benchmark repeats that test in two
+larger polynomial fields on the same meridian.
+Automatic selection in the library, finite rotation of the sharp bond
+and moving releases remain open.
+
+The plan in `benchmarks/wavelet/PLAN.md` starts with a check that a
+repeated sector and the full shell do the same work on a taper. It then
+tests the load, mode shape, reactions and section readings independently.
+On the most concentrated cylinder mode, refining along the length moved
+the first load by 65 kip after the angular comparison looked good.
+Both directions need a check.
+
+The plan leaves the current [study formats](../user-guide/drawings.md)
+in place. Each intact drawing moves to the shared calculation only after
+its loads, connections and history have been reproduced. The v2 input rejects
+cutouts and interrupted welds. The installed Fourier solver still
+uses its [existing edge functions](../user-guide/lands.md#resolve-a-bonded-edge).

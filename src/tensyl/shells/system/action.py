@@ -115,6 +115,9 @@ def _term(local, args, copies, geometric=False):
     weights = weights[..., :rows] if weights.ndim == 3 else weights / copies
     data = (local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
     if geometric:
+        if not variable and rows > 6 and not np.any(p):
+            H = harmonics.initial_work(local, shape, ref, weights, abd, offset, data[-1])
+            return Term(H, basis)
         data = _frozen(*data)
     H = harmonics.meridian_blocks(*data)
     return Term(H, basis)
@@ -213,7 +216,7 @@ def band_terms(projection, local, args, temperature, basis, *, geometric=False, 
             yield indices, term.H, _phases(basis, theta if theta.ndim == 1 else theta[s])
 
 
-def elastic_terms(projection, args, basis, *, acreage=False):
+def elastic_terms(projection, args, basis=None, *, acreage=False):
     """Use one meridian integral wherever the angular rule is fixed.
 
     At zero displacement each physical stiffness is constant around the
@@ -222,14 +225,15 @@ def elastic_terms(projection, args, basis, *, acreage=False):
     needs a separate integral at each meridian station.
     """
 
-    def fixed(span, data, theta, weights):
+    def fixed(span, data, rule, weights):
         shape, ref, meridian, abd, offset, p = data
         q = np.zeros((len(shape), 12))
         H = harmonics.meridian_blocks(q, shape, ref, meridian, abd, offset, p, np.ones((1, 3, 1)))
-        return span, H, basis(theta) * np.sqrt(weights)[None, :, None, None]
+        phi = rule.phi[None] if basis is None else basis(rule.theta)
+        return span, H, phi * np.sqrt(weights)[None, :, None, None]
 
     space = projection.space
-    yield fixed(slice(0, len(args[0])), args, space.theta, space.weights)
+    yield fixed(slice(0, len(args[0])), args, space, space.weights)
     if acreage:
         return
     for strip in projection.strips:
@@ -237,12 +241,60 @@ def elastic_terms(projection, args, basis, *, acreage=False):
         data = strip.args(0.0)
         if strip.theta.ndim == 1:
             weights = strip.weights[0, 0] / strip.meridional[0, 0]
-            yield fixed(span, (*data[:2], strip.meridional, *data[3:-1]), strip.theta, weights)
+            yield fixed(span, (*data[:2], strip.meridional, *data[3:-1]), strip, weights)
         else:
+            if basis is None:
+                raise ValueError("A moving strip needs a basis at every meridian station.")
             q = np.zeros((len(strip.shape), 12 * strip.phi.shape[-1]))
             for s, part in _slices(q, data):
                 indices = slice(span.start + s.start, span.start + s.stop)
                 yield indices, _term(q[s], part, 1).H, _phases(basis, strip.theta[s])
+
+
+def linear_product(projection, args, direction):
+    """Test a sharp cylinder on the requested rule without assembling its stiffness."""
+    n = projection.space.width
+    out = np.zeros_like(direction)
+    for span, H, phases in elastic_terms(projection, args):
+        if H.shape[1] != 1 or phases.ndim != 4:
+            raise ValueError("The linear strip product requires a fixed angular rule.")
+        # The same square root weight multiplies the trial and test fields.
+        phi = phases[0].transpose(1, 2, 0)
+        q = direction[span].reshape(-1, 12, n)
+        field = q[:, None] @ phi
+        force = H[:, 0] @ field.reshape(len(q), 36, -1)
+        rows = force.reshape(field.shape) @ phi.swapaxes(-1, -2)
+        out[span] += rows.sum(axis=1).reshape(len(q), -1)
+    return out
+
+
+def linear_elements(projection, args):
+    """Project the elastic stiffness once per fixed strip in a linear preload."""
+    space = projection.space
+    width = space.width
+    blocks = np.zeros((len(args[0]), 12 * width, 12 * width))
+
+    for span, H, phases in elastic_terms(projection, args):
+        families.add_elastic(blocks[span], H, phases)
+    families.complete(blocks)
+    return blocks
+
+
+def same_rule(a, b):
+    """Compare the actual bases and weights, including the strip quadratures."""
+    return (
+        np.array_equal(a.space.theta, b.space.theta)
+        and np.array_equal(a.space.weights, b.space.weights)
+        and np.array_equal(a.space.phi, b.space.phi)
+        and len(a.strips) == len(b.strips)
+        and all(
+            x.indices == y.indices
+            and np.array_equal(x.theta, y.theta)
+            and np.array_equal(x.weights, y.weights)
+            and np.array_equal(x.phi, y.phi)
+            for x, y in zip(a.strips, b.strips, strict=True)
+        )
+    )
 
 
 def bands(
@@ -262,6 +314,7 @@ def bands(
     geometric=False,
     acreage=False,
     current_only=False,
+    pair=None,
 ):
     """Build the constrained current and unloaded bands for one cyclic family.
 
@@ -271,9 +324,23 @@ def bands(
     """
     sector = projection.space
 
+    fixed_rules = {}
+
     def basis(theta):
+        # The material and initial-stress bands use the same phase values.
+        # A moving edge has a different rule at each station. Stream it.
+        if theta.ndim != 1:
+            return evaluate(theta)
+        key = id(theta)
+        if key not in fixed_rules:
+            fixed_rules[key] = (theta, evaluate(theta))
+        return fixed_rules[key][1]
+
+    def evaluate(theta):
         if space.phase:
             return space.phases(theta, sector.repeat, space.phase)
+        if theta is space.theta:
+            return space.phi[None]
         return np.expand_dims(space.at(theta), axis=-4)
 
     weights = None
@@ -283,10 +350,19 @@ def bands(
     terms = band_terms(
         projection, local, args, temperature, basis, geometric=geometric, cache=cache
     )
+    width, columns = space.width, None
+    if pair is not None:
+        if joint is not None or ties:
+            raise ValueError("The paired phase needs an unconstrained interior meridian.")
+        width, columns, fixed = pair.width, pair.columns, pair.fixed
+        if pair.terms is not None:
+            # The physical Hessians are common to all phases. The sector
+            # quadratures must come from the current perturbation family.
+            terms = ((span, H, basis(theta)[:, keep]) for span, H, theta, keep in pair.terms)
     current = families.assemble(
         terms,
         indices,
-        space.width,
+        width,
         fixed,
         diagonal=0.0,
         joint=joint,
@@ -294,17 +370,19 @@ def bands(
         weights=weights,
         ties=ties,
         compact=True,
+        columns=columns,
     )
     if current_only:
         return current, None
     unloaded = families.assemble(
         elastic_terms(projection, reference, basis, acreage=acreage),
         indices,
-        space.width,
+        width,
         fixed,
         diagonal=1.0,
         ties=ties,
         compact=True,
+        columns=columns,
     )
     return current, unloaded
 

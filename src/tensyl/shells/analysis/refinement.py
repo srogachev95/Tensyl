@@ -22,6 +22,7 @@ from tensyl.shells.drawing.loads import Case
 from tensyl.shells.element import harmonics
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.sizing import balanced, label, pair_reason
+from tensyl.shells.system.compact import Fit
 from tensyl.shells.system.fourier import orders_tuple
 from tensyl.shells.system.spans import full_solve, symmetric
 
@@ -378,15 +379,15 @@ def capability(model, test, control, options):
         or any(getattr(a, "order", 0) or getattr(a, "pattern", None) for a in actions)
     )
     required = max(model.orders[-1], *(getattr(a, "order", 0) for a in actions))
+    # Widen the harmonic window without silently replacing the supplied fit.
+    enrichment = control.enrichment
+    if enrichment == "auto" and isinstance(model.enrichment, Fit):
+        enrichment = model.enrichment
 
     def evaluate(n, previous, index):
         orders = tuple(range(n + 1))
         checks = []
-        current = (
-            model.fourier(orders, enrichment=control.enrichment, loads=actions)
-            if coupled
-            else model
-        )
+        current = model.fourier(orders, enrichment=enrichment, loads=actions) if coupled else model
         settings = options.copy()
         if index and settings["method"] == "nonlinear":
             settings["steps"] *= 2

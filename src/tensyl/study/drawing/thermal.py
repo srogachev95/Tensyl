@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator
@@ -11,7 +11,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import QhullError
 
-from .mesh import TAU, TOL, cuts_at, inside
+from .mesh import TAU, TOL, inside
 from .sections import interpolate
 
 
@@ -28,6 +28,29 @@ class TemperatureField:
     coverage: np.ndarray
     heat: np.ndarray
     iterations: int
+    _bounds: dict = field(repr=False)
+    _theta: np.ndarray = field(repr=False)
+    _nodes: dict = field(repr=False)
+
+    def at(self, part, *, u, theta=0.0):
+        """Interpolate kelvin on the named surface, with angle in radians."""
+        if part not in self._bounds:
+            raise ValueError(f"Unknown temperature surface {part}.")
+        u, angle = np.broadcast_arrays(np.asarray(u, float), np.asarray(theta, float))
+        if not np.all((u >= 0) & (u <= 1) & np.isfinite(angle)):
+            raise ValueError("Use 0 <= u <= 1 and a finite angle.")
+        bounds = self._bounds[part]
+        angle = angle % TAU
+        i = np.clip(np.searchsorted(bounds, u, side="right") - 1, 0, len(bounds) - 2)
+        j = np.minimum(np.searchsorted(self._theta, angle, side="right") - 1, len(self._theta) - 2)
+        x = (u - bounds[i]) / (bounds[i + 1] - bounds[i])
+        y = (angle - self._theta[j]) / (self._theta[j + 1] - self._theta[j])
+        nodes = self._nodes[part]
+        a = self.nodal[nodes[i, j]]
+        b = self.nodal[nodes[i, j + 1]]
+        c = self.nodal[nodes[i + 1, j]]
+        d = self.nodal[nodes[i + 1, j + 1]]
+        return a + (1 - x) * y * (b - a) + x * (1 - y) * (c - a) + x * y * (d - a)
 
     def report(self):
         return dict(
@@ -51,8 +74,6 @@ def _xyz(model, bc, u, t):
         if np.hypot(x - g.x, np.hypot(y, z) - g.radius) > bc.tolerance:
             raise ValueError(f"Observation off reference datum on {part}.")
         phase = 0.0 if g.radius < TOL else np.arctan2(z, y) % TAU
-        if not any(lo - TOL <= phase <= hi + TOL for lo, hi in cuts_at(model.loops[part], a)):
-            raise ValueError(f"Observation inside a cutout on {part}.")
         if abs(phase - TAU) < TOL:
             phase = 0.0
         key = (round(a, 12), round(float(phase), 12))
@@ -152,6 +173,11 @@ def resolve(m, name, previous=None, fraction=1.0):
         base = values[local[:, 0]]
         return base + np.einsum("pi,pi->p", N, values[local] - base[:, None])
 
+    def result(values, heat, iterations):
+        return TemperatureField(
+            values, transfer(values), labels, heat, iterations, m.bounds, m.theta, m.thermal_nodes
+        )
+
     n = len(known)
     parent = np.arange(n)
 
@@ -172,7 +198,7 @@ def resolve(m, name, previous=None, fraction=1.0):
     seen = set()
     for seam in m.study.thermal_joints.values():
         a, b = seam.sides
-        for j, (_, arc) in m.arc_map(seam.arcs, seam.sides).items():
+        for j, (_, arc) in m.arc_map(seam.arcs).items():
             key = (frozenset(seam.sides), j)
             if key in seen:
                 raise ValueError("Duplicate thermal path.")
@@ -197,7 +223,7 @@ def resolve(m, name, previous=None, fraction=1.0):
         if not lock.all():
             raise ValueError("Missing temperature coverage. Supply a map or conduct.")
         values = fixed[ids]
-        return TemperatureField(values, transfer(values), labels, np.zeros(n), 0)
+        return result(values, np.zeros(n), 0)
     if not lock.any():
         raise ValueError("No prescribed temperatures.")
     T = np.where(lock, fixed, np.mean(fixed[lock]))
@@ -231,5 +257,5 @@ def resolve(m, name, previous=None, fraction=1.0):
             if T.min() < fixed[lock].min() - 1e-7 or T.max() > fixed[lock].max() + 1e-7:
                 raise ArithmeticError("Thermal overshoot. Refine the surface mesh.")
             values = T[ids]
-            return TemperatureField(values, transfer(values), labels, K @ T, iteration)
+            return result(values, K @ T, iteration)
     raise ArithmeticError("Conductivity iteration failed to converge.")

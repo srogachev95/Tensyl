@@ -108,6 +108,12 @@ class Solution(FieldQueries):
 
     def _station_angles(self, shell, radius, angles, region):
         if self.model.width > 1 and self.model.space.knots:
+            if region == "acreage" and self.model.space.released:
+                edges = sum(
+                    abs(b._distance(radius, angles)) <= b._edge_tol(angles) for b in shell.regions
+                )
+                if np.any(edges > 1):
+                    raise ValueError("Name one of the two strips at a shared edge.")
             return angular_ops.side_angles(shell.regions, radius, angles, region)
         return angles
 

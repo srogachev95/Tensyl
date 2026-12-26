@@ -52,9 +52,11 @@ def step(K, r):
     try:
         lu = splu((diags(s) @ K @ diags(s)).tocsc())
     except RuntimeError as exc:
-        raise ArithmeticError("Singular physical tangent. Check restraints and cut edges.") from exc
+        raise ArithmeticError(
+            "Singular physical tangent. Check restraints and connections."
+        ) from exc
     if min(abs(lu.U.diagonal())) < 1e-14:
-        raise ArithmeticError("Ill-conditioned shell. Check rigid motions and cut edges.")
+        raise ArithmeticError("Ill-conditioned shell. Check rigid motions and connections.")
     return s * lu.solve(-s * r)
 
 
@@ -193,61 +195,34 @@ class Engine:
             for side in joint.sides[1:]:
                 edges = m.edges[m.sides[side]]
                 anchor = m.edges[m.sides[joint.sides[0]]]
-                arc = c.arcs[side]
-                segments = []
-                for j, (label, law) in arc.items():
-                    if law is not None and law.kind == "free":
-                        continue
-                    if segments and segments[-1][0] == label and segments[-1][1][-1] + 1 == j:
-                        segments[-1][1].append(j)
-                    else:
-                        segments.append((label, [j]))
-                if (
-                    len(segments) > 1
-                    and segments[0][0] == segments[-1][0]
-                    and segments[0][1][0] == 0
-                    and segments[-1][1][-1] == len(m.theta) - 2
-                ):
-                    segments[0][1][:0] = segments.pop()[1]
-                # Rigid virtual translations give the resultant. At a shared
-                # endpoint split the nodal action equally between incident arcs.
-                groups = [sorted(set(k for j in js for k in edges[j])) for _, js in segments]
-                counts = np.bincount([k for nodes in groups for k in nodes])
-                resultant = []
-                for (label, _), nodes in zip(segments, groups, strict=True):
-                    F = np.zeros(3)
-                    M = np.zeros(3)
-                    for node in nodes:
-                        j = azimuth[node]
-                        R = frame(m.theta[j])
-                        f = force[node].reshape(4, 3) / counts[node]
-                        F += f[0]
-                        g = m.geometry(side)
-                        axes = np.array(
-                            [
-                                g.radius * R[1],
-                                g.radius * R[2],
-                                g.tangent @ R[:2],
-                                g.tangent[1] * R[2],
-                            ]
-                        )
-                        M += np.cross(axes, f).sum(axis=0)
-                    resultant.append(dict(arc=label, force=(-F).tolist(), moment=(-M).tolist()))
+                label, law = c.connections[side]
+                nodes = [pair[0] for pair in edges.values()]
+                F = np.zeros(3)
+                M = np.zeros(3)
+                for node in nodes:
+                    j = azimuth[node]
+                    R = frame(m.theta[j])
+                    f = force[node].reshape(4, 3)
+                    F += f[0]
+                    g = m.geometry(side)
+                    axes = np.array(
+                        [
+                            g.radius * R[1],
+                            g.radius * R[2],
+                            g.tangent @ R[:2],
+                            g.tangent[1] * R[2],
+                        ]
+                    )
+                    M += np.cross(axes, f).sum(axis=0)
+                resultant = [dict(arc=label, force=(-F).tolist(), moment=(-M).tolist())]
                 samples = []
                 for j, nodes in edges.items():
-                    label, law = arc.get(j, ("gap", None))
                     v = raw[nodes[0], :3] - raw[anchor[j][0], :3]
-                    kind = law.kind if law else "tied" if j in arc else "free"
-                    slip = None
-                    traction = None
-                    if kind == "free":
-                        traction = [0.0] * 4
-                    else:
-                        ids = c.raw[side][j][1][:4]
-                        d = np.where(ids < 0, 0.0, q[ids])
-                        slip = d.tolist()
-                        if kind == "elastic":
-                            traction = (matrix(law) @ d).tolist()
+                    kind = law.kind if law else "tied"
+                    ids = c.raw[side][j][1][:4]
+                    d = np.where(ids < 0, 0.0, q[ids])
+                    slip = d.tolist()
+                    traction = (matrix(law) @ d).tolist() if kind == "elastic" else None
                     samples.append(
                         dict(
                             theta=float(m.theta[j]),

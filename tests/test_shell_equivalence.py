@@ -67,15 +67,34 @@ def barrel(factor=1, landed=False):
 @pytest.mark.parametrize("factor", range(1, 5))
 @pytest.mark.parametrize("landed", [False, True])
 def test_ring_actions_and_heat(factor, landed):
+    _ring_actions(factor, landed, "off")
+
+
+@pytest.mark.parametrize("degree", [4, 5])
+def test_heat_bending_and_torque_on_the_same_local_polynomials(degree):
+    from tensyl.shells.system.compact import Fit
+
+    _ring_actions(1, True, Fit(stock=degree, panel=4, sharp=False))
+
+
+def _ring_actions(factor, landed, enrichment):
     parts = {"tube": barrel(factor, landed)}
     fixed, free = ts.Edge.clamped(), ts.Edge()
     orders = [0, 1, 3] if landed else [0, 1]
-    a = ts.Assembly(parts).prepare(start=fixed, end=free).fourier(orders=orders)
+    a = (
+        ts.Assembly(parts)
+        .prepare(start=fixed, end=free)
+        .fourier(orders=orders, enrichment=enrichment)
+    )
     b = (
         ts.Assembly(parts, rings={})
         .prepare(supports={"tube.start": fixed, "tube.end": free})
-        .fourier(orders)
+        .fourier(orders, enrichment=enrichment)
     )
+    assert a.width == b.width
+    if enrichment != "off":
+        assert len(b.space.intervals) == 9
+        assert b.space.record()["intervals"] == a.space.record()["intervals"]
     moment, torque, axial = 700.0, 230.0, 3000.0
     left = a.solve(
         ts.Case(name="hot", axial_force=axial, delta_temperature=8),
@@ -184,3 +203,76 @@ def test_named_loads_and_supports():
         ts.Assembly(parts, rings={"join": ts.Ring("one.end", "two.start", radius=1.1)}).prepare(
             supports=supports, shared_nodes=True
         )
+
+
+def test_both_pressure_signs_on_a_free_landed_vessel_with_shared_or_explicit_rings():
+    from tensyl.shells.system.compact import Fit
+
+    center = barrel(landed=True)
+
+    def head(end):
+        return ts.Shell(
+            surface=ts.EllipsoidalHead(radius=1.0, depth=0.6, end=end), wall=center.wall, elements=4
+        )
+
+    parts = {"aft": head("start"), "tube": center, "top": head("end")}
+    vessel = ts.Assembly(
+        parts,
+        rings={"base": ts.Ring("aft.end", "tube.start"), "top": ts.Ring("tube.end", "top.start")},
+        cavities={"fluid": ts.Cavity(*parts)},
+    )
+    fit = Fit(stock=4, panel=4, sharp=False)
+    left, right = [
+        vessel.prepare(shared_nodes=shared).fourier((0, 3), enrichment=fit)
+        for shared in (True, False)
+    ]
+    assert left.width == right.width == 12
+    for p in (-2e4, 8e4):
+        load = ts.Case("sealed", pressure=p)
+        a = left.solve(load, tolerance=1e-11)
+        b = right.solve(load, tolerance=1e-11)
+        for part in parts:
+            compare(a.at(part, u=0.5, theta=0.01), b.at(part, u=0.5, theta=0.01))
+        for ring in ("base", "top"):
+            np.testing.assert_allclose(b.connection(ring).balance(), 0, atol=1e-5)
+        assert abs(a.reactions[0, 0, 0]) < 1e-5
+
+
+def test_coupled_mode_keeps_the_last_unpaired_polynomial():
+    from tensyl.shells.analysis.spectrum import Spectrum, _phases
+    from tensyl.shells.element.harmonics import complex_columns
+    from tensyl.shells.system.compact import Fit
+
+    assembly = ts.Assembly({"tube": barrel(landed=True)}, rings={})
+    base = assembly.prepare(supports={"tube.start": ts.Edge.clamped(), "tube.end": ts.Edge()})
+    m = base.fourier((0, 3), enrichment=Fit(stock=4, panel=4, sharp=False))
+    assert m.width == 12
+    theta = m.space.theta
+    packed = complex_columns(np.eye(m.width))
+    phases = _phases(m.orders, theta, m.space)
+    np.testing.assert_allclose((phases @ packed.T).real, m.space.phi[:, 0])
+    mode = Spectrum(m.solve()).block(0).mode()
+    assert mode.peaks["tube"][0] == pytest.approx(1)
+    assert mode.participation[0].participation == pytest.approx(1)
+    np.testing.assert_allclose(mode.slip("tube.start", theta=theta), 0, atol=1e-10)
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_linear_thermal_action_scales_without_changing_the_elastic_tangent(landed):
+    from tensyl.shells.system.compact import Fit
+
+    parts = {"tube": barrel(landed=landed)}
+    fixed, free = ts.Edge.clamped(), ts.Edge()
+    chain = ts.Assembly(parts).prepare(start=fixed, end=free)
+    graph = ts.Assembly(parts, rings={}).prepare(supports={"tube.start": fixed, "tube.end": free})
+    if landed:
+        fit = Fit(stock=4, panel=4, sharp=False)
+        chain, graph = [m.fourier((0, 3), enrichment=fit) for m in (chain, graph)]
+    case = ts.Case("cool", delta_temperature=-50)
+    left, right = [m.solve(case, geometry="linear") for m in (chain, graph)]
+    double = graph.solve(ts.Case("cooler", delta_temperature=-100), geometry="linear")
+    np.testing.assert_allclose(double.q, 2 * right.q, atol=1e-14, rtol=1e-10)
+    for theta in (0.0, 0.3):
+        a, b = [s.at("tube", u=[0.25, 0.5, 1], theta=theta) for s in (left, right)]
+        np.testing.assert_allclose(a.displacement, b.displacement, rtol=1e-8, atol=1e-12)
+        compare(a, b)

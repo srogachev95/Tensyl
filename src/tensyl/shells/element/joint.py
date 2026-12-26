@@ -53,6 +53,38 @@ def _slope(y):
     return slope, grad, H + H.swapaxes(-2, -1)
 
 
+class EdgePlane:
+    """Tangent increments on both sides of a bonded edge in its own frame.
+
+    Along the edge the two faces share (a, d, z). Across the edge they
+    share the rotation parameter beta while e and g vary independently.
+    Order the eight inputs as (a, d, z, beta, e0, g0, e1, g1). Each output
+    face is (e, w, g, a, d, z) in the transverse, normal, edge frame.
+    """
+
+    _copy = np.eye(8)[[[4, 3, 5, 0, 1, 2], [6, 3, 7, 0, 1, 2]]]
+
+    def __init__(self, coordinates):
+        x = np.asarray(coordinates, dtype=float)
+        if x.shape != (8,) or not np.isfinite(x).all():
+            raise ValueError("Supply eight finite edge coordinates.")
+        self.derivatives = self._copy @ x
+        slope, grad, H = _slope(self.derivatives)
+        if not all(np.isfinite(v).all() for v in (slope, grad, H)):
+            raise ArithmeticError("The common edge plane lost its positive projection.")
+        self.derivatives[:, 1] += slope
+        J = self._copy.copy()
+        J[:, 1] += np.einsum("ij,ijk->ik", grad, self._copy)
+        self.jacobian = J.reshape(12, 8)
+        self.second = self._copy.swapaxes(1, 2) @ H @ self._copy
+
+    def pull(self, force, tangent):
+        """Include work of both normal slope forces on the curved constraint."""
+        J = self.jacobian
+        normal = np.asarray(force).reshape(2, 6)[:, 1]
+        return J.T @ force, J.T @ tangent @ J + np.einsum("i,ijk->jk", normal, self.second)
+
+
 @dataclass(slots=True)
 class Joints:
     """Linear extraction of y = D q + A q_theta on incident elements only."""

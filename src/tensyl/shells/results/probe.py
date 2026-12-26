@@ -207,6 +207,21 @@ class Peak:
             angles=self.angles,
             region=self.region,
         )
+        return self._locate(state)
+
+    def refined(self, solution: Solution) -> tuple[float, Probe]:
+        """Bisect the reporting intervals on the same equilibrium.
+
+        Double the angular divisions after rounding within each material
+        region. Doubling the sector count alone can leave the same five
+        sample points across a narrow strip.
+        """
+        state = solution._sample(
+            self.part, 2 * self.samples_per_element - 1, self.angles, self.region, bisect=True
+        )
+        return self._locate(state)
+
+    def _locate(self, state):
         targets = self._targets()
         if self._all_members:
             values = self._member_fields(state).reshape(-1, *state.u.shape)
@@ -221,7 +236,7 @@ class Peak:
             member=int(f // len(targets)) if self._all_members else self.member,
             u=float(state.u[e, i, a]),
             theta=float(state.theta[e, i, a]),
-            side="left" if i == self.samples_per_element - 1 else "right",
+            side="left" if i == state.u.shape[1] - 1 else "right",
         )
         return float(values.flat[j]), probe
 

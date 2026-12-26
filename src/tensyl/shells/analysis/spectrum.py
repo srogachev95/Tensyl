@@ -14,7 +14,7 @@ from scipy import linalg
 from scipy.sparse import diags
 from scipy.sparse.linalg import eigsh, splu
 
-from tensyl.shells.element import kernel
+from tensyl.shells.element import harmonics, kernel
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, mode_resolution
 from tensyl.shells.system.spans import scatter, symmetric
 
@@ -121,7 +121,7 @@ def _phases(orders, theta, space):
     if space is None or not space.knots:
         return np.exp(1j * np.asarray(theta)[..., None] * np.asarray(orders))
     f = space.at(theta)[..., 0, :]
-    return np.concatenate([f[..., :1], f[..., 1::2] + 1j * f[..., 2::2]], axis=-1)
+    return harmonics.complex_columns(f).conj()
 
 
 def _peaks(mesh, orders, v, space):
@@ -200,14 +200,10 @@ class Block:
         right = s * x
         left = s * y
         v = self.J @ (self.T @ right)
-        if len(self.orders) > 1:
-            v = v.reshape(-1, self.space.width if self.space else 1)
-            v = np.column_stack([v[:, 0], v[:, 1::2] - 1j * v[:, 2::2]])
-        else:
-            v = v[:, None]
+        v = harmonics.complex_columns(v.reshape(-1, self.space.width if self.space else 1))
         amp, scale, peaks = _peaks(self.mesh, self.orders, v, self.space)
         motion = (self.T @ right).reshape(-1, self.space.width if self.space else 1) / scale
-        motion = np.column_stack([motion[:, 0], motion[:, 1::2] - 1j * motion[:, 2::2]])
+        motion = harmonics.complex_columns(motion)
         relative = {
             end: motion[ids[4:8]]
             for (_, end), ids in zip(self.coordinates.names, self.coordinates.rows, strict=True)

@@ -20,6 +20,7 @@ from tensyl.shells.element import kernel
 from tensyl.shells.element.mesh import section_data
 from tensyl.shells.solve.newton import controls, newton
 from tensyl.shells.system import angular
+from tensyl.shells.system.compact import Fit
 from tensyl.shells.system.fourier import orders_tuple
 from tensyl.shells.system.junction import Coordinates
 from tensyl.shells.system.pressure import Boundary, PressureWork, cuts
@@ -61,10 +62,6 @@ def pressure_test(
     )
 
 
-def _waves(orders):
-    return np.r_[0, np.repeat(orders[1:], 2)].astype(int)
-
-
 def initialize(
     self,
     assembly,
@@ -94,7 +91,12 @@ def initialize(
     self.orders = tuple(sorted(orders_tuple(orders)))
     if self.orders[0] != 0:
         raise ValueError("Include order zero in equilibrium.")
-    self.enrichment = angular.policy(enrichment)
+    if isinstance(enrichment, Fit):
+        if enrichment.sharp or enrichment.details or len(self.orders) == 1:
+            raise ValueError("Use continuous local polynomials with a positive order on rings.")
+        self.enrichment = enrichment
+    else:
+        self.enrichment = angular.policy(enrichment)
     self.pattern_loads = tuple(loads)
     if space is None:
         # Use one periodic sector for identical repeats. Buckling
@@ -109,13 +111,21 @@ def initialize(
             else angular.edges(self, repeat, self.pattern_loads, owners=owners)
         )
         angle_count = 8 * (max(self.orders) // repeat) + 1
-        space = angular.space(self.orders, repeat, angle_count, knots, owners=owners)
+        intervals = (
+            enrichment.intervals(self, repeat, owners) if isinstance(enrichment, Fit) else ()
+        )
+        space = angular.space(
+            self.orders, repeat, angle_count, knots, owners=owners, intervals=intervals
+        )
     self.space = space
     self.repeats = space.repeat
     self.phi = space.phi
     self.width = self.phi.shape[-1]
     self._setup_regions()
-    self.weights = np.where(_waves(self.space.constraints) == 0, 1.0, 0.5)
+    # Every nonconstant column has mean square one half, including
+    # each unpaired compact function.
+    self.weights = np.full(self.width, 0.5)
+    self.weights[0] = 1.0
     self.spring = kron(self.coordinates.spring, diags(self.weights), format="csc")
     if self.coordinates.pads:
         indices, blocks = [], []
@@ -254,10 +264,20 @@ def _evaluate(self, q, case, applied, linear=False, *, scale=1.0):
         m.thermal * case.delta_temperature,
         np.zeros(len(m.indices)),
     )
+    # A linear solve keeps the thermal load at the reference shape.
+    # Only the nonlinear tangent includes stiffness from thermal stress.
+    heated = linear and case.delta_temperature != 0.0
+    elastic = (*args[:4], np.zeros_like(m.thermal), args[5]) if heated else args
     if w == 1 and not self.regions:
-        F, K = kernel.derivatives(mapping.local[..., 0], *args)
+        F, K = kernel.derivatives(mapping.local[..., 0], *elastic)
+        if heated:
+            F = kernel.residual(mapping.local[..., 0], *args)
     else:
-        F, K = self._projection.derivatives(mapping.local, args, case.delta_temperature)
+        F, K = self._projection.derivatives(
+            mapping.local, elastic, 0.0 if heated else case.delta_temperature
+        )
+        if heated:
+            F = self._projection.residual(mapping.local, args, case.delta_temperature)
     size = m.size * w
     raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
     stiffness = scatter(self.indices, K, size)

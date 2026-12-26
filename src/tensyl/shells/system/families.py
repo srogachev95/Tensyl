@@ -9,6 +9,7 @@ import numpy as np
 from numba import prange
 
 from tensyl.core.compiled import jit, parallel
+from tensyl.shells.system.band import Band
 from tensyl.shells.system.fourier import restriction
 
 
@@ -23,6 +24,30 @@ def split(orders, repeats) -> dict[int, tuple[int, ...]]:
 def band_bytes(size, width, *, span=12) -> int:
     """Resident bytes of two lower bands and one factor, before eliminating supports."""
     return 3 * 8 * span * size * width**2
+
+
+DIRECT_LIMIT = 1024**3
+
+
+def direct_bytes(model, groups, *, paired=False):
+    """Bound the widest real phase before eliminating end restraints."""
+    extra = model.space.width - model.space.core
+    band = model.base._band
+    costs = []
+    for k, group in groups.items():
+        copies = 1 if not k or 2 * k == model.repeats else 2
+        width = 2 * len(group) + (1 if k else -1) + copies * extra
+        if model.space.released and band.size % 6 == 0 and band.width % 6 == 0:
+            # A sharp strip requires one cylinder with two open cuts.
+            # Each node omits the constant in nonzero phases and excludes
+            # the in-plane slope jumps from both normal coordinates.
+            free = 6 * (width - int(bool(k))) - 2 * copies * model.space.released
+            if paired and copies == 2:
+                free //= 2
+            costs.append(band_bytes(band.size // 6, free, span=band.width // 6))
+        else:
+            costs.append(band_bytes(band.size, width, span=band.width))
+    return max(costs)
 
 
 def constraints(base, case, space, *, omit_constant=False):
@@ -40,6 +65,7 @@ def constraints(base, case, space, *, omit_constant=False):
             )
     if space.core < w:
         fixed[restriction(base, case, 3).fixed, space.core :] = True
+    space.restrain_normal(fixed)
     if omit_constant:
         fixed[:, 0] = True
     return np.flatnonzero(fixed), tuple(ties)
@@ -65,15 +91,21 @@ def _coordinates(indices, w, fixed, ties, compact):
 def _angular(H, phi, K):
     # Collapse the angle and derivative axes. Twelve matrix products
     # then supply every lower block, including the cosine-sine terms.
-    copies, rows, _, w = phi.shape
-    projected = np.zeros((3 * rows, 12 * w))
-    product = np.empty((w, 12 * w))
+    classes, copies, rows, _, w = phi.shape
+    work = np.empty(3 * rows * 12 * w)
+    result = np.empty(w * 12 * w)
     for z in range(copies):
-        basis = phi[z].reshape(3 * rows, w)
         for i in range(12):
+            # Keep each view contiguous for BLAS. Only the first i+1
+            # blocks belong to the lower triangle of this block row.
+            stop = (i + 1) * w
+            projected = work[: 3 * rows * stop].reshape(3 * rows, stop)
+            product = result[: w * stop].reshape(w, stop)
+            basis = phi[(i % 6 // 4) % classes, z].reshape(3 * rows, w)
             for a in range(3):
                 for t in range(rows):
                     for j in range(i + 1):
+                        component = (j % 6 // 4) % classes
                         x, y, b = (
                             H[t, 12 * a + i, j],
                             H[t, 12 * a + i, 12 + j],
@@ -81,24 +113,27 @@ def _angular(H, phi, K):
                         )
                         for v in range(w):
                             projected[3 * t + a, w * j + v] = (
-                                x * phi[z, t, 0, v] + y * phi[z, t, 1, v] + b * phi[z, t, 2, v]
+                                x * phi[component, z, t, 0, v]
+                                + y * phi[component, z, t, 1, v]
+                                + b * phi[component, z, t, 2, v]
                             )
             np.dot(basis.T, projected, product)
             for u in range(w):
-                for v in range((i + 1) * w):
+                for v in range(stop):
                     K[i * w + u, v] += product[u, v]
 
 
 @jit(inline="always")
 def _constant(H, gram, i, j, K):
     w = gram.shape[-1]
+    block = gram[(i % 6 // 4) % len(gram), (j % 6 // 4) % len(gram)]
     for a in range(3):
         for b in range(3):
             h = H[0, 12 * a + i, 12 * b + j]
             if h != 0.0:
                 for u in range(w):
                     for v in range(w):
-                        K[i * w + u, j * w + v] += h * gram[a, b, u, v]
+                        K[i * w + u, j * w + v] += h * block[a, b, u, v]
 
 
 @parallel
@@ -132,6 +167,34 @@ def _scatter(band, ids, factors, blocks):
                 band[abs(row - col), min(row, col)] += value
 
 
+class StripBand(Band):
+    """Assemble a real preload without storing an index per stiffness entry."""
+
+    def assemble(self, local, *, diagonal=1.0):
+        free = np.arange(self.size)
+        free[self.fixed] = -1
+        ids = free[self.indices]
+        band = np.zeros((self.width, self.size), order="F")
+        _scatter(band, ids, np.ones(ids.shape), local)
+        band[0, self.fixed] = diagonal
+        return band
+
+
+def compact_elastic(blocks, indices, width, fixed, ties):
+    """Restrict the preload element matrices to the free perturbation coordinates."""
+    ids, scale, n = _coordinates(indices, width, fixed, ties, True)
+    band = np.zeros((_height(ids, n), n), order="F")
+    _scatter(band, ids, scale, blocks)
+    return band
+
+
+def _height(ids, n):
+    # A restrained slot has index -1. Count only the actual free span.
+    last = ids.max(axis=1)
+    first = np.where(ids < 0, n, ids).min(axis=1)
+    return max(1, int(np.max(last - first)) + 1)
+
+
 def _joint_matrices(joint, force, weights):
     """Restrict the first and second variations to the two incident end slots."""
     if joint is None:
@@ -157,7 +220,7 @@ def _joint_matrices(joint, force, weights):
     return transforms
 
 
-def _rules(phases, rows):
+def _rules(phases, rows, columns):
     phi = np.asarray(phases)
     if phi.ndim == 4:
         phi = phi[None, ...]
@@ -165,23 +228,42 @@ def _rules(phases, rows):
         phi = phi.swapaxes(1, 2).reshape(phi.shape[0], phi.shape[2], -1, 3, phi.shape[-1])
     if phi.ndim != 5 or phi.shape[-2] != 3 or (rows != 1 and rows != phi.shape[2]):
         raise ValueError("Mismatch between angular rules and meridian blocks.")
+    phi = phi[:, None]
+    if columns is not None:
+        phi = phi @ columns[None, :, None, None]
     if rows == 1:
         # The unstressed wall is uniform within each integration strip.
         # Combine angular products once for all elements sharing that rule.
-        n, w = phi.shape[0], phi.shape[-1]
-        flat = phi.reshape(n, -1, 3 * w)
-        gram = (flat.swapaxes(1, 2) @ flat).reshape(n, 3, w, 3, w).swapaxes(2, 3)
+        n, c, w = phi.shape[0], phi.shape[1], phi.shape[-1]
+        flat = phi.reshape(n, c, -1, 3 * w)
+        gram = flat.swapaxes(-2, -1)[:, :, None] @ flat[:, None]
+        gram = gram.reshape(n, c, c, 3, w, 3, w).swapaxes(4, 5)
         return phi, np.ascontiguousarray(gram)
-    return np.ascontiguousarray(phi), np.empty((0, 3, 3, 0, 0))
+    return np.ascontiguousarray(phi), np.empty((0, 0, 0, 3, 3, 0, 0))
 
 
-def _accumulate(band, ids, scale, terms, width, transforms):
+@jit
+def complete(blocks):
+    """Mirror the combined elastic triangle for reactions and nonzero restraints."""
+    for K in blocks:
+        for i in range(len(K)):
+            for j in range(i):
+                K[j, i] = K[i, j]
+
+
+def add_elastic(blocks, H, phases):
+    """Accumulate only the lower triangle until the last strip has contributed."""
+    phi, gram = _rules(phases, H.shape[1], None)
+    _project(H, phi, gram, blocks)
+
+
+def _accumulate(band, ids, scale, terms, width, transforms, columns):
     # Restrict the staging area for the dense element blocks even if
     # the caller feeds a whole meridian at once.
     chunk = max(1, (32 * 1024**2) // (8 * (12 * width) ** 2))
     for span, H, phases in terms:
         first, stop, stride = span.indices(len(ids))
-        phi, grams = _rules(phases, H.shape[1])
+        phi, grams = _rules(phases, H.shape[1], columns)
         if (
             stride != 1
             or stop - first != len(H)
@@ -219,6 +301,7 @@ def assemble(
     weights=None,
     ties=(),
     compact=False,
+    columns=None,
 ):
     """Accumulate weighted sector terms directly into a Fortran lower band.
 
@@ -227,10 +310,13 @@ def assemble(
     the bases. Compact storage omits fixed rows from the eigenproblem.
     """
     ids, scale, n = _coordinates(indices, width, fixed, ties, compact)
-    span = int(np.max(indices[:, -1] - indices[:, 0])) + 1
-    band = np.zeros((span * width, n), order="F")
+    if compact:
+        height = _height(ids, n)
+    else:
+        height = (int(np.max(indices[:, -1] - indices[:, 0])) + 1) * width
+    band = np.zeros((height, n), order="F")
     transforms = _joint_matrices(joint, force, weights)
-    _accumulate(band, ids, scale, terms, width, transforms)
+    _accumulate(band, ids, scale, terms, width, transforms, columns)
     for e, (_, curvature) in transforms.items():
         _scatter(band, ids[e : e + 1], scale[e : e + 1], curvature[None])
     if not compact:

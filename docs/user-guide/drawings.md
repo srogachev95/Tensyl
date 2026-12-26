@@ -1,10 +1,9 @@
-# Interrupted joints and thermal histories
+# Continuous rings and thermal histories
 
-Take a cylinder with four openings that reach the upper rim. First ask how
-the remaining weld carries thrust. Leave the cylinder intact and interrupt
-the connection. Next remove the material below each gap. Now both the load
-path and the available heat path have changed. These two drawings give you
-a way to separate the effect of the weld from the effect of the opening.
+When two tanks share a dome, the order in which you fill them matters.
+Equal final pressures can hide a large differential during filling.
+Keep the dome, skirt and tank walls in one drawing so you can follow the
+load through the mounting ring at each step.
 
 The experimental `tensyl.study/v2` format uses SI, radians and absolute
 kelvin unless the temperature input specifies a conversion. It uses the
@@ -50,38 +49,33 @@ Near a bifurcation or a turn the same applied loads can also admit different
 equilibria. These histories describe quasi-static elastic equilibria. There
 is no plastic memory, contact, transient heat flow or dynamic collapse model.
 
-### Edit the arcs
+### Set the skirt stiffness
 
-In `rings.mount`, the first side supplies an intact reference circle. By
-default each other side follows it continuously. The following fragment
-overrides that default for the skirt only. It leaves four gaps centered at
-0°, 90°, 180° and 270°. The total connected angle is 320°.
+In `rings.mount`, the first side supplies the reference circle. Each other
+side follows it around the whole ring by default. To let the skirt slip,
+give it one named spring law over the full circumference.
 
 ```yaml
 mount:
   sides: [lower.start, bottom.end, skirt.end]
   attachments:
     skirt.end:
-      weld: {kind: tied, count: 4, angle: 0.7853981633974483, span: 1.3962634015954636}
+      flex: {kind: elastic, stiffness: [1e9, 2e9, 1e9, 2e6]}
 ```
 
-Use several names to mix tied, free and elastic intervals. For example,
-replace the `weld` entry with the following two entries. All unlisted
-intervals on this branch are free. The angular center can cross the seam.
-
-```yaml
-left: {kind: tied, angle: 1.2, span: 0.8}
-right: {kind: elastic, angle: 3.7, span: 1.1, stiffness: [1e9, 2e9, 1e9, 2e6]}
-```
+The drawing requires intact walls and continuous mechanical connections.
+Validation rejects openings, interrupted welds and angular limits on a
+mechanical attachment. A load or thermal contact may still cover only
+part of a ring. A pressure face must have a continuous seal.
 
 In the transported frame, slip \(d\) has components along the axial, radial
 and positive hoop axes followed by spin about the hoop. Give diagonal terms
 or a symmetric positive semidefinite four by four matrix. Translation
 stiffness is N/m² and rotation stiffness is N per radian. With reference
-ring radius \(R\), each elastic arc contributes
+ring radius \(R\), each elastic attachment contributes
 
 \[
- U_j=\frac12\int_{\theta_a}^{\theta_b}d^T K d\,R\,d\theta .
+ U_j=\frac12\int_0^{2\pi}d^T K d\,R\,d\theta .
 \]
 
 The ring radius defaults to the largest attached radius. A difference in
@@ -91,51 +85,17 @@ share translation, angular derivative, spin and spin derivative. Each branch
 keeps its own stretch and in-plane shear. Coincident tied translation is
 continuous throughout the angular interval. Spin and offset compatibility
 are imposed at the nodes. Refine the interval to check physical rotation
-between nodes. The open lips can move in either direction, including through
-one another.
+between nodes.
 
-Read `report["connections"]["skirt.end"]`. The arc forces act on the ring
-and the moments use the undeformed arm about its center, in Cartesian
-coordinates. At adjacent arc names a shared nodal action is split equally.
-The samples give the displacement difference from the first side, the
-spring slip and the physical law traction. A sample belongs to the interval
-starting at that angle. Direct gap traction is zero. A tie has no spring
-traction reading. Use integrated reactions near an endpoint. A corner
-value there can depend strongly on the mesh.
+Read `report["connections"]["skirt.end"]["arcs"][0]` for the force on
+the ring and the moment about its center, both in Cartesian coordinates.
+The moment uses the undeformed arm. The samples give the motion relative
+to the first side, the spring slip and the traction from the spring law.
+For a tie, use the integrated reaction. There is no spring traction.
 
-### Remove material
+### Apply a distributed load
 
-Add this fragment to `parts.skirt` to remove the last fifth of the skirt
-over those same gaps. Changing `end` to 0.95 leaves a continuous rim.
-
-```yaml
-openings:
-  slots: {kind: window, start: 0.8, end: 1, count: 4, span: 0.17453292519943295}
-```
-
-A `rounded` window adds a corner `radius` in metres. For a circular port use
-`{kind: circle, center: 0.5, angle: 0, radius: 0.08, divisions: 32}`.
-A `curve` takes a center, an angle and a closed sequence of 3n+1 cubic
-Bézier control points. The first coordinate is signed meridian distance
-from the center. The second is signed arc length on the center circle in
-the positive azimuth direction. Divide it by that circle's radius to get
-the angular offset. This fixes the drawing convention on a taper.
-
-Straight sides are fitted to element lines. Curved outlines are polygonal
-approximations. Inspect the resolved \((u,\theta)\) loops in `outlines`.
-Increase `divisions` separately from the shell mesh. Integration is split
-where a loop crosses an element line. Cells with no material have no
-unknowns. A partially cut cell retains the original interpolation. A thin
-ligament, a nearly empty cell or two separate pieces of material in one
-cell can give poor conditioning or spurious coupling. Use enough element
-lines to separate the lips and verify the response against refinement.
-Curved openings remain experimental. The model gives nominal equivalent
-shell stresses away from corners. Rib terminations, exposed core, local
-skin buckling, weld stresses and stress concentration factors require
-separate treatment.
-
-An opening invalidates a closed pressure cavity on its host. For a known
-load on the remaining material, define a `surface_loads` entry with
+For a known pressure on a wall, define a `surface_loads` entry with
 `part`, `kind: normal_pressure` and a `value` in Pa. This is a dead load
 along the original outward normal. A closed cavity instead uses pressure
 times the change of enclosed volume. A surface load of kind
@@ -172,7 +132,7 @@ The mount moves from 1.8 to 2.2 m along the barrel. The two edges of its
 specifies both the part and its station. A station can use local axial
 `x`, meridian `distance`, `fraction` of meridian length or the generating
 parameter `u`. Supply `relative_to` for a signed offset from another station.
-The numbers in band and opening limits are normalized \(u\) coordinates.
+The numbers in band limits are normalized \(u\) coordinates.
 Only a named load, support or connection introduces ring kinematics.
 Defining a probe by itself imposes no restraint.
 
@@ -183,6 +143,23 @@ knots. Each piece gets equal parameter length. The radius must remain
 positive except at a smooth end pole. The profile must advance axially.
 Tensyl checks radius extrema inside each piece. Check global clearances
 between branches yourself.
+
+The v2 drawing and the Fourier calculation share the cubic profile
+and its first two derivatives. Place a shell boundary at each internal
+knot when comparing the two calculations. The tangent is continuous,
+but the two curvatures can differ. For a land of prescribed physical
+width, check the smallest radius over its whole length. A land that
+fits at both ends can overlap the next one between them. The Fourier
+comparison on a cubic uses the datum as the pressure face. An offset
+face still needs a check of the interior curvature extrema.
+
+When comparing a v2 study with a Fourier calculation, refine both
+angular fields. On a pair of cylinders with three 0.20 rad lands,
+the radial tip motion under a 1 kN pull changed from 186.81 to
+200.68 nm as the v2 angular count rose from 16 to 64. Fourier
+through order 24 with degree six on each interval gave 200.68 nm.
+The comparison in `tests/test_drawing.py` uses the same reference radius and ring load. Study histories
+continue to use the original v2 calculation.
 
 Use a full replacement `band` for a step in construction. For a gradual
 change, give a dimension as ascending pairs of \([u,\text{value}]\).
@@ -237,6 +214,23 @@ uses the common reference length once. The heat problem is one-way and
 steady at each trial control. Inspect `model.temperature("cold")` for
 the nodal field, interpolation and coverage labels, heat reactions and
 iteration count.
+
+Use `field.at` to sample a temperature without rerunning conduction.
+It interpolates the same four nodal temperatures used in the energy
+calculation. Give the part coordinate `u` between zero and one and
+an angle in radians. Angle wraps at the seam. The two sides of an
+imperfect thermal joint can have different temperatures even where
+the mechanical displacement is continuous.
+
+```python
+from tensyl import study
+
+model = study.prepare(study.parse(study.example("interstage")))
+field = model.temperature("cold")
+lower = field.at("lower", u=0, theta=0)
+skirt = field.at("skirt", u=1, theta=0)
+print(lower, skirt, field.heat.sum())  # K, K, W into the complete structure
+```
 
 ### Expansion and strength
 
@@ -311,4 +305,4 @@ by differencing tangents along the equilibrated mechanical increment
 at two spacings. It holds the preload and temperature fixed. The factor
 multiplies only the new increment. It is a linearized estimate on ideal
 geometry. Inspect the governing mode, coverage and earlier allowable
-crossings before using it. See the [independent cylinder comparison](../validation/stage.md#separate-the-two-lips-of-an-interrupted-joint).
+crossings before using it. See the [assembly checks](../validation/stage.md#two-complete-drawings).

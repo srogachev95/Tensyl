@@ -186,3 +186,73 @@ def test_third_variation_of_twisted_joint_matches_directional_work():
         for sign in (1, -1)
     )
     assert dp == pytest.approx((above - below) / 200000, rel=1e-7)
+
+
+def test_longitudinal_edge_chart_limit_normals_and_orientation():
+    from tensyl.shells.element.joint import EdgePlane
+
+    at_rest = EdgePlane(np.zeros(8))
+    assert np.linalg.matrix_rank(at_rest.jacobian) == 8
+    # Physical transverse, normal, along-edge components. Only the
+    # normal derivative is shared in the linearized transverse motion.
+    jump = at_rest.jacobian[:6] - at_rest.jacobian[6:]
+    assert np.linalg.matrix_rank(jump) == 2
+    np.testing.assert_array_equal(jump[[1, 3, 4, 5]], 0)
+    x = np.array([0.22, -0.13, 0.14, 0.38, 0.12, -0.24, -0.08, 0.37])
+    y = EdgePlane(x).derivatives
+    np.testing.assert_array_equal(y[0, 3:], y[1, 3:])
+    assert abs(y[0, 1] - y[1, 1]) > 0.01
+    # Global axial, radial, positive azimuth. Cross the actual two
+    # deformed tangents, independently of the normal parameterization.
+    edge = y[:, [5, 4, 3]] + [1, 0, 0]
+    across = y[:, [2, 1, 0]] + [0, 0, 1]
+    area = np.cross(across, edge)
+    np.testing.assert_allclose(area[:, 1], (1 + y[:, 0]) * (1 + x[2]) - x[0] * y[:, 2])
+    normals = area / np.linalg.norm(area, axis=1)[:, None]
+    np.testing.assert_allclose(normals[0], normals[1], atol=1e-14)
+    for slot, value in ((2, -1.0), (4, -1.5), (7, 5.0)):
+        folded = x.copy()
+        folded[slot] = value
+        with pytest.raises(ArithmeticError, match="projection"):
+            EdgePlane(folded)
+
+
+def test_longitudinal_bond_with_offset_and_thermal_resultants():
+    from tensyl.shells.element.energy import hessian
+    from tensyl.shells.element.joint import EdgePlane
+
+    # At unit radius and zero translation, axial and hoop displacement
+    # derivatives map directly to the six local tangent increments.
+    pick = np.eye(18)[:, [11, 10, 9, 5, 4, 3]]
+    ref = np.array([1.0, 1, 0, 0, 0, 0])
+    rng = np.random.default_rng(214)
+    field = np.zeros(18)
+    field[6:9] = [0.02, -0.03, 0.06]
+    field[12:] = rng.normal(scale=0.04, size=6)
+    thermal = np.array([0.1, 0.2, 0.0, 0.08, -0.09, 0.0])
+    section = np.diag([6.0, 6.0, 2.0, 0.3, 0.3, 0.1])
+    offset = np.eye(6)
+    offset[:3, 3:] = 0.22 * np.eye(3)
+    stock = offset.T @ section @ offset
+
+    def response(x):
+        plane = EdgePlane(x)
+        f, K = np.zeros(12), np.zeros((12, 12))
+        for j, C in enumerate((section, stock)):
+            g, H = np.empty(18), np.empty((18, 18))
+            hessian(field + pick @ plane.derivatives[j], ref, C, j * thermal, np.zeros(2), g, H)
+            s = slice(6 * j, 6 * j + 6)
+            f[s] = pick.T @ g
+            K[s, s] = pick.T @ H @ pick
+        r, tangent = plane.pull(f, K)
+        return r, tangent, f, plane.jacobian.T @ K @ plane.jacobian
+
+    x, a, b = rng.normal(scale=0.15, size=(3, 8))
+    r, tangent, f, material = response(x)
+    h = 1e-5
+    direct = (EdgePlane(x + h * a).derivatives - EdgePlane(x - h * a).derivatives) / (2 * h)
+    assert a @ r == pytest.approx(f @ direct.ravel(), rel=2e-9)
+    change = (response(x + h * b)[0] - response(x - h * b)[0]) / (2 * h)
+    np.testing.assert_allclose(tangent @ b, change, rtol=2e-8, atol=1e-10)
+    assert a @ tangent @ b == pytest.approx(b @ tangent @ a, rel=1e-12)
+    assert abs(a @ (material - tangent) @ b) > 1e-4

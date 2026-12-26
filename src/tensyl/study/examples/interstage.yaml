@@ -40,9 +40,6 @@ parts:
 rings:
   mount:
     sides: [lower.start, bottom.end, skirt.end]
-    attachments:
-      skirt.end:
-        weld: {count: 4, angle: 0.7853981633974483, span: 1.3962634015954636}
   middle: {sides: [lower.end, common.end, upper.start]}
   cap: {sides: [upper.end, top.start]}
 supports: {skirt.start: clamped}
@@ -53,7 +50,7 @@ thermal_joints:
   contact:
     sides: [lower.start, skirt.end]
     arcs:
-      pad: {count: 4, angle: 0.7853981633974483, span: 1.3962634015954636, conductance: 3}
+      ring: {conductance: 3}
 temperatures:
   cold:
     conduct: true

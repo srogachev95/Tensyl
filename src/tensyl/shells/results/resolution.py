@@ -215,6 +215,7 @@ def mode_resolution(
         a = values[:, :, 0, :, len(n) :]
         co = np.stack((a.real, -a.imag), axis=-1).reshape(*a.shape[:-1], -1)
         d = space.phi[:, 1, space.core :]
+        co = co[..., : d.shape[-1]]
         gram = d.T @ (space.weights[:, None] * d)
         angular += 2 * np.sum((co @ gram) * co, axis=(-2, -1))
     angular = angular / mesh.reference[..., 0] ** 2

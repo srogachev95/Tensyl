@@ -17,6 +17,7 @@ from tensyl.shells.drawing.loads import Edge
 from tensyl.shells.drawing.topology import DIRECTIONS, Attachment
 from tensyl.shells.element.mesh import discretize
 from tensyl.shells.system import ring_motion
+from tensyl.shells.system.angular import FieldConstraints
 from tensyl.shells.system.spans import Partition, scatter
 
 
@@ -191,15 +192,22 @@ class Coordinates:
 
     def restriction(self, orders, planar=(), *, modal=False, gauges=True):
         # n >= 3 shares the same regularity constraints at a pole.
-        key = tuple(min(n, 3) for n in orders), tuple(planar), modal, gauges, self.frozen
+        local = 0
+        if isinstance(orders, FieldConstraints):
+            if modal:
+                raise ValueError("Select one Fourier order for a scalar modal restriction.")
+            local, orders = orders.local, orders.orders
+        key = tuple(min(n, 3) for n in orders), local, tuple(planar), modal, gauges, self.frozen
         if key in self._restrictions:
             return self._restrictions[key]
-        width = 1 if modal else 2 * len(orders) - 1
+        width = 1 if modal else 2 * len(orders) - 1 + local
         mask = np.ones((self.size, width), bool)
         mask[self.fixed, :] = False
         ties = []
-        for i, n in enumerate(orders):
-            cols = [0] if n == 0 or modal else [2 * i - 1, 2 * i]
+        groups = [(n, [0] if n == 0 or modal else [2 * i - 1, 2 * i]) for i, n in enumerate(orders)]
+        if local:
+            groups.append((3, list(range(width - local, width))))
+        for n, cols in groups:
             if gauges:
                 mask[np.ix_(list(self.gauges(n, planar)), cols)] = False
             if n:

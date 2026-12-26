@@ -81,7 +81,10 @@ def _strips(i, layer, lo, hi):
         c, s = _direction(rib.angle)
         axis = [c * c, s * s, c * s]
         twist = np.array([c * s, -c * s, (s * s - c * c) / 2])
-        GJ = G * layer.height * rib.width**3 / 3 if rib.GJ is None else rib.GJ
+        GJ = rib.GJ
+        if GJ is None:
+            width = rib.width
+            GJ = G * layer.height * (width * width * width) / 3
         yield Strip(
             i,
             rib,
@@ -315,14 +318,16 @@ class Wall(Section):
     @cached_property
     def abd(self):
         basis = np.concatenate([s.basis for s in self.strips])
-        return readonly((self._moments @ basis.reshape(-1, 36)).reshape(self.shape + (6, 6)))
+        # One row can use a different BLAS reduction than a whole batch.
+        # Contract the strip axis in the same order for every candidate.
+        return readonly(np.einsum("...k,kij->...ij", self._moments, basis, optimize=False))
 
     @cached_property
     def thermal(self):
         if any(s.alpha is None for s in self.strips):
             return None
         loads = np.concatenate([s.basis[..., :3] @ s.alpha for s in self.strips])
-        return readonly(self._moments @ loads)
+        return readonly(np.einsum("...k,kj->...j", self._moments, loads, optimize=False))
 
     @cached_property
     @np.errstate(divide="ignore", invalid="ignore")
