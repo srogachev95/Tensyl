@@ -56,7 +56,7 @@ nav:
       - Join the Heads and Barrel: user-guide/assembly.md
       - Longitudinal Lands: user-guide/lands.md
       - Example with a Common Dome: user-guide/stage.md
-      - Interrupted Joints and Thermal Histories: user-guide/drawings.md
+      - Continuous Rings and Thermal Histories: user-guide/drawings.md
   - Apply Loads:
       - Units: user-guide/units-and-consistency.md
       - Tank Equilibrium: user-guide/equilibrium.md

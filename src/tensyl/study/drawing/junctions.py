@@ -26,7 +26,7 @@ def matrix(law):
 
 
 class Coordinates:
-    """Share only the coordinates on a tied interval. Free nodes remain independent."""
+    """Share each ring trace and allocate relative motion for elastic attachments."""
 
     def __init__(self, m):
         self.m = m
@@ -45,7 +45,7 @@ class Coordinates:
         simple = []
         self.info = []
         self.lines = {}
-        self.arcs = {}
+        self.connections = {}
         self.springs = []
         self.outputs = []
         self.raw = {}
@@ -64,9 +64,6 @@ class Coordinates:
             hold = m.study.supports.get(name, "free")
             if joint and joint.sides[0] in joint.attachments:
                 raise ValueError("Use the continuous side as the ring reference.")
-            edge = m.edges[m.sides[sides[0]]]
-            if len(edge) != n:
-                raise ValueError("Use an intact reference ring at a notch.")
             radius = m.radius[name]
             ring = []
             for _ in range(n):
@@ -76,23 +73,12 @@ class Coordinates:
             ring = np.array(ring)
             self.lines[name] = ring
             for side in sides:
-                side_edges = m.edges[m.sides[side]]
                 laws = joint.attachments.get(side) if joint else None
-                intervals = (
-                    m.arc_map(laws, [side])
-                    if laws is not None
-                    else {j: ("continuous", None) for j in side_edges}
-                )
-                self.arcs[side] = intervals
+                label, law = next(iter(laws.items())) if laws else ("continuous", None)
+                self.connections[side] = (label, law)
                 g = m.geometry(side)
-                tie = set()
-                elastic = set()
-                for j, (_, law) in intervals.items():
-                    if law is not None and law.kind == "free":
-                        continue
-                    active = tie if law is None or law.kind == "tied" else elastic
-                    active.update([j, (j + 1) % n])
-                relative = {j: fixed(8) if j in tie else allocate(8) for j in sorted(tie | elastic)}
+                elastic = law is not None and law.kind == "elastic"
+                relative = {j: allocate(8) if elastic else fixed(8) for j in range(n)}
                 self.raw[side] = {}
                 for j, slip in relative.items():
                     node = m.nodes[*m.sides[side], j]
@@ -113,9 +99,9 @@ class Coordinates:
                         pair = ring[[element, (element + 1) % n], :6].reshape(4, 3)
                         put(mapping, rows[6:9], pair, dd[:, None] * 0.5)
                     self.raw[side][j] = (node, slip)
-                for j, (_, law) in intervals.items():
-                    if law is None or law.kind != "elastic":
-                        continue
+                if not elastic:
+                    continue
+                for j in range(n):
                     idx = np.r_[relative[j], relative[(j + 1) % n]]
                     a, b = m.theta[j : j + 2]
                     x, w = np.polynomial.legendre.leggauss(8)

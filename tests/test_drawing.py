@@ -61,12 +61,12 @@ def test_barrel():
     assert result["peak"]["stress"] < 1e-6
 
 
-def test_four_windows():
-    spec = barrel()
-    part = spec.parts["tube"].model_dump()
-    part["openings"] = {"ports": dict(kind="window", start=0.3, end=0.5, span=np.pi / 18, count=4)}
-    m = barrel(parts={"tube": part}).prepare()
-    assert m.area["tube"] == pytest.approx(4 * np.pi - 0.4 * 4 * np.pi / 18)
+@pytest.mark.parametrize("kind", ["window", "rounded", "circle", "curve"])
+def test_unsupported_opening_is_never_filled(kind):
+    part = barrel().parts["tube"].model_dump()
+    part["openings"] = {"ports": dict(kind=kind, start=0.3, end=0.5, span=np.pi / 18, count=4)}
+    with pytest.raises(ValueError, match="openings"):
+        barrel(parts={"tube": part})
 
 
 def joint(n=8, elements=2):
@@ -78,11 +78,6 @@ def joint(n=8, elements=2):
         rings={
             "rim": dict(
                 sides=["a.end", "b.start"],
-                attachments={
-                    "b.start": {
-                        "pads": dict(kind="tied", span=np.deg2rad(80), angle=np.pi / 4, count=4)
-                    }
-                },
             )
         },
         supports={"a.start": "clamped"},
@@ -108,10 +103,8 @@ def test_motion():
         assert r < 1e-8
         a = e.connections(q)["b.start"]
         axial = [v["force"][0] for v in a["arcs"]]
-        if "bend" not in load:
-            np.testing.assert_allclose(axial, 250, atol=0.025)
-        assert abs(sum(axial)) == pytest.approx(1000, abs=0.001)
-        assert abs(a["samples"][0]["relative"][0]) > 1e-9
+        assert axial == pytest.approx([1000], abs=0.001)
+        assert all(abs(row["relative"][0]) < 1e-11 for row in a["samples"])
 
 
 def test_history_replay(tmp_path):
@@ -260,14 +253,13 @@ def test_laminate():
     assert strength["unverified_curvature"] == ["sheet"]
 
 
-def test_cubic_and_ports():
+def test_cubic_area():
     d = barrel().model_dump()
     d["parts"]["tube"].update(
         surface=dict(kind="cubic", points=[[0.0, 1.0], [0.5, 1.0], [1.0, 1.0], [2.0, 1.0]]),
-        openings={"vent": dict(kind="circle", center=0.5, angle=0.0, radius=0.15, divisions=24)},
     )
     m = Drawing.model_validate(d).prepare()
-    assert 4 * np.pi - m.area["tube"] == pytest.approx(np.pi * 0.15**2, rel=0.02)
+    assert m.area["tube"] == pytest.approx(4 * np.pi)
 
 
 def test_restrained_temperature_derivative_and_checkpoint():
@@ -299,22 +291,19 @@ def test_restrained_temperature_derivative_and_checkpoint():
         barrel().prepare().restore(checkpoint.json())
 
 
-def test_mixed_law_traction_and_offset_tangent():
+def test_continuous_spring_traction_and_offset_tangent():
     data = joint().model_dump()
     data["parts"]["b"]["surface"]["radius"] = 0.97
     data["rings"]["rim"]["attachments"]["b.start"] = {
-        "bond": dict(angle=0.2, span=0.4),
-        "flex": dict(angle=3.0, span=1.0, kind="elastic", stiffness=[1e9, 2e9, 3e9, 1e6]),
+        "flex": dict(kind="elastic", stiffness=[1e9, 2e9, 3e9, 1e6]),
     }
     model = Drawing.model_validate(data).prepare()
     result = model.solve("pull")
     out = result.report["connections"]["b.start"]
     assert sum(row["force"][0] for row in out["arcs"]) == pytest.approx(1000.0)
     for row in out["samples"]:
-        if row["arc"] == "gap":
-            assert row["traction"] == [0.0] * 4
-        if row["arc"] == "flex":
-            assert row["traction"][0] == pytest.approx(1e9 * row["slip"][0])
+        assert row["arc"] == "flex"
+        assert row["traction"][0] == pytest.approx(1e9 * row["slip"][0])
     e = model.engine
     q = result.checkpoint.q
     direction = np.random.default_rng(17).normal(size=len(q))
@@ -330,7 +319,7 @@ def test_graded_joint_asymmetric_reference():
     m.cases["pull"].actions["bend"] = 1.0
     r = m.prepare().solve("pull")
     assert r.report["reactions"]["a.start"][0] == pytest.approx(-1000.0)
-    assert r.report["connections"]["b.start"]["samples"][0]["relative"][0] > 1.0e-7
+    assert abs(r.report["connections"]["b.start"]["samples"][0]["relative"][0]) < 1e-11
 
 
 def test_rigid_motion_and_uniform_dilation():
@@ -371,19 +360,20 @@ def test_rigid_motion_and_uniform_dilation():
             np.testing.assert_allclose(strains, target, atol=1e-10)
 
 
-def test_cutout_removes_heat_path_and_edge_force():
+@pytest.mark.parametrize(
+    "laws",
+    [
+        {},
+        {"a": {}, "b": {}},
+        {"pads": dict(kind="tied", span=np.deg2rad(80), angle=np.pi / 4, count=4)},
+        {"gap": dict(kind="free")},
+    ],
+)
+def test_unsupported_joint_is_never_tied(laws):
     data = joint().model_dump()
-    data["parts"]["b"]["openings"] = {
-        "slot": dict(kind="window", start=0.0, end=0.3, count=4, span=np.pi / 18)
-    }
-    m = Drawing.model_validate(data).prepare()
-    result = m.solve("pull")
-    assert result.report["status"] == "computed"
-    assert m.area["b"] == pytest.approx(2 * np.pi - 4 * 0.3 * np.pi / 18)
-    assert all(s["arc"] != "gap" for s in result.report["connections"]["b.start"]["samples"])
-    data["rings"]["rim"]["attachments"]["b.start"]["pads"]["span"] += 0.02
-    with pytest.raises(ValueError, match="missing edge"):
-        Drawing.model_validate(data).prepare()
+    data["rings"]["rim"]["attachments"]["b.start"] = laws
+    with pytest.raises(ValueError, match="attachments"):
+        Drawing.model_validate(data)
 
 
 def test_graded_field_and_worst_history_location():
@@ -420,11 +410,8 @@ def test_variable_conductivity_and_fixed_temperature_reproduction():
     assert f.heat.sum() == pytest.approx(0.0, abs=1e-8)
 
 
-def test_dead_pressure_and_wall_mass_exclude_the_window():
+def test_dead_pressure_and_wall_mass():
     data = barrel().model_dump()
-    data["parts"]["tube"]["openings"] = {
-        "hole": dict(kind="window", start=0.25, end=0.75, span=0.4)
-    }
     data["surface_loads"] = dict(
         pressure=dict(part="tube", kind="normal_pressure", value=1000.0),
         inertia=dict(part="tube", kind="axial_acceleration", value=1.0),
@@ -433,7 +420,7 @@ def test_dead_pressure_and_wall_mass_exclude_the_window():
     m = Drawing.model_validate(data).prepare()
     result = m.solve("pull")
     f = result.report["reactions"]["tube.start"]
-    np.testing.assert_allclose(f, [27 * (4 * np.pi - 0.4), 2000 * np.sin(0.2), 0], atol=1e-6)
+    np.testing.assert_allclose(f, [27 * 4 * np.pi, 0, 0], atol=1e-6)
     data["cavities"] = {"invalid": ["tube"]}
     with pytest.raises(ValueError, match="Open"):
         Drawing.model_validate(data).prepare()
@@ -456,41 +443,6 @@ def test_offsets_follow_finite_rigid_rotation():
     for j, (node, _) in c.raw["b.start"].items():
         expected = 0.95 * frame(m.theta[j])[1:] @ C.T
         np.testing.assert_allclose(raw.reshape(-1, 4, 3)[node, :2], expected, atol=1e-12)
-
-
-def test_round_and_custom_ports_and_refinement():
-    d = barrel().model_dump()
-    d["parts"]["tube"]["openings"] = {
-        "round": dict(kind="rounded", start=0.3, end=0.6, span=0.5, radius=0.1, divisions=32)
-    }
-    m = Drawing.model_validate(d).prepare()
-    assert 4 * np.pi - m.area["tube"] == pytest.approx(0.6 * 0.5 - (4 - np.pi) * 0.01, rel=0.002)
-    k = 0.5522847498307936
-    points = (
-        np.array(
-            [
-                [1, 0],
-                [1, k],
-                [k, 1],
-                [0, 1],
-                [-k, 1],
-                [-1, k],
-                [-1, 0],
-                [-1, -k],
-                [-k, -1],
-                [0, -1],
-                [k, -1],
-                [1, -k],
-                [1, 0],
-            ]
-        )
-        * 0.2
-    )
-    d["parts"]["tube"]["openings"] = {
-        "bezier": dict(kind="curve", center=0.5, points=points.tolist(), divisions=16)
-    }
-    m = Drawing.model_validate(d).prepare()
-    assert 4 * np.pi - m.area["tube"] == pytest.approx(np.pi * 0.2**2, rel=0.002)
 
 
 def test_packaged_common_dome_and_taper():
@@ -547,7 +499,7 @@ def test_strength_and_thermal_coverage_at_distinct_parts():
     assert strength["missing"] == ["alloy.yield"]
 
 
-def test_insulated_window_heat_flux():
+def test_barrel_heat_flux():
     data = barrel(
         temperatures={
             "fill": dict(
@@ -559,14 +511,11 @@ def test_insulated_window_heat_flux():
             )
         }
     ).model_dump()
-    data["parts"]["tube"]["openings"] = {
-        "window": dict(kind="window", span=0.45, start=0.2, end=0.8)
-    }
     model = Drawing.model_validate(data).prepare()
     field = model.temperature("fill")
     assert abs(field.heat.sum()) < 1e-9
-    assert 0 < field.heat[field.heat > 1e-9].sum() < 0.2 * 2 * np.pi * 50
-    assert model.area["tube"] < 4 * np.pi
+    assert field.heat[field.heat > 1e-9].sum() == pytest.approx(0.2 * 2 * np.pi * 50)
+    assert model.area["tube"] == pytest.approx(4 * np.pi)
 
 
 def test_every_dimension_follows_the_station():

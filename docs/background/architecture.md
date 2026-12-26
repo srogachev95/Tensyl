@@ -90,7 +90,7 @@ A separate check limits each shell function to a McCabe complexity of 15.
 ## Planned Fourier and wavelet refinement
 
 The aim is to keep the same analysis when a smooth tank acquires a weld
-land, a pad or an interrupted connection. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
+land, a pad or a change in stiffness. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
 favors a Fourier series with compact polynomials on the land and a
 short distance into each adjoining panel. The experimental
 [cylinder calculation](../validation/wavelet-lands.md#check-the-common-solver)
@@ -142,6 +142,6 @@ Both directions need a check.
 
 The plan leaves the current [study formats](../user-guide/drawings.md)
 in place. Each intact drawing moves to the shared calculation only after
-its loads, connections and history have been reproduced. Cutouts remain
-in the experimental drawing path. The installed Fourier solver still
+its loads, connections and history have been reproduced. The v2 input rejects
+cutouts and interrupted welds. The installed Fourier solver still
 uses its [existing edge functions](../user-guide/lands.md#resolve-a-bonded-edge).

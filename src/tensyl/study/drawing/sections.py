@@ -142,8 +142,6 @@ class Sections:
                 pitch = max(sec.pitch)
                 if pitch * np.max(curvature) > thresholds.p_over_R:
                     self.findings.add(f"{label}.pitch_over_radius")
-                if any(self.study.parts[k].openings for k in set(m.owners[ids])):
-                    self.findings.add(f"{label}.rib_terminations_unresolved")
                 self.findings.add(f"{label}.check_response_wavelength")
             if t == self.ref:
                 continue

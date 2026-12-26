@@ -11,7 +11,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import QhullError
 
-from .mesh import TAU, TOL, cuts_at, inside
+from .mesh import TAU, TOL, inside
 from .sections import interpolate
 
 
@@ -51,8 +51,6 @@ def _xyz(model, bc, u, t):
         if np.hypot(x - g.x, np.hypot(y, z) - g.radius) > bc.tolerance:
             raise ValueError(f"Observation off reference datum on {part}.")
         phase = 0.0 if g.radius < TOL else np.arctan2(z, y) % TAU
-        if not any(lo - TOL <= phase <= hi + TOL for lo, hi in cuts_at(model.loops[part], a)):
-            raise ValueError(f"Observation inside a cutout on {part}.")
         if abs(phase - TAU) < TOL:
             phase = 0.0
         key = (round(a, 12), round(float(phase), 12))
@@ -172,7 +170,7 @@ def resolve(m, name, previous=None, fraction=1.0):
     seen = set()
     for seam in m.study.thermal_joints.values():
         a, b = seam.sides
-        for j, (_, arc) in m.arc_map(seam.arcs, seam.sides).items():
+        for j, (_, arc) in m.arc_map(seam.arcs).items():
             key = (frozenset(seam.sides), j)
             if key in seen:
                 raise ValueError("Duplicate thermal path.")

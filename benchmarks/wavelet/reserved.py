@@ -52,13 +52,10 @@ def taper(data, rng, i):
 
 
 def joint(data, rng, i):
-    """SI. Move the heat and mechanical contact arcs together under an eccentric load."""
-    angle = rng.uniform(-0.1, 0.9)
-    span = rng.uniform(0.72, 1.48)
-    weld = data["rings"]["mount"]["attachments"]["skirt.end"]["weld"]
-    pad = data["thermal_joints"]["contact"]["arcs"]["pad"]
-    for arc in (weld, pad):
-        arc.update(angle=angle, span=span)
+    """SI. Vary conductance, payload and eccentric load on a continuous ring."""
+    data["id"] = f"continuous-{i + 1:02d}"
+    data["thermal_joints"]["contact"]["arcs"]["ring"]["conductance"] = rng.uniform(1.5, 5.0)
+    data["cases"]["biased"]["actions"]["payload"] = rng.uniform(0.8, 1.2)
     data["cases"]["biased"]["actions"]["eccentric"] = rng.uniform(0.3, 1.35)
 
 

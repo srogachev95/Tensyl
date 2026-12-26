@@ -315,3 +315,18 @@ def test_candidate_screen_against_full_reanalysis(lab):
         assert max(p["relative_error"] for p in row["phases"]) < 1e-6
         zero = row["phases"][0]
         assert zero["predicted"] == pytest.approx(zero["actual"], rel=1e-5, abs=1e-7)
+
+
+def test_continuous_reservation_preserves_first_twenty_inputs(lab):
+    import json
+
+    from benchmarks.wavelet.reserved import manifest
+
+    root = Path(lab.__file__).parent / "results" / "common"
+    old = (root / "reserved.jsonl").read_text().splitlines()
+    current = (root / "continuous.jsonl").read_text().splitlines()
+    assert current[:20] == old[:20]
+    rows = list(manifest())
+    assert len(rows) == 30
+    assert rows == [json.loads(line) for line in current]
+    assert [r["name"] for r in rows[20:]] == [f"continuous-{i:02d}" for i in range(1, 11)]

@@ -608,8 +608,13 @@ One level everywhere gave 4,056.511 kip. This warns against refining
 only the stock. These are prescribed trials. A selector still needs
 to account for the panel, competing modes and the meridian.
 
-The reservation in `reserved.jsonl` records seed 20261225 and input
+The reservation in `continuous.jsonl` records seed 20261225 and input
 digests for ten barrels, ten curved tapers and ten eccentric interstages.
+On 26 December the owner removed cutouts and interrupted welds from
+scope and chose further work on assembly speed. The first twenty digests
+still match `reserved.jsonl`. The final ten replace the retired joint
+drawings with payload, eccentricity and conductance changes on an intact
+mounting ring. Neither set of ten has been solved.
 Only input validation has run. The generator includes a nearly uniform
 strip, a narrow strip, a short runout and wide reversed offsets near
 competing families. A family crossing is a hypothesis until checked.
@@ -623,10 +628,10 @@ solving these drawings.
 | Python wall preparation and v1 `section` | SI, section forces, member stress, base install without solver imports | `test_study_run.py`, `test_inspection.py` |
 | v1 `tank`, `bend`, `cap`, `hydrostatic` | SI, pressure internal minus external, cap thrust, moment, reactions and history | `test_study_input.py`, `test_study_capture.py`, `test_study_paths.py` |
 | v1 `lands` | in and lbf, signed compression, pickup, adjacent limits and proportional stability | `test_study_paths.py`, `test_inspection.py` |
-| v1 `stage`, `sleeve`, `patterned` | SI, ring sides, signed pressure faces, interrupted actions, restraint extraction | `test_stage_study.py`, `test_stage_restraint.py` |
-| v2 `interstage`, `taper` | SI, tied and free arcs, material temperature, heat flow, staged pressure and branch restart | `test_drawing.py` |
+| v1 `stage`, `sleeve`, `patterned` | SI, ring sides, signed pressure faces, patterned pad actions, restraint extraction | `test_stage_study.py`, `test_stage_restraint.py` |
+| v2 `interstage`, `taper` | SI, continuous ties and springs, material temperature, heat flow, staged pressure and branch restart | `test_drawing.py` |
 | Saved files, CLI, inspection and unsupported cases | Source units, named probes, modes, failure diagnostics and distinct following jobs | `test_study_capture.py`, `test_study_run.py`, `test_inspection.py` |
-| Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
+| Unsupported v2 geometry and welds | Reject at input before solving | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
 controlled support lengths, automatic

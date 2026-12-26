@@ -3,7 +3,7 @@
 **Revised after [peer review](REVIEW.md) · 25 December 2026 · initial plan `e4057de`**
 
 A designer should be able to add a weld land to a cylinder, put a dome on it,
-attach a skirt over part of a ring and run the same study. The drawing, loads
+attach a skirt around a complete ring and run the same study. The drawing, loads
 and requested accuracy should determine where Tensyl spends the time. The
 designer should never have to choose a shell element to make that happen.
 
@@ -18,9 +18,12 @@ and sensitivities from that field and the same shell energy.
 The first deliverable is a compression test on a cylinder with six weld lands,
 from a prepared drawing through a checked first load and section readings.
 The last is one analysis path for intact shells of revolution in both study
-formats. Cutouts are deferred. Preserve their existing experimental behavior
-during the migration. A cutout changes the domain and deserves its own
-decision before the old angular mesh can be removed.
+formats. **Scope decision, 26 December 2026.** The owner excluded
+cutouts and interrupted welds. Neither requires implementation,
+qualification, compatibility routing or timing in this plan. A land
+with a different width remains continuous. It tests broken rotational
+symmetry without requiring a released weld. Prioritize a faster common
+assembly. Keep the defaults while it is experimental.
 
 The [first integration results](EVIDENCE.md) start from `f0a3677`,
 which joined `8e77179` and `020f07f`. The common solve now accepts
@@ -33,7 +36,7 @@ and two axial force probes. The [automatic group comparison](EVIDENCE.md#does-th
 kept all 12 real modes across the last two doublings. The [fixed timing
 trials](EVIDENCE.md#did-any-fixed-workload-earn-a-change-of-method)
 lost to split on the nominal pair, a single strip and six strips with
-one altered. The engineering decision in the timing rule is open.
+one altered. The owner chose further assembly work after reviewing these losses.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 
@@ -519,15 +522,8 @@ quantity cannot win a sizing search by default.
 | --- | --- |
 | Continuous shells and rings | Meridian and datum, signed areas, support reactions, pressure on each side, virtual cuts and resultants |
 | Lands, named features and pads | Pickup, offsets, transferred moment, one-sided stresses and pad rotation through the angular origin |
-| Interrupted bonds | Tied, elastic and free arcs, gap opening at both ends, integrated actions and first two mode subspaces on the [interstage](../../docs/user-guide/drawings.md) and taper |
 | Heat and histories | Prescribed and conducted temperature, temperature-dependent section data and allowables, staged versus simultaneous filling, branch restart and exported reports |
 
-- [ ] For partial ties give each side a ring trace. Add compact relative
-  motion on released arcs. Enforce compatibility on tied arcs and include
-  spring work on elastic arcs. A single finite Fourier difference forced
-  to vanish over a tied interval can lock the entire free arc. Verify an
-  unloaded opening and an endpoint shifted off the sampling grid against
-  [graded independent models](../../docs/validation/stage.md).
 - [ ] Keep thermal conduction as a source of fields for this shell
   calculation. Check heat balance and interpolation in physical
   coordinates. Prevent a second structural equilibrium loop in `study`.
@@ -538,11 +534,10 @@ quantity cannot win a sizing search by default.
   report units, feature names and saved histories. Switch one proven
   capability at a time. Roll back its routing if a required check fails.
 
-**Exit.** All intact studies use the common path. Keep an explicit
-compatibility path for existing cutout drawings until their scope is
-decided. Never fill a hole, tie a released edge or discard a thermal
-history to make a drawing fit. Remove duplicate structural code only
-after its final supported caller has moved.
+**Exit.** All in-scope intact studies use the common path. Reject
+unsupported geometry and joints at input without changing the
+drawing. Keep thermal histories. Remove duplicate structural code
+after its last in-scope caller has moved.
 
 
 ## How we will decide
@@ -580,8 +575,8 @@ passes.
    The pre-existing smooth-shell tolerances still apply where tighter.
 4. **Test unfamiliar drawings.** Before tuning the selector, reserve 30
    additional cases with a saved generator and seed. Use ten landed
-   barrels, ten tapered or curved profiles and ten asymmetric joints or
-   loads. Include a nearly uniform seam, a narrow strip, an offset reversal,
+   barrels, ten tapered or curved profiles and ten eccentric loads on
+   continuous rings. Include a nearly uniform seam, a narrow strip, an offset reversal,
    a short runout and a family crossing. Freeze the candidate before
    exposing the answers. Require all supported cases to meet their
    declared targets. Track unresolved cases separately from wrong answers.
@@ -617,7 +612,7 @@ guard tests, recovery and export. Retain raw rows with the revision.
 | Inward and outward nominal cylinder, 24 elements, one thread, fixed space | Warm median ≤0.20 s each for the prototype scope including preload, resultants and all families |
 | Same nominal cases, automatic space and wider checks on that mesh | Warm median ≤0.50 s, 95th percentile ≤1 s including rejected passes, peak ≤1 GB |
 | Gauge and width sweep with repeat cases | At least 2× as many checked answers per second as separate automatic calls, identical decisions after fresh replay |
-| Wide land, taper, dome and interrupted joint | First establish cold and warm time at matched accuracy. Aim to halve total time against the fastest verified existing path on each case |
+| Wide land, taper, dome and continuous ring | First establish cold and warm time at matched accuracy. Aim to halve total time against the fastest verified existing path on each case |
 
 The [compiled smooth baselines](../../benchmarks/numba_core.jsonl) were
 12,813, 2,807 and 966 design/case pairs per second on ten threads. Rerun
