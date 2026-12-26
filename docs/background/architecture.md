@@ -77,3 +77,26 @@ Keep imports at the top of the module. Defer a solver import only where
 a base installation must work without JAX, SciPy or Polars.
 Applications should use the [public API](../api/shells.md).
 A separate check limits each shell function to a McCabe complexity of 15.
+
+## Planned Fourier and wavelet refinement
+
+The aim is to keep the same analysis when a smooth tank acquires a weld
+land, a pad or an interrupted connection. The [six-land experiment](../validation/wavelet-lands.md)
+adds compact Hermite wavelets to the circumferential Fourier series.
+The meridian still follows the drawn profile. A smooth calculation can
+use the existing harmonics alone. Where a buckle fits inside a narrow
+strip, extra functions can describe that motion with much less change
+to the rest of the field.
+
+The plan in `benchmarks/wavelet/PLAN.md` starts with a check that a
+repeated sector and the full shell do the same work on a taper. It then
+tests the load, mode shape, reactions and section readings independently.
+On the most concentrated cylinder mode, refining along the length moved
+the first load by 65 kip after the angular comparison looked good.
+Both directions need a check.
+
+The plan leaves the current [study formats](../user-guide/drawings.md)
+in place. Each intact drawing moves to the shared calculation only after
+its loads, connections and history have been reproduced. Cutouts remain
+in the experimental drawing path. The installed Fourier solver still
+uses its [existing edge functions](../user-guide/lands.md#resolve-a-bonded-edge).

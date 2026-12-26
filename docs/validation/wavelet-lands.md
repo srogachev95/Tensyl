@@ -13,8 +13,10 @@ at the same number of unknowns. On [24 new drawings](#where-a-fixed-choice-break
 it missed one load by 3.51%. Keep adaptive refinement available to check
 the answer, especially when a buckle fits inside the strip.
 
-This is a research calculation in `benchmarks/wavelet/`. The installed
-solver and its defaults have not changed. The comparison covers **linear
+This is a research calculation in `benchmarks/wavelet/`. The
+[integration plan](../background/architecture.md#planned-fourier-and-wavelet-refinement)
+keeps the installed solver and its defaults unchanged during these tests.
+The comparison covers **linear
 buckling of a closed cylinder** with six continuous bonded strips. We
 can do this work without a full-circle angular mesh. Interrupted
 attachments, holes and nonlinear collapse are outside this test.
