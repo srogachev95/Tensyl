@@ -58,7 +58,7 @@ def group_summary(expected):
 def timings(archive="common"):
     timing = rows(f"{archive}/timing")[1:]
     names = ("common", "split6", "split8")
-    if archive in ("reflection", "separated"):
+    if archive in ("reflection", "separated", "circle/nominal"):
         names += ("reflect",)
     for name, side in product(names, ("inward", "outward")):
         group = sorted(

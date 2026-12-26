@@ -142,3 +142,23 @@ def test_full_circle_split_and_fitted_shapes(study):
     assert result["motion_error"] < 0.005
     for key in ("split_kip", "common_kip"):
         assert result[key][0] < 3004 < result[key][1]
+
+
+def test_speed_comparison_rejects_failed_force_and_incomplete_trials(study):
+    score = import_module("benchmarks.wavelet.circle_score")
+    data = [r for r in score.rows("circle/timing")[1:] if r["drawing"] == "altered"]
+    groups = [
+        r
+        for r in score.rows("circle/groups") + score.rows("circle/cheaper")
+        if r["drawing"] == "altered"
+    ]
+    with pytest.raises(ValueError, match="Incomplete"):
+        score.summary(data[:-1], groups)
+    stats = score.summary(data, groups)
+    assert stats["common"]["passed"]
+    assert len(stats["common"]["warm"]) == 20
+    next(r for r in data if r["name"] == "common" and r["repeat"] == 9)["section_kip"] = -999.998
+    assert score.decision(score.summary(data, groups)) is None
+    groups[0]["split_kip"].pop()
+    with pytest.raises(ValueError, match="witness"):
+        score.summary(data, groups)

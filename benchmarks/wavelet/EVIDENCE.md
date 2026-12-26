@@ -468,6 +468,49 @@ checks in `test_unloaded_metric_matches_pointwise_elastic_work` compare
 the squared scaled norm with pointwise integration for one and six
 strips, including both normal restrictions and the inverse map.
 
+### Did any fixed workload earn a change of method?
+
+**No.** On `a90c7c9` I repeated the [nominal pair](results/circle/nominal/timing.jsonl)
+and the [two full circles](results/circle/timing.jsonl) on one thread.
+Each trial has a fresh interpreter, a discarded pass and 20 interleaved
+warm passes. The memory column measures the fresh process. The 1 GiB
+check covers only the three direct bands. It cannot bound the process
+when preload assembly also needs large arrays.
+
+| Drawing and method | Median (ms) | 95th percentile (ms) | Cold (ms) | Peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Inward / outward, paired 36 | 337 / 349 | 340 / 373 | 500 / 530 | 368 / 370 |
+| Inward / outward, split 6/14 | 132 / 134 | 135 / 138 | 258 / 277 | 249 / 250 |
+| One strip, common 18 | 549 | 556 | 2,242 | 664 |
+| One strip, split 4/10 | 286 | 290 | 431 | 292 |
+| One strip, split 5/12 | 321 | 325 | 462 | 345 |
+| One strip, split 6/14 | 610 | 617 | 777 | 403 |
+| One strip, split 8/20 | 1,169 | 1,179 | 1,424 | 642 |
+| One altered, common 18 | 5,853 | 6,010 | 6,330 | 2,429 |
+| One altered, split 4/10 | 347 | 354 | 495 | 346 |
+| One altered, split 5/12 | 718 | 739 | 871 | 431 |
+| One altered, split 6/14 | 861 | 936 | 1,006 | 536 |
+| One altered, split 8/20 | 1,968 | 2,058 | 2,153 | 909 |
+
+![Warm time and first-process memory versus first-load error](circle.svg)
+
+The [comparison](circle_score.py) requires every timed row to pass.
+For split against split I bounded the largest principal angle by adding
+the two angles through the common order-24 space. All four split
+choices passed on these two drawings. Split 4/10 came closest to the
+0.5% motion limit at 0.418% on the altered strip pattern. This says
+nothing about its suitability on the other 70 drawings.
+
+The common-to-split median ratios with 95% paired intervals were
+2.56 (2.54–2.58) inward and 2.60 (2.57–2.62) outward, then 1.92
+(1.91–1.93) with a single strip and 16.85 (16.71–16.96) with one
+altered strip. The fixed calculations missed the proposed 10% saving
+on all three workloads. Leave defaults unchanged and keep the blind
+drawings closed. The first place to look for savings is the coupled
+full circle. Split touches only the adjacent polynomial intervals
+when assembling one patch. The current common calculation forms
+products across the entire angular basis.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -605,6 +648,8 @@ do
     uv run --locked --extra solver python -m benchmarks.wavelet.circle "$suite"
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing circle
+uv run --locked --extra solver python -m benchmarks.wavelet.circle_score
+uv run --locked --extra solver python -m benchmarks.wavelet.cost --circle
 uv run --locked --extra solver python -m benchmarks.wavelet.condition
 uv run --locked --extra solver python -m benchmarks.wavelet.exchange
 uv run --locked --extra solver python -m benchmarks.wavelet.mark

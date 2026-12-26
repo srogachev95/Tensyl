@@ -30,8 +30,10 @@ On the six known order-24 load misses, two wider searches rejected
 the first trial and accepted order 30. With reflection symmetry the
 wide strip passed two meridian changes through 384 elements for load
 and two axial force probes. The [automatic group comparison](EVIDENCE.md#does-the-mesh-change-the-group)
-kept all 12 real modes across the last two doublings. Even after
-separating the meridian work the fixed trial missed the speed target.
+kept all 12 real modes across the last two doublings. The [fixed timing
+trials](EVIDENCE.md#did-any-fixed-workload-earn-a-change-of-method)
+lost to split on the nominal pair, a single strip and six strips with
+one altered. The engineering decision in the timing rule is open.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 

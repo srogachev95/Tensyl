@@ -609,14 +609,39 @@ and checked the axial force per length at the center of the strip.
 This verifies a calculation on small meshes. Its cost would defeat
 the purpose of screening in a design sweep.
 
+### When just one strip changes
+
+I gave each strip a separate name and solved the whole circle twice.
+One calculation uses harmonics with compact polynomials. The other
+uses a separate angular polynomial on every strip and panel. Both
+carry the same end load, release the in-plane slopes at the strip
+edges and retain one axial translation at the loaded cut.
+
+For an inward Design 1 cylinder with a single 0.75 in strip, split
+8/20 gave 2,997.435 kip on 24 elements. With six such strips and the
+third widened to 1.25 in it gave 2,985.871 kip. In each case I counted
+one real mode in the first group. I also integrated squared displacement
+on each strip for modes normalized to unit elastic work. This gives a
+local check that can find a change hidden by the rest of the cylinder.
+Order 12 on the single strip missed the load by just 0.039% but the
+strip motion by 5.55%. At order 18 the differences in strip motion
+were 0.159% on the single strip and at most 0.213% with six strips.
+
 ### Time for one fixed solution
 
 The trial remains experimental. Over 20 interleaved warm passes on an
-M5 Pro using one thread, the median fixed calculation took 373 ms
-inward and 385 ms outward with reflection and separated meridian
-work. Keeping both components took 701 and 698 ms. Split 6/14 took
-124 and 129 ms on those
-drawings. These timings exclude independent mesh checks. A faster
+M5 Pro using one thread, the median fixed calculation took 337 ms
+inward and 349 ms outward with reflection and separated meridian
+work. Keeping both components took 670 and 667 ms. Split 6/14 took
+132 and 134 ms on those drawings.
+
+On the single strip the common solver took 549 ms against 286 ms
+for split 4/10. With one altered strip it took 5.85 s against 347 ms.
+That last common process peaked at 2,429 MiB. The band estimate
+accounts for two matrices and a factor. Allow additional memory
+for the preload and the angular products.
+
+These timings exclude independent mesh checks. A faster
 checked answer from selective wavelets has yet to be demonstrated.
 The fixed calculation, the details
 on partial strips and the unresolved comparisons have separate records
