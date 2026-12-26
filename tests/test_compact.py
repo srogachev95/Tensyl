@@ -906,3 +906,30 @@ def test_proportional_compression_repeats_every_decision_without_crossing_drawin
         compression(
             base, [first], **dict(opts, probes={"strain": Probe("wall", "strain11", u=0.5)})
         )
+
+
+def test_sweep_timing_requires_complete_checks_on_each_load(study):
+    from importlib import import_module
+
+    timing = import_module("benchmarks.wavelet.batch_time")
+    archived = {(r["width"], r["thickness"]): r for r in timing.rows("fold/batch")}
+    # Exercise the scorer with the existing single traversals. Synthetic
+    # times isolate indexing of the warm pairs from setup and cold starts.
+    pairs: list[dict] = []
+    for i in range(-1, 21):
+        drawing = timing.drawing(i)
+        sample = archived[drawing.width, drawing.thickness]
+        for method in timing.METHODS:
+            group = [sample["grouped"]] if method == "shared" else sample["separate"]
+            trials = [dict(r, seconds=100 if i < 1 else 1) for r in group]
+            pairs.append(
+                dict(**sample, method=method, repeat=i, results=trials, process_peak_bytes=100)
+            )
+    score = timing.score(pairs)
+    assert score["ratio"] == score["low"] == score["high"] == 0.25
+    assert score["shared"]["cold_s"] == 100
+    with pytest.raises(ValueError, match="twenty"):
+        timing.score(pairs[:-1])
+    pairs[-1]["results"][0]["selection"] = None
+    with pytest.raises(ValueError, match="refinement"):
+        timing.score(pairs)

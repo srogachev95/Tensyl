@@ -1073,6 +1073,15 @@ concurrently. Repeat the timing on an idle host before applying the
 speed rule. Each change of gauge or width started a fresh group.
 No comparison reuses a factor on a different section.
 
+For the [paired timing](batch_time.py) use fresh interpreters on the
+nominal drawing, discard the first pair in the shared process and time
+five passes through the four drawings. Reverse their order on alternate
+passes and alternate which method runs first. Each of the 20 pairs
+compares the same drawing and four loads. The confidence interval
+resamples whole pairs. The target is twice the throughput on this
+mix. Five measurements on any one drawing cannot establish its own
+timing margin.
+
 The [internal sweep](../../src/tensyl/shells/analysis/linear_sweep.py)
 takes the first case as the reference increment. For a positive load
 ratio α, the linear displacement, resultants and geometric stiffness
@@ -1575,6 +1584,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.runout
 uv run --locked --extra solver python -m benchmarks.wavelet.polar
 uv run --locked --extra solver python -m benchmarks.wavelet.pressure
 uv run --locked --extra solver python -m benchmarks.wavelet.batch
+uv run --locked --extra solver python -m benchmarks.wavelet.batch_time
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
