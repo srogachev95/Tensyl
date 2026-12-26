@@ -572,12 +572,13 @@ the 0.300 in gauge, both in phase zero, and none for the 0.325 in gauge.
 The counts agree at 24 and 96 elements. These signs concern the
 fixed-reference pencil on those meshes.
 
-A higher-degree split calculation failed on one narrow strip.
-A graded full circle with 252 angular
-cells gave 686.243 kip against 686.145 kip for split 10/28 there.
-That supports the load while leaving an independent full-circle
-check of the mode group open. Keep all
-70 in the comparison.
+On one narrow strip the higher-degree split calculation failed to
+bracket first loss. I retained the polynomials and scaled their values,
+slopes and curvatures together by QR. The first load at degrees 12/36
+and 14/40 was 686.145 kip, with nine real directions below 689.785 kip
+in both runs. A graded full circle with 252 angular cells gave 686.243
+kip against 686.145 kip for split 10/28. The independent full-circle
+check of the mode group remains open.
 
 I tried a cheaper start on the six Design 3 drawings where order 24
 had missed the load tolerance. The benchmark checks against orders
@@ -696,9 +697,20 @@ for the preload and the angular products.
 
 These timings exclude independent mesh checks. A faster
 checked answer from selective wavelets has yet to be demonstrated.
-The fixed calculation, the details
-on partial strips and the unresolved comparisons have separate records
-in `benchmarks/wavelet/EVIDENCE.md`.
+
+I repeated the comparison after changing the assembly and initial shift.
+The smaller field uses cubic stock, no panel bubbles and order 18, or
+17 on the single strip. The nominal warm medians fell to 100 and 97 ms.
+Split 4/9 passed on both and took 79 and 93 ms. On the single strip the
+smaller field took 160 ms against 167 ms for split 4/9. Its 95% paired
+time ratio interval was 0.82–1.11. With one strip widened it took
+1,087 ms against 365 ms for split 4/10.
+
+Across the 70 development drawings the smaller order-18 field passed
+the load tolerance on only 40. On outward Design 2 with an 8 in strip
+and reversed offset it overpredicted first loss by nearly 20%. Check
+the enlarged space before using a fast result. The full timing records
+and failed comparisons are in `benchmarks/wavelet/EVIDENCE.md`.
 
 ## Reproduce the comparison
 

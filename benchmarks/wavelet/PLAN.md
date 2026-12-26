@@ -37,6 +37,9 @@ kept all 12 real modes across the last two doublings. The [fixed timing
 trials](EVIDENCE.md#did-any-fixed-workload-earn-a-change-of-method)
 lost to split on the nominal pair, a single strip and six strips with
 one altered. The owner chose further assembly work after reviewing these losses.
+The [second fixed comparison](EVIDENCE.md#repeat-the-comparison-after-the-assembly-changes)
+met 200 ms on both nominal drawings. None of its comparisons cleared
+the 10% rule. The cubic start missed 30 loads in 70 development drawings.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 

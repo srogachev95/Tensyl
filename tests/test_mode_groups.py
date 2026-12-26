@@ -162,3 +162,29 @@ def test_speed_comparison_rejects_failed_force_and_incomplete_trials(study):
     groups[0]["split_kip"].pop()
     with pytest.raises(ValueError, match="witness"):
         score.summary(data, groups)
+
+
+@pytest.mark.parametrize("drawing", ["single", "altered", "inward", "outward"])
+def test_assembly_speed_requires_a_complete_group_and_force_record(study, drawing):
+    score = import_module("benchmarks.wavelet.assembly_score")
+    data = [r for r in score.rows("assembly/timing")[1:] if r["drawing"] == drawing]
+    groups = [r for r in score.rows("assembly/groups") if r["drawing"] == drawing]
+    stats = score.summary(drawing, data, groups)
+    assert stats["common"]["passed"]
+    assert len(stats["common"]["warm"]) == 20
+    assert not stats["split4x8"]["passed"]
+    if drawing == "altered":
+        # A passing load and global subspace hide a local motion error.
+        assert stats["split4x9"]["error_ppm"] < 1000
+        assert stats["split4x9"]["motion_error"] > 0.005
+        assert not stats["split4x9"]["passed"]
+    with pytest.raises(ValueError, match="duplicate timing"):
+        score.summary(drawing, data + data[:1], groups)
+    with pytest.raises(ValueError, match="group comparison"):
+        score.summary(drawing, data, groups[:-1])
+    trial = next(r for r in data if r["name"] == "common" and r["repeat"] == 17)
+    trial["section_kip"] = -999.998
+    assert score.decision(score.summary(drawing, data, groups)) is None
+    trial["fit"]["reach"] = 0.25
+    with pytest.raises(ValueError, match="enrichment"):
+        score.summary(drawing, data, groups)

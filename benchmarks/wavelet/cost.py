@@ -111,12 +111,90 @@ def full_circle():
     return fig
 
 
+def assembly():
+    """Compare only trials that passed every reading on their drawing."""
+    from .assembly_score import results as trials
+
+    mpl.rcParams.update({"svg.hashsalt": "assembly-cost", "font.size": 10, "text.color": INK})
+    fig, axes = plt.subplots(2, 4, figsize=(12.3, 6.75), sharex=True, sharey="row")
+    fig.subplots_adjust(top=0.86, left=0.08, right=0.977, wspace=0.14, hspace=0.17, bottom=0.22)
+    titles = ["Six lands, inward", "Six lands, outward", "One narrow strip", "One strip widened"]
+    for j, ((_, stats), title) in enumerate(zip(trials(), titles, strict=True)):
+        axes[0, j].set_title(title, loc="left", color=INK, weight="bold", pad=14)
+        for axis, key, scale in zip(
+            axes[:, j], ("median_s", "cold_bytes"), (1000, 1 / 2**20), strict=True
+        ):
+            axis.set_xscale("symlog", linthresh=1)
+            axis.set_xlim(-0.36, 1900)
+            axis.set_xticks([0, 1, 10, 100, 1000], ["0", "1", "10", "100", "1,000"])
+            axis.tick_params(colors=INK, which="both", length=0, pad=6)
+            axis.spines[:].set_visible(False)
+            axis.set_axisbelow(True)
+            axis.grid(color="#dce5ea", lw=0.8)
+            passing = [(k, r) for k, r in stats.items() if r["passed"]]
+            best = min((r for k, r in passing if k != "common"), key=lambda v: v["median_s"])
+            for k, row in passing:
+                color, shape, size = (BLUE, "o", 38)
+                if row is best:
+                    color, shape, size = TEAL, "s", 78
+                if k == "common":
+                    color, shape, size = RUST, "D", 75
+                axis.scatter(
+                    row["error_ppm"],
+                    row[key] * scale,
+                    color=color,
+                    marker=shape,
+                    s=size,
+                    edgecolor="white",
+                    linewidth=0.7,
+                    zorder=3,
+                )
+    axes[0, 0].set_yscale("log")
+    axes[0, 0].set_yticks(
+        [50, 100, 200, 400, 800, 1600], ["50", "100", "200", "400", "800", "1,600"]
+    )
+    axes[0, 0].set_ylabel("Warm median (ms)", color=INK, labelpad=8)
+    axes[1, 0].set_ylim(bottom=0)
+    axes[1, 0].set_ylabel("First process peak (MiB)", color=INK, labelpad=8)
+    fig.text(
+        0.52,
+        0.949,
+        "Fixed angular spaces  /  24 meridian elements  /  one thread",
+        ha="center",
+        weight="bold",
+        fontsize=13,
+    )
+    fig.text(
+        0.52,
+        0.108,
+        "Absolute first-load difference (ppm) from split 10/28 on the repeated sector "
+        "and 8/20 on the full circle",
+        ha="center",
+    )
+    labels = [
+        Line2D([], [], label=name, color=c, marker=m, markersize=8, linestyle="none")
+        for name, c, m in (
+            ("Common, cubic stock", RUST, "D"),
+            ("Fastest passing split", TEAL, "s"),
+            ("Other passing split", BLUE, "o"),
+        )
+    ]
+    fig.legend(handles=labels, loc="lower center", ncol=3, frameon=False)
+    return fig
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--circle", action="store_true")
-    circle = parser.parse_args().circle
-    path = TARGET.with_name("circle.svg") if circle else TARGET
-    (full_circle() if circle else plot()).savefig(path, metadata={"Date": None})
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--circle", action="store_true")
+    group.add_argument("--assembly", action="store_true")
+    args = parser.parse_args()
+    path, draw = TARGET, plot
+    if args.circle:
+        path, draw = TARGET.with_name("circle.svg"), full_circle
+    if args.assembly:
+        path, draw = TARGET.with_name("assembly.svg"), assembly
+    draw().savefig(path, metadata={"Date": None})
     path.write_text("".join(line.rstrip() + "\n" for line in path.read_text().splitlines()))

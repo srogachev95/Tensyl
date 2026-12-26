@@ -573,6 +573,29 @@ script](assembly_score.py) includes each failed drawing in the results.
 All searches are on the same 24-element meridian. Mode comparisons
 run outside the clock for both methods.
 
+The [recorded times](results/assembly/timing.jsonl) on `bf0cdc3` cover
+32 drawing and method combinations. Each has a fresh process, one
+discarded pass and 20 warm passes. One thread, the existing Numba disk
+cache and the same M5 Pro were used throughout. The intervals below
+resample the paired passes together 10,000 times.
+
+| Drawing | Common median / p95, ms | Fastest passing split | Split median / p95, ms | Common / split, 95% interval | First process peak, MiB, common / split |
+| --- | ---: | --- | ---: | --- | ---: |
+| Inward | 100 / 133 | 4/9 | 79 / 117 | 1.28 (1.11–1.57) | 229 / 206 |
+| Outward | 97 / 132 | 4/9 | 93 / 116 | 1.05 (0.97–1.21) | 228 / 206 |
+| Single | 160 / 211 | 4/9 | 167 / 220 | 0.96 (0.82–1.11) | 383 / 270 |
+| One altered | 1,087 / 1,507 | 4/10 | 365 / 480 | 2.98 (2.74–3.32) | 815 / 346 |
+
+![Warm time and fresh process peak versus load difference for each passing method](assembly.svg)
+
+Both nominal medians fell below 200 ms. The 4.2% saving on a single
+strip fell short of 10% and its interval includes no change. The
+altered pattern still costs the most. The [group checks](results/assembly/groups.jsonl)
+show why its fastest passing split uses a higher degree. Split 4/9
+passed the load tolerance there but missed the local motion on a strip.
+The measured changes include a smaller space, assembly changes and a new
+shift estimate. They do not isolate the effect of any one change.
+
 #### Would the cheaper trial work across the sweep?
 
 No. In the [70 development drawings](results/assembly/sweep.jsonl) the
@@ -729,6 +752,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly groups
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
+uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --assembly
 for suite in sweep groups cheaper
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.circle "$suite"
