@@ -604,6 +604,32 @@ The independent rule wraps both strip limits through zero on the
 head. These comparisons cover four meridian elements and a rounded
 edge. They leave the pole and sharp curved bond open.
 
+### A land with a moving center or width
+
+An angular function on a taper changes even at fixed azimuth. Write
+\(c(s)\) for the center, \(a(s)=w(s)/r(s)\) for the angular span
+and \(t=1/2+(\theta-c)/a\) inside the land. Differentiating
+\(a(t-1/2)=\theta-c\) with respect to arc length gives
+
+\[
+t_s=-\frac{c_s+a_s(t-1/2)}a,\qquad
+t_{ss}=-\frac{c_{ss}+a_{ss}(t-1/2)+2a_s t_s}a,\qquad
+t_{s\theta}=-\frac{a_s}{a^2}.
+\]
+
+Use these derivatives in the product of the meridian amplitude and
+the local polynomial. A polynomial clamped on both sides has zero
+value and slope at a moving edge. Its curvature can still jump.
+Take the one-sided limit on the requested material.
+
+In `benchmarks/wavelet/moving.py` a single fixed angular support
+gave 0.118% less work on an open ellipsoidal head than one that
+followed the land. Fixing the support separately at each node reduced
+the difference to 0.027%. Both fixed trials integrate over the actual
+material. These linear comparisons measure compliance on the same
+mesh. They give no buckling or seam stress tolerance. A strip of
+fixed physical width needs a defined termination before the pole.
+
 ### When harmonics already represent almost all of an edge function
 
 At high order the subtraction used to project a Bernoulli edge function

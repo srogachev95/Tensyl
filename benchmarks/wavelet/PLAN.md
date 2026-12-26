@@ -511,11 +511,14 @@ or a finite-width average, with the point value explicitly unresolved.
   shrink the cap and test sensitivity. A fixed physical strip cannot run
   unchanged to zero radius. Require a defined termination. For the
   smoothness issue see [Toshniwal et al.](https://www.sciencedirect.com/science/article/pii/S004578251631533X).
-- [ ] For width `w` follow the true span `w/r(s)` at every quadrature
+- [x] For width `w` follow the true span `w/r(s)` at every quadrature
   station. First use fixed angular supports on short meridian spans.
   Benchmark moving supports for steep tapers. Differentiate center and
   width in the meridional, mixed, second and shape derivatives. Test by
   rotating and translating an edge through the integration points.
+  The [six open profiles](EVIDENCE.md#should-the-polynomials-follow-a-taper)
+  compare both fixed choices and moving supports in linear equilibrium.
+  Keep the sharp curved bond and the pole separate.
 - [ ] Limit the local polynomials along the shell using nested meridian functions
   with compatible end value and slope. Compare with polynomials active along
   the whole part. Test a land runout, a short pad and a load applied far

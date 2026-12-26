@@ -1207,6 +1207,56 @@ at orders 36 and 48. The largest remaining loaded-edge imbalance
 was centered 213 mm from the clamp on both meshes. The unloaded edge
 balanced to 0.083 N/m. The regression reverses the load as well.
 
+## Should the polynomials follow a taper?
+
+On the ellipsoid, fixing the angular interval at its midlength position
+cost 0.118% in load work. Giving each node its own fixed interval cut
+that difference to 0.027%. Both trials integrate to the drawn edges
+at every station. Only the displacement field changes.
+
+The [comparison](moving.py) uses six strips of 14 mm sheet at a
+−2 mm offset on a 10 mm wall. Over the drawing parameter from zero to
+one, the center moves 0.08 rad and the strip widens from 180 to 220 mm.
+The angular span is width divided by the local radius. The start is
+fixed. The only free end coordinate is uniform axial translation.
+Apply −1 MN at that end and a radial load of (20 kN/π) cos(6θ) per
+radian at the middle station. Project the radial load onto the local
+polynomials as well as the harmonics.
+
+The table compares applied force times final displacement, twice the
+strain energy. Each [trial](results/moving/edges.jsonl) uses degree 8,
+orders 0, 6, 12, 18 and 24, and 128 elements for this comparison.
+Differences use the moving interval as denominator. With nodal
+intervals, the value and slope coordinates at a node use the same
+angular function in both incident elements.
+
+| Profile | Moving, J | Fixed at middle | Fixed per node |
+| --- | ---: | ---: | ---: |
+| Cylinder | 442.189 | −0.00096% | −0.00009% |
+| Increasing radius | 534.199 | −0.00206% | −0.00009% |
+| Decreasing radius | 533.105 | −0.00527% | −0.00007% |
+| Sphere between two cuts | 1,584.112 | −0.01613% | −0.00084% |
+| Ellipsoidal head with an open cut | 1,487.968 | −0.11760% | −0.02714% |
+| Knuckle | 287.547 | −0.04573% | −0.00182% |
+
+The mesh still matters more on both heads. At order 24 the work on
+the ellipsoid changed 0.14446%, 0.07543% and 0.03917% on successive
+doublings to 1,024 elements. At 128 elements on the sphere, raising
+the order from 24 to 36, 48 and 60 changed the work by 0.12311%,
+0.02597% and 0.00972%. Across 207 equilibrium comparisons the
+largest departure from +1 MN at the start was 0.00024 N. No pole,
+sharp slope jump or instability enters this comparison.
+
+For each profile I differentiated the work on four elements with
+respect to center, physical width, sweep and width taper. A complex
+step moves the integration limits, the evaluation points, the
+basis and the load together. The centered differences at a step of
+0.0001 in each drawing coordinate agreed to 3.5 × 10⁻⁷ relative
+or better. The archive also gives steps of 0.001 and 0.00001.
+[Regressions](../../tests/test_moving_support.py) check the full
+matrix in the Fourier limit, rotation through the integration points,
+the interior limit at a moving edge and derivatives on a cubic profile.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -1297,6 +1347,7 @@ do
 done
 uv run --locked --extra solver python -m benchmarks.wavelet.seam audit
 uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
+uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
