@@ -712,6 +712,13 @@ and reversed offset it overpredicted first loss by nearly 20%. Check
 the enlarged space before using a fast result. The full timing records
 and failed comparisons are in `benchmarks/wavelet/EVIDENCE.md`.
 
+I tested each proposed first load after solving for equilibrium again
+at orders 24 and 36. Both larger fields caught every missed load.
+On 35 drawings the smaller calculation passed both checks, including
+pickup, shortening, section force and reaction. Another 28 required a
+direct search at order 36. Seven still needed a finer meridian for
+section force. An angular load check alone cannot clear those seven.
+
 ## Reproduce the comparison
 
 Run from a checkout with the shell solver. The original sector experiment

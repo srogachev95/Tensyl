@@ -611,6 +611,39 @@ All loads passed. The same seven section checks still needed meridian
 refinement. A successful fixed timing on one drawing cannot justify a
 default for this set.
 
+### Can two wider fields catch the misses?
+
+On this development set, yes. The [load check](../../src/tensyl/shells/analysis/linear_guard.py)
+uses the [two-sided test](PLAN.md#3-find-the-first-buckle-including-modes-we-did-not-predict).
+For each trial the [driver](windows.py) builds two fresh linear preloads,
+first at order 24 and degrees 4/4, then at order 36 and degrees 6/7.
+Both include panel support. Keep the order-18 result only if each larger
+space bounds the load within 0.1%, shortening and pickup agree within
+0.5% and all three sections and reactions balance within 0.001 kip.
+
+A successful Cholesky factor at zero and at the lower load is required
+in each real phase. A failed or ambiguous pivot sends the drawing back
+to the direct search. The transferred mode needs negative work at the
+upper load beyond dot-product rounding. When that fails, try one inverse
+step with the lower factor. The vector supplies an upper bound even
+when its shape is a poor approximation. Compare the complete group
+separately before drawing conclusions about the buckle.
+
+In the [70 trials](results/assembly/windows.jsonl), each wider field
+caught all 30 load misses. At order 36 the first failed phases were
+0 on 25 drawings, 1 on one, 2 on three and 3 on one. Checking only
+the periodic sector would have missed five rejections. All 40 upper
+witnesses passed on transfer. The split load enters only after selection.
+
+* 35 kept the cubic result. The largest load difference from split
+  10/28 was 0.0901%.
+* 28 used a full search on the last preload. Their largest difference
+  was 0.00654%. These are fixed order-36 results with direct bounds.
+  They still need their own wider comparison.
+* Seven withheld a result because the axial force missed tolerance,
+  including the 8 in reversed strip. Two of these also failed the load
+  check. Refine the meridian before using their section readings.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -752,6 +785,8 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly groups
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
+uv run --locked --extra solver python -m benchmarks.wavelet.windows sweep
+uv run --locked --extra solver python -m benchmarks.wavelet.windows timing
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --assembly
 for suite in sweep groups cheaper
 do

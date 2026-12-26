@@ -400,7 +400,7 @@ def _periodic(state, zero, tol, max_iterations, starts, axis):
     )
 
 
-def _spaces(state, orders, angles):
+def _spaces(state, orders, angles, *, recover=True):
     model = state.model
     harmonics.columns(model.orders, orders)
     repeat = gcd(*orders)
@@ -420,7 +420,9 @@ def _spaces(state, orders, angles):
     if families.direct_bytes(model, groups, paired=axis is not None) > families.DIRECT_LIMIT:
         return None
     zero = TrialSpace(state, groups.pop(0), ceil(angles / copies), cutoff=orders[-1])
-    full = model.space.extend(orders, angles, repeat)
+    # A count or a load window needs only the cyclic blocks. Build
+    # the full-circle field when a physical mode must be recovered.
+    full = model.space.extend(orders, angles, repeat) if recover else None
     if axis is not None:
         reflection.check_preload(zero, axis)
     return zero, full, groups, axis

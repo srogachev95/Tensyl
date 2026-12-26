@@ -60,7 +60,7 @@ def test_unresolved_preload_or_missing_family_cannot_pass(study, monkeypatch):
         cluster.at_load(state, range(19), 2.68, equilibrium_tolerance=1e-12)
     spaces = cluster._spaces(state, tuple(range(7)), None)
     spaces[2].pop(2)
-    monkeypatch.setattr(cluster, "_spaces", lambda *_: spaces)
+    monkeypatch.setattr(cluster, "_spaces", lambda *_, **kwargs: spaces)
     with pytest.raises(ArithmeticError, match="Missing phase"):
         cluster.at_load(state, range(7), 2.68)
 
@@ -188,3 +188,109 @@ def test_assembly_speed_requires_a_complete_group_and_force_record(study, drawin
     trial["fit"]["reach"] = 0.25
     with pytest.raises(ValueError, match="enrichment"):
         score.summary(drawing, data, groups)
+
+
+@pytest.mark.parametrize("reflect", [False, True])
+def test_rebalanced_window_needs_a_bound_in_every_phase(study, reflect):
+    from dataclasses import replace
+
+    from tensyl.shells.analysis.linear_guard import check_window
+    from tensyl.shells.system.compact import Fit
+
+    case = study.Case(elements=4)
+    base = study.drawing(case)
+
+    def state(n):
+        model = base.fourier(range(0, n + 1, 6), enrichment=Fit(reflect=reflect))
+        return model.solve(study.INCREMENT, geometry="linear")
+
+    old = state(18).linear_buckling(orders=range(19))
+    fresh = state(24)
+    orders = range(25)
+    direct = fresh.linear_buckling(orders=orders)
+    assert direct.factor_interval and old.factor_interval
+    result = check_window(fresh, orders, old, tolerance=0.01)
+    assert result.passed and result.phases == (0, 1, 2, 3)
+    assert result.lower < direct.factor <= result.witness * (1 + 1e-8)
+    assert result.witness <= result.upper
+    high = replace(old, reciprocal=old.reciprocal * 0.8)
+    assert check_window(fresh, orders, high).reason == "lower_unresolved"
+    low = replace(old, reciprocal=old.reciprocal * 1.1, bound=old.bound * 1.1)
+    assert check_window(fresh, orders, low).reason == "upper_unresolved"
+    no_motion = replace(old, _amplitude=np.zeros_like(old._amplitude))
+    assert not check_window(fresh, orders, no_motion, tolerance=0.01).passed
+    with pytest.raises(ValueError, match="bounded candidate"):
+        check_window(fresh, orders, replace(old, bound=None))
+    with pytest.raises(ValueError, match="every order"):
+        check_window(fresh, (0, 6, 12, 18, 24), old)
+    with pytest.raises(ArithmeticError, match="Rebalance"):
+        check_window(fresh, orders, old, equilibrium_tolerance=0)
+
+
+def test_shifted_correction_recovers_the_upper_witness():
+    from scipy.linalg import cholesky_banded
+
+    from tensyl.shells.analysis.linear_guard import _witness
+
+    K = np.ones((1, 2))
+    G = np.array([[-1.0, -0.2]])
+    L = cholesky_banded(K + 0.99 * G, lower=True)
+    # Initial quotient 5/3 lies above the window. One shifted step suffices.
+    root, steps = _witness(G, K, L, np.ones(2), 1.01)
+    assert steps == 1 and 1 < root < 1.01
+    assert _witness(G, K, L, np.array([0.0, 1.0]), 1.01)[0] is None
+    assert _witness(G, K, L, np.array([1.0, 0.0]), 1.0)[0] is None
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_cubic_load_needs_two_fresh_checks_and_balanced_sections(study, wide):
+    windows = import_module("benchmarks.wavelet.windows")
+    case = windows.Case("outward", 2, 8, 0.18, 1) if wide else windows.Case()
+    result = windows.search(case)
+    trial, middle, final = result["history"]
+    assert [r["order"] for r in result["history"]] == [18, 24, 36]
+    if wide:
+        assert trial["kip"] > 4600
+        assert result["reason"] == "meridian_unresolved" and result["selected"] is None
+        assert not final["force_ok"]
+        assert final["kip"] == pytest.approx(3860.157, abs=0.002)
+        for row in (middle, final):
+            assert row["window"]["failed_phase"] == 0
+    else:
+        assert result["reason"] == "within_window" and result["selected"] == 18
+        for row in (middle, final):
+            assert row["window"]["phases"] == (0, 1, 2, 3)
+            assert row["window"]["reason"] == "bounded"
+            assert row["force_ok"] and row["reading_change"] <= 0.005
+            assert "search_s" not in row
+
+
+def test_window_sweep_rejects_every_missed_load(study):
+    from collections import Counter
+
+    windows = import_module("benchmarks.wavelet.windows")
+    rows = windows.rows("assembly/windows")
+    refs = {windows.key(r): r for r in windows.rows("common/common")}
+    assert len(rows) == len(refs) == 70
+    assert {windows.key(r) for r in rows} == set(refs)
+    assert Counter(r["reason"] for r in rows) == {
+        "within_window": 35,
+        "wider_search": 28,
+        "meridian_unresolved": 7,
+    }
+    missed = 0
+    for result in rows:
+        trial, middle, last = result["history"]
+        ref = refs[windows.key(result)]
+        miss = abs(trial["kip"] / ref["split_kip"] - 1) > 0.001
+        missed += miss
+        for row in (middle, last):
+            assert (row["window"]["reason"] == "lower_unresolved") == miss
+        if result["selected"] is None:
+            assert not last["force_ok"]
+            continue
+        chosen = trial if result["selected"] == 18 else last
+        assert chosen["force_ok"]
+        assert abs(chosen["kip"] / ref["split_kip"] - 1) <= 0.001
+        assert abs(chosen["pickup"] / ref["split_pickup"] - 1) <= 0.005
+    assert missed == 30

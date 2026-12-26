@@ -307,7 +307,7 @@ before taking credit for a change in the basis.
   whenever that check fails. Independently search an enlarged block for a
   lower mode. A missing orthogonal mode can have zero projection on the
   mode we found.
-- [ ] Test a proposed first load in a larger space **before** ranking more
+- [x] Test a proposed first load in a larger space **before** ranking more
   details. For the fixed-reference pencil, build the enlarged elastic
   stiffness `K₊` at the undeformed reference. Rebalance the linear preload
   and rebuild `G₊` from those stresses. Require a positive definite
@@ -339,7 +339,10 @@ is inconclusive, solve the enlarged problem or report the missing bound.
 Check scaled residuals and backward error. Store the shifts actually
 tested. This bounds a load in one finite space only. Rebalancing can
 move it in either direction. Replacing the linear pencil by a tangent
-along a nonlinear path invalidates this argument.
+along a nonlinear path invalidates this argument. On the six-land
+cylinder the [two larger spaces](EVIDENCE.md#can-two-wider-fields-catch-the-misses)
+each caught all 30 missed loads. This check covers the linear angular
+problem on a fixed meridian.
 
 - [x] At a specified sizing load, screen directly by definiteness in the
   checked space. A negative-work direction establishes failure there.

@@ -109,12 +109,8 @@ def _evaluate(state, zero, space, axis, factor, extract, limit):
     return Group(space, spectrum, amplitudes, copies)
 
 
-def at_load(state, orders, factor, *, extract=False, limit=16, equilibrium_tolerance=1e-5):
-    """Return counts or complete groups at one load on the tested finite space.
-
-    Resolve each phase separately. No partial result survives an incomplete
-    set of families, a failed preload or an ambiguous inertia count.
-    """
+def _prepared(state, orders, equilibrium_tolerance):
+    """Prepare one rebalanced test field and enumerate every cyclic family."""
     orders = tuple(orders)
     model = state.model
     if state.geometry != "linear" or not model.coupled or not model.space.released:
@@ -123,10 +119,10 @@ def at_load(state, orders, factor, *, extract=False, limit=16, equilibrium_toler
         raise ValueError("Include every order from zero to the proposed cutoff.")
     if state.convergence and not state.convergence.resolved:
         raise ArithmeticError("The preload search remains unresolved.")
-    spaces = _spaces(state, orders, None)
+    spaces = _spaces(state, orders, None, recover=False)
     if spaces is None:
         raise MemoryError("The phase count requires direct bands above the storage limit.")
-    zero, full, groups, axis = spaces
+    zero, _, groups, axis = spaces
     if not zero.equilibrium_residual <= equilibrium_tolerance < 1:
         raise ArithmeticError("Rebalance the linear preload in the enlarged space.")
     repeat = model.repeats
@@ -135,8 +131,24 @@ def at_load(state, orders, factor, *, extract=False, limit=16, equilibrium_toler
     zero._action = action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    result = {0: _evaluate(state, zero, zero.space, axis, factor, extract, limit)}
-    for k, group in groups.items():
-        space = zero.space.extend((0, *group), zero.angles * repeat, 1, cutoff=full.cutoff, phase=k)
-        result[k] = _evaluate(state, zero, space, axis, factor, extract, limit)
-    return result
+
+    def spaces_to_test():
+        yield zero.space
+        for k, group in groups.items():
+            yield zero.space.extend(
+                (0, *group), zero.angles * repeat, 1, cutoff=orders[-1], phase=k
+            )
+
+    return zero, spaces_to_test(), axis
+
+
+def at_load(state, orders, factor, *, extract=False, limit=16, equilibrium_tolerance=1e-5):
+    """Return counts or complete groups at one load on the tested finite space.
+
+    Resolve each phase separately. No partial result survives an incomplete
+    set of families, a failed preload or an ambiguous inertia count.
+    """
+    zero, spaces, axis = _prepared(state, orders, equilibrium_tolerance)
+    return {
+        space.phase: _evaluate(state, zero, space, axis, factor, extract, limit) for space in spaces
+    }
