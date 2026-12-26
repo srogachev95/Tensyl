@@ -1,5 +1,7 @@
 """Move physical edges through a sector while differentiating at fixed azimuth."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -20,6 +22,13 @@ SHAPES = (
     CircularArc(radius_start=1.0, radius=0.4, angle_start=0.7, angle_end=-0.3),
     None,
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def benchmark_imports():
+    with pytest.MonkeyPatch.context() as paths:
+        paths.syspath_prepend(str(Path(__file__).parents[1]))
+        yield
 
 
 def profile(surface, u):
