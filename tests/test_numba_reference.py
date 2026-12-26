@@ -11,6 +11,7 @@ import jax
 
 from tensyl.shells.analysis import _modal_gradient
 from tensyl.shells.element import energy, harmonics, kernel
+from tensyl.shells.element.joint import Joints
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.system import ring_motion
 from tensyl.study.drawing import mechanics
@@ -45,11 +46,6 @@ def elements(rng):
     offset = rng.normal(size=(2, 6))
     pressure = rng.normal(size=(2, 2))
     return shape, ref, weights, abd, offset, pressure
-
-
-def compare(reference, current):
-    assert isinstance(reference, np.ndarray)
-    assert_allclose(reference, np.asarray(current), rtol=1e-14, equal_nan=False, strict=True)
 
 
 def check_operator(reference, current):
@@ -131,17 +127,20 @@ def test_unloaded_sphere_has_no_false_moment():
     assert_allclose(g / 1e-14, H @ np.ones(18), rtol=1e-6, atol=1e-6)
 
 
-def test_complex_step_gives_third_derivative(rng):
-    x, *args = next(states(1, 0.013, 0.7))
-    v = rng.normal(size=18)
+def check_third(x, v, *args):
     third = np.empty(18)
     for i in range(18):
         trial = x.astype(complex)
         trial[i] += 1e-30j
         _, H = evaluate(trial, *args)
-        third[i] = (v @ H @ v).imag / 1e-30
+        third[i] = v @ H.imag @ v / 1e-30
     expected = jax_reference.energy_third(x, v, *args)
-    assert_allclose(third, expected, rtol=0, atol=1e-13 * abs(expected).max())
+    check_operator(expected, third)
+
+
+def test_complex_step_gives_third_derivative(rng):
+    x, *args = next(states(1, 0.013, 0.7))
+    check_third(x, rng.normal(size=18), *args)
 
 
 def test_complex_step_in_stiffness_thermal_load_and_pressure(rng):
@@ -160,22 +159,16 @@ def test_complex_step_in_stiffness_thermal_load_and_pressure(rng):
     assert_allclose(H.imag / 1e-30, tangent, rtol=0, atol=1e-13 * abs(tangent).max())
 
 
-def test_energy_derivatives(rng, elements):
-    _, ref, _, abd, offset, pressure = elements
+def test_energy_derivatives(rng, loaded):
+    _, ref, _, abd, offset, pressure = loaded
     args = ref[0, 0], abd[0], offset[0], pressure[0]
     x = rng.uniform(-0.2, 0.2, 18)
     v = rng.normal(size=18)
 
-    def point(y, *data):
-        return kernel.energy_density(y.reshape(6, 3), *data)
-
-    gradient = jax.jit(jax.grad(point))
-    hessian = jax.jit(jax.hessian(point))
-    third = jax.jit(jax.grad(lambda y, w, *data: w @ jax.hessian(point)(y, *data) @ w))
-    with jax.enable_x64():
-        compare(jax_reference.energy_gradient(x, *args), gradient(x, *args))
-        compare(jax_reference.energy_hessian(x, *args), hessian(x, *args))
-        compare(jax_reference.energy_third(x, v, *args), third(x, v, *args))
+    g, H = evaluate(x, *args)
+    check_operator(jax_reference.energy_gradient(x, *args), g)
+    check_operator(jax_reference.energy_hessian(x, *args), H)
+    check_third(x, v, *args)
 
 
 def test_order_zero_and_modal_coefficients(rng, loaded):
@@ -290,17 +283,21 @@ def test_drawing_node_motion(rng, ring_info):
     check_motion(f, J, H, motion, jacobian, jax_reference.node_second(z, info, load))
 
 
-def test_modal_work_and_slopes(rng, elements):
-    shape, ref, weights, abd, offset, pressure = elements
+@pytest.mark.parametrize("joint", [False, True])
+def test_modal_work_and_slopes(rng, loaded, joint):
+    shape, ref, weights, abd, offset, pressure = loaded
     q = rng.normal(scale=0.01, size=(2, 12))
     v = rng.normal(size=(2, 2, 12))
-    D = rng.normal(size=(2, 2, 6, 12))
-    A = rng.normal(size=D.shape)
-    args = (q, abd, offset, pressure, v, shape, ref, weights, 3.0, D, A)
-    (work, scale), slopes = jax_reference.modal_work(*args)
-    with jax.enable_x64():
-        (W, magnitude), derivatives = _modal_gradient._gradient(*args)
-    compare(work, W)
-    compare(scale, magnitude)
-    for slope, derivative in zip(slopes, derivatives, strict=True):
-        compare(slope, derivative)
+    D = rng.normal(size=(2, 2, 6, 12)) if joint else np.zeros((2, 2, 6, 12))
+    A = rng.normal(size=D.shape) if joint else np.zeros_like(D)
+    joints = Joints(np.arange(2), D, A) if joint else None
+    args = (q, abd, offset, pressure, v, shape, ref, weights, 3.0)
+    (work, scale), slopes = jax_reference.modal_work(*args, D, A)
+    (W, magnitude), derivatives = _modal_gradient._gradient(q, v, 3.0, joints, *loaded)
+    check_operator(work, W)
+    check_operator(scale, magnitude)
+    for index, (slope, derivative) in enumerate(zip(slopes, derivatives, strict=True)):
+        # Only symmetric changes in ABD are work conjugate to the strains.
+        if index == 1:
+            derivative = 0.5 * (derivative + derivative.swapaxes(-1, -2))
+        assert_allclose(derivative, slope, rtol=1e-11, atol=1e-11, equal_nan=False, strict=True)

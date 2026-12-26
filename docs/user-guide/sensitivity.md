@@ -241,8 +241,26 @@ K_0^T z=W_q^T,\quad
 \frac{d\lambda}{dx}=-\frac{\bar W_x}{\bar W_\lambda}.
 \]
 
-Tensyl differentiates the real and imaginary modal work with JAX,
-including the second variation of the joint constraint. It interpolates
+Tensyl sums the work of the real and imaginary parts of the mode.
+For either part let \(y\) be the element field, \(v\) its first
+variation in the mode and \(a\) its second variation from the common
+tangent plane at a joint. The chain rule gives
+
+\[
+ W = \sum_{\rm phases}\int
+   \bigl(v^T H(y)v+g(y)^T a\bigr)\,\mathrm{d}A,
+\]
+
+where \(g,H\) are the [force and stiffness per unit area](../theory/shell-energy.md).
+Hold the nodal mode fixed as the equilibrium and section change. Tensyl
+differentiates this work with a complex step of \(10^{-30}\) in each
+displacement, section stiffness entry, thermal load and pressure input.
+The imaginary part divided by the step gives the derivative. Use the
+ordinary transpose in this calculation. Conjugation would reverse the
+sign of a first-order term. Only symmetric changes of the section
+stiffness have a mechanical interpretation.
+
+Tensyl interpolates
 the zero of signed work in the bracket, solves equilibrium there and
 uses the upper witness. `slopes.factor` is that interpolated coordinate.
 `check.factor` remains the bracket midpoint. Tighten the bracket to

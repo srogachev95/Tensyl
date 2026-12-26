@@ -2,25 +2,10 @@
 
 from __future__ import annotations
 
-import jax.numpy as jnp
 import numpy as np
 
 from tensyl.core.compiled import jit
 from tensyl.shells.element import energy
-from tensyl.shells.element.kinematics import measures, volume_moments
-
-
-def energy_density(field, reference, abd, offset, pressure):
-    # Keep a scalar pressure argument and the smaller reference array
-    # for uniform cases. Only the gradient kernel needs the axial coordinate.
-    if jnp.ndim(pressure):
-        strain, dv, dm = volume_moments(field, reference[..., :-1], x=reference[..., -1], xp=jnp)
-        work = pressure[0] * dv + pressure[1] * dm
-    else:
-        strain, dv = measures(field, reference, xp=jnp)
-        work = pressure * dv
-    stress = jnp.einsum("ij,...j->...i", abd, strain)
-    return jnp.sum(strain * (0.5 * stress - offset), axis=-1) - work
 
 
 @jit(inline="always")

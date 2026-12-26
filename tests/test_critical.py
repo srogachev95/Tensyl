@@ -8,7 +8,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs/examples/scripts/critical.py"
 
 
@@ -62,6 +62,27 @@ def test_preload_and_compression_multipliers_against_perturbed_searches():
     assert len(coarse.modes) > 1
     with pytest.raises(ValueError, match="isolated"):
         coarse.linearize()
+
+
+def test_pressure_gradient_slope_at_uniform_preload():
+    study = runpy.run_path(str(EXAMPLE))
+    model = study["model"]
+
+    def crossing(slope):
+        preload = replace(study["pressure"], pressure_gradient=slope)
+        scan = model.buckling(
+            study["compression"], preload=preload, orders=range(35), intervals=4, rtol=1e-8
+        )
+        assert scan.order == 11
+        return scan
+
+    # Pressure is uniform at the design point. Its axial gradient still
+    # has a derivative, which needs the first moment of the volume change.
+    key = "preload.pressure_gradient"
+    result = crossing(0.0).linearize(wrt=key)
+    h = 20.0  # Pa/m
+    slope = (secant(crossing(h)) - secant(crossing(-h))) / (2 * h)
+    assert result.gradient[key] == pytest.approx(slope, rel=1e-5)
 
 
 def test_actual_smeared_orthogrid_under_vacuum_and_thermal_preload():

@@ -7,7 +7,7 @@ import pytest
 
 import tensyl as ts
 
-pytest.importorskip("jax")
+pytest.importorskip("numba")
 
 METAL = ts.IsotropicMaterial(70e9, 0.33, density=2700, alpha=23e-6)
 PANEL = ts.prepare(
