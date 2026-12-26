@@ -545,10 +545,41 @@ comparison with 4,077 kip for smeared STAGS and 3,329 kip for the
 detailed drawing remains open. These loads compare models and cannot
 establish an allowable.
 
+### Which detail should I try next?
+
+A stiff candidate can leave a large force residual but contribute
+little motion. I test how much elastic work a group can add after
+the retained coordinates readjust. Write the enlarged elastic
+stiffness in retained and added coordinates as
+\(\bigl[\begin{smallmatrix}A&B\\ B^T&D\end{smallmatrix}\bigr]\)
+and the residual as \((r_0,r_1)\). Eliminating the first row gives
+
+$$
+ S=D-B^TA^{-1}B,\qquad d=r_1-B^TA^{-1}r_0,\qquad
+ \eta^2=d^TS^{-1}d .
+$$
+
+This is the increase in residual work over the retained solve. The
+experiment normalizes the preload by the square root of external work
+and each mode to unit elastic energy. For a linear reading \(c^Tq\)
+it solves \(Kz=c\) and compares \(z^Tr\) with the measured change.
+Both elastic factors must be positive. The indicator ranks trials.
+It cannot detect every lower buckle or bound the first load.
+
+On three four-element drawings the highest score went to the next
+six orders. Those trials also produced the largest load change in
+the exhaustive search. Each calibration used a full candidate solve
+and checked the axial force per length at the center of the strip.
+This verifies a calculation on small meshes. Its cost would defeat
+the purpose of screening in a design sweep.
+
+### Time for one fixed solution
+
 The trial remains experimental. Over 20 interleaved warm passes on an
-M5 Pro using one thread, the median fixed calculation took 493 ms
-inward and 504 ms outward with reflection. Keeping both components
-took 819 and 816 ms. Split 6/14 took 126 and 130 ms on those
+M5 Pro using one thread, the median fixed calculation took 373 ms
+inward and 385 ms outward with reflection and separated meridian
+work. Keeping both components took 701 and 698 ms. Split 6/14 took
+124 and 129 ms on those
 drawings. These timings exclude independent mesh checks. A faster
 checked answer from selective wavelets has yet to be demonstrated.
 The fixed calculation, the details
@@ -581,6 +612,7 @@ uv run --extra solver python -m benchmarks.wavelet.groups sweep
 uv run --extra solver python -m benchmarks.wavelet.symmetry wide
 uv run --extra solver python -m benchmarks.wavelet.condition
 uv run --extra solver python -m benchmarks.wavelet.exchange
+uv run --extra solver python -m benchmarks.wavelet.mark
 uv run --extra solver python -m benchmarks.wavelet.cylinder
 uv run --extra solver python -m benchmarks.wavelet.selection
 uv run --extra solver python -m benchmarks.wavelet.bond

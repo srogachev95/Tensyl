@@ -170,3 +170,22 @@ def test_band_inertia_in_a_clear_gap(width):
     assert negative_count(lower(a, width), lower(elastic, width)) == expected
     with pytest.raises(ArithmeticError, match="Indeterminate"):
         negative_count(np.zeros((width, size)), diagonal)
+
+
+def test_incremental_work_after_retained_coordinates_respond():
+    from tensyl.shells.solve.correction import incremental
+
+    rng = np.random.default_rng(732)
+    T = rng.normal(size=(40, 40))
+    K = T.T @ T + np.eye(40)
+    rhs = rng.normal(size=(40, 4))
+    split = 25
+    A, B, D = K[:split, :split], K[:split, split:], K[split:, split:]
+    r0, r1 = rhs[:split], rhs[split:]
+    step = incremental(A, B, D, r0, r1)
+    direct = np.linalg.solve(K, rhs)
+    np.testing.assert_allclose(np.vstack([step.retained, step.added]), direct, atol=1e-13)
+    expected = (rhs * direct).sum(axis=0) - (r0 * np.linalg.solve(A, r0)).sum(axis=0)
+    np.testing.assert_allclose(step.work, expected, rtol=1e-12)
+    with pytest.raises(ArithmeticError, match="positive definite"):
+        incremental(A, B, np.zeros_like(D), r0, r1)

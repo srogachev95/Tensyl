@@ -365,7 +365,7 @@ the newly found mode or unresolved reading to guide the next refinement.
   readings and moving peaks. Never assume that changing the land degree
   alone will reveal a missing panel mode. For a nominated reading, test the
   residual against its elastic adjoint on the enlarged space.
-- [ ] Screen groups with the elastic work left after retained coordinates
+- [x] Screen groups with the elastic work left after retained coordinates
   readjust. With retained block `A`, coupling `B`, candidate block `D` and
   normalized residuals `r₀` and `r₁`, use the incremental work
 

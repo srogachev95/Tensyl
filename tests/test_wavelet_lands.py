@@ -302,3 +302,16 @@ def test_exchange_with_permuted_constraints(lab):
             assert -1000 / phase["own"] == pytest.approx(phase["kip"], rel=1e-9)
             # The repeated search can only lower the first Rayleigh load.
             assert phase["exchanged_kip"] <= phase["fixed_kip"] * (1 + 1e-7)
+
+
+def test_candidate_screen_against_full_reanalysis(lab):
+    from benchmarks.wavelet.mark import trial
+
+    result = trial(lab.Case(elements=4))
+    assert len(result["trials"]) == 5
+    for row in result["trials"]:
+        assert row["load"] > 0 and row["score"] > 0
+        assert len(row["phases"]) == 4
+        assert max(p["relative_error"] for p in row["phases"]) < 1e-6
+        zero = row["phases"][0]
+        assert zero["predicted"] == pytest.approx(zero["actual"], rel=1e-5, abs=1e-7)

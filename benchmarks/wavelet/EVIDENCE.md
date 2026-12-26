@@ -356,6 +356,46 @@ fifth trial. All five values and the individual comparison decisions
 match a new solve. I also saved a trial with stock details to JSON
 and replayed it on the refined meridian without repeating selection.
 
+On `009d447` the [third timing run](results/separated/timing.jsonl)
+gave the following times. The median preload fell to 24 ms on both
+nominal cases. The searches still cost 345 and 358 ms. Split 6/14
+was three times as fast on these two fixed problems.
+
+| Inward / outward | Warm median (ms) | Warm 95th percentile (ms) | Cold (ms) | Fresh peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Full pair | 701 / 698 | 705 / 703 | 1,008 / 860 | 567 / 567 |
+| Reflection | 373 / 385 | 375 / 387 | 523 / 536 | 375 / 374 |
+| Split 6/14 | 124 / 129 | 125 / 130 | 271 / 247 | 251 / 249 |
+| Split 8/20 | 256 / 267 | 260 / 269 | 380 / 393 | 325 / 325 |
+
+The paired 95% ratios to split 6/14 were 2.989–3.002 and 2.984–3.002.
+The [70 group checks](results/separated/groups.jsonl) retained the
+0.00654% worst load difference and the 0.99999576 least squared cosine.
+The [wide strip](results/separated/wide.jsonl) again passed through
+384 elements at 3,795.231 kip.
+
+## Does residual work pick a useful group?
+
+The [small-mesh test](results/separated/mark.jsonl) starts at order
+12. It transfers the preload and all modes through a 0.1% window plus
+a witness in each phase. The largest [incremental work](../../docs/validation/wavelet-lands.md#which-detail-should-i-try-next)
+score picked six more orders on all three drawings. The table records
+the decrease in first load in kip after a fresh search in each space.
+
+| Four elements | Orders | Stock | Panels | Higher degrees | Stock and panels |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Inward 1 | 6.4674 | 0.0012 | 1.5618 | 1.1942 | 1.5630 |
+| Outward 2, reversed 8 in | 6.5920 | 0.0007 | 1.3254 | 1.0248 | 1.3261 |
+| Inward 3, 6 in | 55.9424 | 0.000004 | 8.9777 | 6.5620 | 8.9777 |
+
+The stock-only trial on Design 3 could not certify the paired mode
+in five searches. A fresh unrestricted solve supplied the tabulated
+load. The rejected search remains in that row. The largest relative
+disagreement between the Schur correction and a direct band solve
+was 1.24 × 10⁻¹¹. The elastic adjoint predicted the change in N11 at
+the strip center within 5 × 10⁻⁹ lbf/in. These are calibration solves.
+The dense comparison uses a limit of 2,400 free coordinates per family.
+
 ## What did the angular selector actually choose?
 
 I started with the six known drawings where the order-24 fitted
@@ -450,6 +490,7 @@ done
 uv run --locked --extra solver python -m benchmarks.wavelet.timing
 uv run --locked --extra solver python -m benchmarks.wavelet.condition
 uv run --locked --extra solver python -m benchmarks.wavelet.exchange
+uv run --locked --extra solver python -m benchmarks.wavelet.mark
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
 for suite in gauges sweep wide
