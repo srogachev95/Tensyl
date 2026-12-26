@@ -1,0 +1,390 @@
+# What wavelets buy at six weld lands
+
+Will a thicker weld land raise the first buckling load? Ordinary Fourier
+through order 48 gets the direction wrong on the inward-rib cylinder.
+Tensyl's existing weld functions already get it right. The useful question
+is how much accuracy we can buy with the next few unknowns.
+
+**I would keep enriched Fourier as the core.** The first trial spent
+four angular functions per cyclic family on the edges of the land.
+On 46 drawings it cut the worst load difference from 0.270% to 0.048%
+at the same number of unknowns. On [24 new drawings](#where-a-fixed-choice-breaks-down)
+it missed one load by 3.51%. The [next trial](#how-far-into-the-panel)
+put higher-degree functions inside the land and on both adjoining panels.
+That was the more useful place to spend the next few coordinates.
+
+This is a research calculation in `benchmarks/wavelet/`. The
+[integration plan](../background/architecture.md#planned-fourier-and-wavelet-refinement)
+keeps the installed solver and its defaults unchanged during these tests.
+The comparison covers **linear
+buckling of a closed cylinder** with six continuous bonded strips. We
+can do this work without a full-circle angular mesh. Interrupted
+attachments, holes and nonlinear collapse are outside this test.
+
+![A thicker land helps in the split and enriched calculations. On another cylinder the governing mode switches from repeating to alternating.](../assets/validation/wavelet-lands.svg)
+
+Both plots use inward ribs. Each curve on the left subtracts its own
+0.200 in result. The split reference and the enriched adaptive curve lie
+almost on top of each other. On the right, the two searches start at the
+same load. Allowing both a wider Fourier series and compact corrections
+finds the alternating buckle on the first refinement.
+
+## What changed in the design decision?
+
+Use the [six-land drawing](orthogrid-cylinders.md#add-six-longitudinal-weld-lands)
+from [Thornburgh and Hilburger, NASA/TM-2010-216876, Tables 2.1 and 6.2](https://ntrs.nasa.gov/citations/20110004012).
+Design 1 has a skin reference radius of 107.95 in, length 162 in and
+six 4 in strips flush with the smooth face. Change only the stock thickness
+and the resulting offset. All entries are compression magnitudes in kip
+for 24 meridian elements and inward ribs.
+
+| Thickness (in) | Plain 48 | Plain 24 + three wavelet additions | Enriched 48 | Enriched 24 + two adaptive additions | Split 10/28 |
+|---:|---:|---:|---:|---:|---:|
+| 0.200 | 2909.60 | 2622.23 | 2585.53 | 2585.17 | 2585.07 |
+| 0.250 | 2856.82 | 2666.15 | 2626.58 | 2626.33 | 2626.16 |
+| 0.300 | 2806.71 | 2697.46 | 2672.58 | 2672.38 | 2672.19 |
+| 0.325 | 2788.46 | 2715.06 | 2693.05 | 2692.88 | 2692.68 |
+| 0.350 | 2774.25 | 2730.18 | 2710.57 | 2710.40 | 2710.18 |
+| 0.400 | 2760.34 | 2749.87 | 2734.67 | 2734.54 | 2734.33 |
+| **Change** | **−149.25** | **+127.65** | **+149.14** | **+149.36** | **+149.26** |
+
+A check at 2,680 kip separates the last three methods from the first two.
+The 0.300 in land falls below that illustrative requirement and 0.325 in
+clears it. Starting with plain Fourier and adding wavelets gets the
+ranking right but would still pass the thinner strip. Even eight
+additions on the 0.325 in drawing leave 2,695.24 kip inward and
+3,920.32 kip outward.
+
+## How far can that conclusion travel?
+
+The first sweep contains **46 landed drawings** and six uniform controls.
+It covers both six-point gauge curves, Designs 2 and 3 with both rib
+placements, and all three inward designs at widths 1 and 6 in, gauges
+0.150, 0.200, 0.325 and 0.400 in, plus two offset changes per design.
+The dimensionless offset fraction is 0 for flush stock, 0.5 for coincident
+midsurfaces and 1 for the opposite offset.
+
+The comparison column is a separate polynomial expansion on the same
+meridian. Split a 60° sector at the land edges. Use cubic Hermite traces
+and clamped Jacobi polynomials to complete degrees 10 on the land and 28
+on the panel. Share displacement and radial slope. In-plane slopes can
+differ. This reproduces the [earlier gauge experiment](orthogrid-cylinders.md#does-increasing-the-land-gauge-help)
+at degrees 8 and 20. Both calculations use the same shell energy. A small
+difference measures angular agreement on this mesh. It cannot establish
+the strength of the hardware.
+
+The table uses the absolute percentage difference from split 10/28.
+The 0.1% column is a way to count close answers, with no claim of an
+error bound. A shape match requires a squared normalized inner product
+of at least 0.99 between the radial modes, integrated around the circle
+and summed at the meridian nodes. Different cyclic families have zero
+overlap.
+
+| Angular trial space | Median (%) | Worst (%) | Within 0.1% | Shape matches |
+|---|---:|---:|---:|---:|
+| Plain Fourier 48 | 5.018 | 14.032 | 0/46 | 14/46 |
+| Enriched 24 | 0.0365 | 0.8014 | 36/46 | 43/46 |
+| Enriched 36 | 0.0236 | 0.4520 | 40/46 | 44/46 |
+| Enriched 48 | 0.0167 | 0.2699 | 44/46 | 45/46 |
+| Enriched 96 | 0.00691 | 0.02330 | 46/46 | 46/46 |
+| Enriched 24 + fixed edge pair | 0.0138 | 0.3750 | 38/46 | 43/46 |
+| **Enriched 36 + fixed edge pair** | **0.00749** | **0.04802** | **46/46** | **46/46** |
+| Enriched 24 + two wavelet additions | 0.00878 | 0.2401 | 41/46 | 45/46 |
+| Enriched 24 + two adaptive additions | 0.00719 | 0.1111 | 45/46 | 46/46 |
+| Enriched 24 + four adaptive additions | 0.00445 | 0.03802 | 46/46 | 46/46 |
+| Split 6/14 | 0.00046 | 0.00227 | 46/46 | 46/46 |
+| Split 8/20 | 0.00013 | 0.00084 | 46/46 | 46/46 |
+
+Enriched 36 with an edge pair and enriched 48 have **the same 18,887
+free full-circle coordinates**. The first came closer on 35 drawings.
+Against enriched 96, which shares the same slope constraints, the worst
+differences were 0.0343% and 0.2562% respectively. The polynomial results
+make a particularly good cross-check for this straight, repeated pattern.
+Their agreement with a higher degree in the same family gives them an
+advantage in this table.
+
+## What the search sees
+
+On each interval, predict the midpoint value and slope from a cubic
+through the endpoint values and slopes. The differences from that
+prediction vanish for any cubic. Two compact piecewise cubics supply
+exactly those two missing coordinates. Both vanish with their slopes at
+the outer endpoints. For the underlying construction see
+[Ranirina and de Villiers, *On Hermite vector splines and
+multi-wavelets*](https://doi.org/10.1016/j.cam.2018.08.007).
+The trial columns need not be orthogonal.
+
+Start one hierarchy on the land and one on the intervening panel.
+Either hierarchy alone holds the values and slopes at its ends fixed.
+Add a third set centered on the physical edge, extending half a land
+width to either side on the drawings here. Reflect the pair at the other
+edge. Each finer level halves the support. The **fixed edge pair** keeps
+just that first value and slope at each edge. The material always changes
+at its true position. Only the existing degree-two Bernoulli enrichment
+rounds its derivative, over a half-width of 0.002 times the land width.
+
+Clamp the first cut. Clamp the loaded cut except for a single axial
+translation. Apply −1,000 kip, with zero pressure and no cap thrust.
+The opposite reaction must be +1,000 kip. Use the
+[fixed-reference second variation](orthogrid-cylinders.md#separate-two-stability-calculations)
+with this linear preload, even where the load exceeds the first predicted
+instability. For phase \(k\), use signed Fourier orders \(n\bmod 6=k\),
+with the same phase on copies of the compact functions. Solve preload
+in phase 0. Search phases 0, 1, 2 and 3 for buckling. Conjugacy supplies
+5 and 4. Reflection symmetry gives real matrices and keeps both
+reflection parities. The implementation assumes the drawing and loading
+have these symmetries.
+
+A candidate can be a compact group or the next six harmonic orders.
+Test each separately with the same supports. If \(r\) is the work left
+on the enlarged space, rank by
+
+\[
+\eta=\sqrt{r^T K_{\rm enlarged}^{-1}r}.
+\]
+
+For preload use \(r=(Kq-f)/\sqrt{f^T q}\). For a mode use
+\(r=(K+\lambda G)v\) with \(v^T K v=1\). The retained coordinates can
+readjust in that elastic solve. Take the largest score over preload and
+the first mode of **each** family, add the winning group, then recompute
+the preload, geometric stiffness and modes. Holding the old coordinates
+fixed instead left the inward plain-24 experiment at 2,778.41 kip after
+four additions. Letting them readjust reached 2,708.75 kip.
+
+On 16 of 46 drawings the first two choices were both harmonic. On 25
+the search used one of each and on five it used two wavelet groups.
+The six uniform controls needed no detail. All 46 landed searches
+with four additions still had a candidate above the chosen \(10^{-4}\)
+threshold. The archive records the next candidate and `pass_limit`.
+The score is a refinement heuristic. It supplies no certificate on
+critical load, peak stress or completeness of the angular search.
+
+
+## How much time did it cost?
+
+The two nominal drawings use 0.325 in stock. These are median wall times
+in milliseconds over five warm repetitions on macOS arm64. Each call
+builds the angular space, solves the preload, recovers midspan resultants
+and searches all four families. Adaptive times include **all** passes,
+candidate tests and the last unresolved score. The fixed choices cost
+one solve each. Drawing preparation and comparisons with the reference
+are outside the clock. Free counts include the conjugate phases of the
+full circle. The calculation only factors the independent blocks.
+
+| Method | Free coordinates | Inward (kip) | Outward (kip) | Inward (ms) | Outward (ms) |
+|---|---:|---:|---:|---:|---:|
+| Plain 48 | 13,775 | 2788.456 | 4067.922 | 90 | 91 |
+| Plain 24 + three wavelet additions | 15,479 | 2715.063 | 4005.021 | 611 | 629 |
+| Enriched 24 | 12,071 | 2693.201 | 3907.497 | 66 | 69 |
+| Enriched 48 | 18,887 | 2693.051 | 3907.182 | 172 | 181 |
+| Enriched 96 | 32,519 | 2692.874 | 3905.719 | 556 | 574 |
+| Enriched 30 + fixed edge pair | 17,183 | 2692.877 | 3905.639 | 140 | 141 |
+| **Enriched 36 + fixed edge pair** | **18,887** | **2692.861** | **3905.591** | **174** | **179** |
+| Enriched 24 + two adaptive additions | 17,183 | 2692.877 | 3905.639 | 715 | 770 |
+| Enriched 24 + four adaptive additions | 20,591 / 22,295 | 2692.854 | 3905.440 | 1546 | 1759 |
+| Split 6/14 | 16,489 | 2692.687 | 3905.271 | 130 | 135 |
+| Split 8/20 | 23,305 | 2692.685 | 3905.263 | 269 | 272 |
+
+On these two drawings the adaptive calculation chose the *same space*
+after two additions as the fixed order 30 choice. Finding it afresh
+took five times as long. Order 36 with a fixed pair costs about as much
+as enriched 48. The two inward timing ranges overlap at 171–178 ms.
+
+### What made the research calculation fast?
+
+All the rows above share a special assembly for the straight cylinder.
+It separates the uniform meridian operators from the angular integrals,
+uses reflection and cyclic symmetry, and factors real banded matrices.
+A short Lanczos run estimates a shift. Cholesky must succeed at
+\((1-10^{-7})\lambda_1\) and fail at \((1+10^{-7})\lambda_1\) in each
+family. We also check the eigenvector residual. These checks concern
+the first loss in the **retained** space.
+
+The ordinary Tensyl path reproduced the plain 24, enriched 24 and
+enriched 48 loads on both drawings to within 0.001 kip. On the prepared
+inward drawing the median of three warm equilibrium and buckling calls
+was 4.62 s for enriched 48. The same enrichment took 0.172 s here.
+That speedup was present before adding a single wavelet. The research
+implementation assumes equal cylindrical elements, two constant section
+matrices, symmetric stock and axial compression.
+
+A separate check uses the existing full-circle Cartesian Hermite
+interpolation and sparse assembly, with a single tied end translation
+and the same fixed-reference geometric stiffness. The usual drawing
+predictor differentiates the entire tangent. Its boundary conditions
+and prediction need the adapter in `local.py` for this comparison.
+
+| Angular cells | Inward (kip) | Outward (kip) | Inward warm time (s) |
+|---|---:|---:|---:|
+| 36 | 2934.56 | 4229.42 | 2.85 |
+| 60 | 2715.30 | 3998.27 | 7.32 |
+| 84, finer panel spacing | 2702.98 | 3958.85 | 13.64 |
+| 84, extra cells at edges | 2704.33 | 3931.87 | 14.02 |
+
+Only one warm repeat was timed for each full-circle mesh. The outward
+runs shared the machine with other checks. The much larger cost includes
+a general sparse solve over the full circle. The two 84-cell results
+also show how much the position of the nodes matters.
+
+## Checks that changed the interpretation
+
+**Nearly equal modes.** On outward Design 2, enriched 48 gives
+6,235.342 and 6,235.354 kip in phase 3. The first radial shape is
+almost orthogonal to the first split shape. It matches the *second*
+one at 0.99966. The reverse match is 0.99961. The two modes changed
+places. On inward Design 3 with a 6 × 0.325 in land, the failure was
+different. Two wavelet additions left phase 0 first at 574.18 kip.
+Allowing another six harmonics selected phase 3 immediately. The split
+answer is 573.39 kip in phase 3.
+
+**Edge balance.** On inward Design 1, two adaptive additions give
+0.145496 in shortening and a midspan land-to-panel mean axial force ratio
+of 2.30334. The relative root mean square differences around the ring
+from the split calculation are 0.0127% in axial force and 0.237% in
+hoop moment. At the edge itself the land minus panel jumps are still
++119.17 lbf/in in hoop force and −13.48 lbf in/in in hoop moment.
+The small global load difference hides that local error.
+
+The rounded functions keep all three slopes continuous through the edge.
+A linear check at order 48 with independent in-plane slopes reduced the
+same jumps to −0.0012 and +0.0091. That check shares radial slope and
+uses one-sided bulk derivatives. Extending it to finite rotation requires
+a consistent [common tangent plane](../theory/shell-energy.md#tangent-plane-at-a-change-of-section)
+and its variation. I would resolve that issue before trusting a point
+stress at a seam.
+
+**Angular conditioning.** The first order-96 tests failed the weighted
+orthogonality check on both faces for rounded and sharp edges. Much of
+the polynomial was already in the Fourier series. Subtract its projection
+before scaling the small remainder. That change recovered all four cases
+without relaxing the check. Adding 16 Gauss points per smooth interval
+changed the recovered order-96 nominal loads by less than 0.001 kip.
+Order 144 to 192 changed them by 0.0015 and 0.013 kip.
+
+**Meridian convergence.** For 12, 24, 48 and 72 elements, split 10/28
+gave 2697.79, 2692.68, 2692.34 and 2692.33 kip inward. Outward it gave
+3924.46, 3905.25, 3903.65 and 3903.57 kip. NASA's corresponding smeared
+outward STAGS prediction is 4,077 kip. The roughly 4.25% gap survives.
+Neither calculation is a test of the hardware.
+
+**One rejected polynomial check.** On inward Design 3 with a 1 × 0.400 in
+strip, split 14/44 failed the first-loss bracket twice, including with
+extra integration points. The archive retains both failures. Split
+10/28, 12/36 and 10/44 all gave 674.072 kip to three decimals. This
+leaves the highest-degree check unresolved.
+
+
+## Where a fixed choice breaks down
+
+After choosing the order-36 edge pair, freeze it and try 24 new drawings.
+Use all three designs with both rib placements. The four synthetic
+combinations of width, gauge in inches and offset fraction are
+(2.5, 0.275, 0.25), (5.5, 0.225, 0.75), (0.75, 0.360, 0.2) and
+(8, 0.180, 1). Use the same 24-element comparison and allow **three**
+additions in the adaptive run.
+
+| Method | Median (%) | Worst (%) | Within 0.1% | Shape matches |
+|---|---:|---:|---:|---:|
+| Enriched 48 | 0.0163 | 17.666 | 16/24 | 20/24 |
+| Enriched 36 + fixed edge pair | 0.0116 | 3.513 | 21/24 | 21/24 |
+| Enriched 24 + three adaptive additions | 0.00390 | 0.352 | 22/24 | 22/24 |
+| Enriched 96 | 0.00349 | 0.273 | 23/24 | 22/24 |
+| Split 6/14 | 0.00090 | 0.234 | 23/24 | 22/24 |
+
+The worst load comes from **outward Design 2 with an 8 in strip**.
+Here the buckle lives mostly on the lands. Together they cover 7.1% of the
+circumference but carry 94.7% of the squared radial displacement
+of the split mode, sampled at the meridian nodes. Enriched 48 gives
+4,541.80 kip. The fixed pair brings that to 3,995.50 kip. The adaptive
+search gives 3,873.50 after three additions and 3,861.92 after seven.
+Enriched 192 gives 3,861.14. Split 10/28 through 16/52 agree to 0.002 kip
+near 3,859.91 on the same meridian. The four first family loads span
+less than 0.015 kip at split 10/28. Naming one family as the only
+possible buckle would give a false impression of separation.
+
+Now hold split 10/28 fixed and refine along the barrel.
+
+| Meridian elements | 24 | 48 | 72 | 96 | 144 | 192 |
+|---|---:|---:|---:|---:|---:|---:|
+| First load (kip) | 3859.91 | 3810.85 | 3798.31 | 3795.97 | 3795.06 | 3794.91 |
+
+The angular comparison was sound on its stated mesh. That mesh still
+overpredicted the finer result by 65 kip. I would check the lengthwise
+shape and refine the meridian whenever the predicted mode concentrates
+on the strip. The equivalent wall cannot resolve individual ribs, a
+weld toe or yielding.
+
+## How far into the panel?
+
+Return to outward Design 2 with the 8 in strip. Give the bond independent
+in-plane slopes and retain Fourier through order 36. Raising the polynomial
+degree in the land from 6 to 12 barely changes the load difference from
+split 10/28. It stays near 0.418%. Hold degree 6 in the land. Add degree 7
+functions over the first eighth of the clear panel from each edge. The
+difference drops to 0.00645%. The functions and their slopes go to zero
+at the ends of their intervals.
+
+Freeze that choice and repeat the 70 landed drawings at 24 meridian
+elements. Each entry compares with split 10/28. We selected the length
+after seeing the hardest drawing, so all 70 are development cases.
+
+| Trial | Worst load difference | Within 0.1% | First radial shape matches |
+| --- | ---: | ---: | ---: |
+| Order 24 with compact polynomials | 0.21738% | 64/70 | 67/70 |
+| Order 36 with compact polynomials | 0.00654% | 70/70 | 68/70 |
+| Split 8/20 | 0.00139% | 70/70 | 70/70 |
+
+The two order-36 shape misses involve nearly coincident loads in
+different families. Keep both open until the complete mode counts and
+subspaces agree. With 256 meridian elements on the wide outward Design 2,
+order 36 gave 3,795.250 kip and split 12/36 gave 3,794.856 kip.
+The load comparison uses the same energy and related polynomial
+functions. It cannot check shell theory independently.
+
+No child wavelets were active in this trial. To test their value, compare
+the cost of activating selected details against increasing degree and
+refining every interval, including the work required to check the answer.
+The test driver `benchmarks/wavelet/peer.py` and the design review
+`benchmarks/wavelet/REVIEW.md` give the cases and the remaining checks.
+
+## Reproduce the comparison
+
+Run from a checkout with the shell solver. This experiment uses the solver
+at `ea3e16f`. The benchmark code, tests and results travel together.
+Each command prints JSON Lines. The archived rows live in
+`benchmarks/wavelet/results/` with the suite name as the filename.
+Use `review` to recalculate the tables and check the archive.
+
+```bash
+export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+for suite in matrix push audit choices reuse holdout wide axial speed repeat
+do
+    uv run --extra solver python -m benchmarks.wavelet.study "$suite" > "/tmp/$suite.jsonl"
+done
+uv run --extra solver python -m benchmarks.wavelet.production
+uv run --extra solver python -m benchmarks.wavelet.local
+uv run --extra solver python -m benchmarks.wavelet.cluster
+uv run --extra solver python -m benchmarks.wavelet.review
+uv run --extra solver python -m benchmarks.wavelet.peer sweep
+uv run --extra solver python -m benchmarks.wavelet.figure
+uv run --extra solver pytest tests/test_wavelet_lands.py
+```
+
+`matrix` covers both gauge curves and the first sweep. `push` varies order,
+integration, rounding, number of modes, search depth and meridian mesh.
+`audit` retries the high orders and the difficult shapes. `choices` and
+`reuse` compare harmonic growth with frozen choices. `holdout` preserves
+the new cases. `wide` and `axial` follow the concentrated buckle.
+`speed` and `repeat` contain the timed comparisons. The table uses
+`repeat` where both are available. Other elapsed times are diagnostics,
+since some of the studies ran alongside tests.
+
+`step` starts at zero. A `next` triple identifies the support, level
+and position. Support −1 adds six harmonics, 0 bisects the land, 1
+bisects a panel interval and 2 centers the correction on the edge.
+`drive` is −1 for the preload or the winning phase index. `project`
+means the Fourier projection was removed before scaling the remaining
+columns. It defaults to false in the early runs. `phase` identifies the
+lowest family, `families` stores all four loads in kip and `radial_mac`
+is the shape comparison. The one-sided midspan jumps use land minus
+panel at the positive edge of the centered land.
