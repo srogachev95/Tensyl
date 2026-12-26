@@ -423,14 +423,17 @@ force and −13.48 lbf in/in in hoop moment at midspan. Refining a smooth
 basis can give an excellent load while keeping the wrong continuity at
 the seam.
 
-- [ ] Recover the step 1 linear bond in the small-motion limit. Check
+- [x] Recover the step 1 linear bond in the small-motion limit. Check
   independent in-plane stretch on each side. Continuous wavelets alone
   cannot supply a derivative jump.
-- [ ] For finite rotation, express the [common tangent plane](../../docs/theory/shell-energy.md#tangent-plane-at-a-change-of-section)
+- [x] For finite rotation, express the [common tangent plane](../../docs/theory/shell-energy.md#a-longitudinal-edge)
   in a frame along the physical edge. For the map `q = φ(x)` include
   both `Jᵀ K J` and `Σ rᵢ ∇²φᵢ` in the reduced tangent, with `J = ∂φ/∂x`.
   Check normals, projected area, virtual work and both directional
   variations. Stop if the local coordinates become singular.
+  The [point test](EVIDENCE.md#can-the-two-sides-rotate-together)
+  checks the local map. Its assembly along a complete longitudinal
+  bond and the following force tests are still open.
 - [ ] Verify tension, bending, twist, thermal mismatch and eccentric stock.
   Balance transmitted force and moment about the same datum, including
   offset work and line loads. Report the two sides, a specified physical

@@ -240,6 +240,36 @@ chart. The solver uses the first and second variations of the slope
 relation. Omitting the term from force times the second derivative of
 the constraint would change the stability calculation.
 
+### A longitudinal edge
+
+The same relation holds in an orthonormal frame with the first
+direction across the bond, the second normal to the reference shell
+and the third along the bond. For a straight longitudinal land on a
+cylinder these directions are positive azimuth, outward radial and
+axial. The two sides share \(a,d,z,\beta\). Each side has its own
+\(e,g\). At rest the first variation is \(\delta w=\delta\beta\).
+This leaves two independent jumps in the in-plane derivatives and
+no jump in the normal derivative.
+
+With these eight inputs collected in \(x\), write \(y=\phi(x)\) for
+the two sets of tangent increments and \(J=\partial\phi/\partial x\).
+For force \(f\) conjugate to \(y\) and its derivative \(K\), the
+corresponding force and tangent in the eight coordinates are
+
+\[
+ J^T f,\qquad J^T K J+\sum_{i=1}^2 f_{w_i}\,\nabla^2 w_i.
+\]
+
+Only the two transverse normal slopes contribute a second derivative.
+The local test applies the shell energy on both sides, including an
+offset section and unequal thermal resultants. It checks the normals
+by cross products and the tangent by perturbing the force. This tests
+one point on a bond. The experimental sharp land still accepts only
+linear geometry. Its finite rotation must also hold between meridian
+nodes before a nonlinear calculation can use this constraint.
+
+### Reading a circumferential joint
+
 Coupled equilibrium projects the corrected slopes onto the retained
 harmonics. `solution.joints()` reconstructs both physical normals and
 returns the largest sampled angle between them, `normal_gap`, and its

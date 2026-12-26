@@ -466,6 +466,24 @@ load and pickup decisions. They do not test completeness of the mode
 cluster or the lengthwise mesh. The complete search histories in
 `selection.jsonl` include the rejected trials and both larger searches.
 
+## Can the two sides rotate together?
+
+The [edge map](../../src/tensyl/shells/element/joint.py) uses the same
+normal as a circumferential joint after exchanging the along-edge and
+transverse directions. At zero motion the two independent slope
+differences are both in the tangent plane. At finite rotation the
+transverse normal slopes can differ while the two physical normals
+agree. The [tests](../../tests/test_joints.py) compare deformed
+area vectors and the force derivative for an eccentric section with
+a thermal mismatch. Dropping the force times the second derivative
+of the constraint fails the mixed work check. The original stepped
+wall tests still carry 200 kN in tension and 90 kN m in torsion.
+
+This is a point check. Imposing the constraint at meridian nodes
+alone need not enforce it between them. The sharp land still rejects
+a nonlinear solve. The finite-strip balance and averaging checks
+remain open.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
