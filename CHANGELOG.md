@@ -8,6 +8,17 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Draw sheets and straight ribs from the inside face outward with
+  `tensyl.wall.Wall`. The datum bisects the contiguous skin unless you
+  choose the inner face, the stack midpoint or the outer face.
+- All grids count metal at a crossing once. For the reference drawings
+  in `tests/data/wall_reference.json`, mass per area falls by 0.40% for
+  the isogrid, 0.68% and 0.37% for double and single bracing, 0.39% for
+  the diamond, 0.31% each for the triangular and Kagome grids, 1.45%
+  for crossed tees and 0.14% for the orthogrid sandwich. The machined
+  orthogrid already used this rule. With three or more directions the
+  product of open fractions estimates the area left between ribs.
+
 - The shell solver uses Numba, SciPy and Polars. JAX is needed only
   for the independent test calculations. Allow for compilation on
   the first solve and keep the compiled cache between runs.
