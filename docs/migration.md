@@ -13,10 +13,27 @@ comparing the old and new results.
   Three or more directions use an overlap estimate.
 - A honeycomb core supplies shear stiffness and spacing. It carries no
   in-plane load. The earlier equivalent straight ribs overestimated
-  both extension and bending.
+  both extension and bending. Recheck the mass when changing from a
+  member drawing to a [regular expanded core](#honeycomb-mass).
 - Two directional shear values come from [wave equilibrium](theory/wall.md).
   They cannot represent arbitrary cross coupling. The shell still
   omits shear deformation. Review a sandwich buckle accordingly.
+
+### Honeycomb mass
+
+The old hexagonal cell took the sections and construction dimensions
+of individual members. `Core.honeycomb` takes the cell size across
+flats and the thickness of **one** foil. It includes a second foil
+along the ribbon. If you know the manufactured density, use it with
+the measured shear moduli in [`Core`](user-guide/cores.md).
+
+For example, the `honeycomb` case in `tests/data/wall_reference.json`
+has two 0.03 in faces and a 1 in core. The metal density is 0.1 lbm/in³.
+For a cell size of 0.125 in and foil thickness of 0.002 in, the
+[expanded-core estimate](theory/wall.md#estimating-honeycomb-properties)
+gives a panel mass of 0.01027 lbm/in². The old member drawing gave
+0.00800 lbm/in². Those drawings contain different amounts of foil.
+The change is separate from the crossing allowance for straight ribs.
 
 ## Files
 

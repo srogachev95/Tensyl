@@ -13,7 +13,9 @@ bug fixes that correct clearly wrong behavior.
   for the published names and version 4 files. Version 2 and 3 stiffness
   and result files import as sections.
 - Honeycomb now separates the faces and carries shear without adding
-  the in-plane stiffness of straight ribs. Transverse shear comes from
+  the in-plane stiffness of straight ribs. The density estimate includes
+  doubled ribbon walls. [Check the core mass](docs/migration.md#honeycomb-mass)
+  when replacing an old member drawing. Transverse shear comes from
   equilibrium in each wall direction. Abaqus export requires both values.
   Shell buckling omits shear deformation and flags shear-sensitive modes.
 - Retired the standalone validation library and its campaign runners.
