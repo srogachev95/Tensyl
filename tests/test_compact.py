@@ -370,3 +370,69 @@ def test_high_order_remainder_respects_sparse_retained_orders():
 
     assert removed((0, 6, 12, 24, 96), 6, 0, 1, 96) == 2
     assert removed((0, 1, 5, 11, 95), 1, 1, 6, 96) == 6
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 6])
+def test_separated_initial_and_elastic_work_on_each_strip(study, count):
+    from tensyl.shells.element import harmonics
+    from tensyl.shells.system import action
+
+    base = study.drawing(study.Case(elements=4), count=count, angle=0.217)
+    model = base.fourier((0, count, 2 * count), enrichment=study.Fit())
+    ref = base._args(study.INCREMENT, 0.0)
+    projection = model._projection
+    rng = np.random.default_rng(533)
+    local = rng.normal(scale=1e-4, size=(4, 12 * model.width))
+    _, elastic = projection.derivatives(np.zeros_like(local), ref, 0.0)
+    actual = action.linear_elements(projection, ref)
+    assert np.linalg.norm(actual - elastic) <= 1e-12 * np.linalg.norm(elastic)
+    for args in [(*projection.args(ref), projection.phi), projection.strips[0].args(0.0)]:
+        frozen = action._frozen(local, *args)
+        expected = harmonics.meridian_blocks(*frozen)
+        blocks = action._term(local, args, 1, geometric=True).H
+        assert np.linalg.norm(blocks - expected) <= 1e-12 * np.linalg.norm(expected)
+        v = rng.normal(size=local.shape)
+        point = harmonics.product(frozen[0], v, *frozen[1:])
+        product = action._term(local, args, 1, geometric=True).product(v)
+        assert np.linalg.norm(product - point) <= 1e-11 * np.linalg.norm(point)
+
+
+def test_replay_and_restart_retest_every_saved_window(study):
+    import json
+    from dataclasses import replace
+
+    from tensyl import Accuracy, Probe
+    from tensyl.shells.analysis.linear_check import check, replay
+
+    base = study.drawing(study.Case(elements=2))
+    case = study.INCREMENT
+    probes = {"land": Probe("wall", "N11", u=0.5, theta=0.0, region="land")}
+    fit = study.Fit(stock=4, panel=4, reflect=True, details=(("wall/land:0:stock", 0, 0),))
+    loose = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5)
+    opts = dict(start=6, max_splits=2, max_solves=4)
+    a = check(base, case, fit=fit, probes=probes, accuracy=loose, **opts)
+    assert a.reason == "solve_limit"
+    row = json.loads(json.dumps(a.history[-1]))
+    mode, repeated = replay(base, case, row, probes=probes)
+    assert mode.factor == pytest.approx(row["factor"], rel=1e-10)
+    assert repeated["values"] == pytest.approx(row["values"])
+    with pytest.raises(ValueError, match="original meridian"):
+        replay(base.refine(), case, row)
+    # Changing the reported history must not seed the next solve.
+    a.history[0]["factor"] = -1.0
+    strict = replace(loose, stability=1e-9)
+    opts.update(max_solves=5)
+    b = a.restart(accuracy=strict, **opts)
+    c = check(base, case, fit=fit, probes=probes, accuracy=strict, **opts)
+    assert b.factor is None and b.next_mesh == c.next_mesh
+    assert [r["reused"] for r in b.history] == [True] * 4 + [False]
+    for x, y in zip(b.history, c.history, strict=True):
+        assert x["factor"] == pytest.approx(y["factor"], rel=1e-10)
+        for key in ("angular", "meridian"):
+            if key in y:
+                assert x[key]["passed"] == y[key]["passed"]
+    assert not b.history[1]["angular"]["passed"]
+    stopped = b.restart(accuracy=strict, **dict(opts, max_solves=1))
+    assert len(stopped.history) == 1 and stopped.factor is None
+    limited = b.restart(accuracy=strict, **opts, band_limit=1)
+    assert limited.factor is None and not limited.history

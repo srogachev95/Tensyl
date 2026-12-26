@@ -339,6 +339,23 @@ The 95% paired intervals for the ratio to full pairs were 0.600–0.604
 inward and 0.615–0.618 outward. Relative to split 6/14 they were
 3.87–3.94 and 3.83–3.89. Both nominal trials still miss 200 ms.
 
+### Which work can the preload share with the modes?
+
+The next implementation projects one elastic meridian integral per
+fixed strip. For the initial stress it pulls back the Hessian of each
+unit section action and combines those contributions with the stresses
+at each angle. Tests on rotated cylinders with 1, 2, 3 and 6 strips
+compare the elastic matrix, geometric blocks and random products with
+point integration. The relative limits are 10⁻¹² on the matrices and
+10⁻¹¹ on the products. The comparison includes the panel and the
+change of stiffness on the stock separately.
+
+The restart test interrupts a comparison after four trials. It changes
+the reported first load, tightens the tolerance and continues with a
+fifth trial. All five values and the individual comparison decisions
+match a new solve. I also saved a trial with stock details to JSON
+and replayed it on the refined meridian without repeating selection.
+
 ## What did the angular selector actually choose?
 
 I started with the six known drawings where the order-24 fitted

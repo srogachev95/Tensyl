@@ -116,6 +116,8 @@ def _term(local, args, copies, geometric=False):
     data = (local, shape, ref, weights, abd, offset, p, phi[..., :rows, :, :])
     if geometric:
         data = _frozen(*data)
+        if not variable and rows > 6 and not np.any(p):
+            return Term(harmonics.initial_work(shape, ref, weights, -data[5]), basis)
     H = harmonics.meridian_blocks(*data)
     return Term(H, basis)
 
@@ -243,6 +245,20 @@ def elastic_terms(projection, args, basis, *, acreage=False):
             for s, part in _slices(q, data):
                 indices = slice(span.start + s.start, span.start + s.stop)
                 yield indices, _term(q[s], part, 1).H, _phases(basis, strip.theta[s])
+
+
+def linear_elements(projection, args):
+    """Project the elastic stiffness once per fixed strip in a linear preload."""
+    space = projection.space
+    width = space.width
+    blocks = np.zeros((len(args[0]), 12 * width, 12 * width))
+
+    def basis(theta):
+        return (space.phi if theta is space.theta else space.at(theta))[None]
+
+    for span, H, phases in elastic_terms(projection, args, basis):
+        families.add_elastic(blocks[span], H, phases)
+    return blocks
 
 
 def bands(

@@ -208,6 +208,21 @@ def _rules(phases, rows, columns):
     return np.ascontiguousarray(phi), np.empty((0, 0, 0, 3, 3, 0, 0))
 
 
+@jit
+def _complete(blocks):
+    for K in blocks:
+        for i in range(len(K)):
+            for j in range(i):
+                K[j, i] = K[i, j]
+
+
+def add_elastic(blocks, H, phases):
+    """The preload also needs the upper triangle for reactions and nonzero restraints."""
+    phi, gram = _rules(phases, H.shape[1], None)
+    _project(H, phi, gram, blocks)
+    _complete(blocks)
+
+
 def _accumulate(band, ids, scale, terms, width, transforms, columns):
     # Restrict the staging area for the dense element blocks even if
     # the caller feeds a whole meridian at once.

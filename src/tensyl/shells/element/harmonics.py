@@ -240,6 +240,43 @@ def _assemble(q, v, shape, ref, weights, abd, offset, pressure, phi, variable, o
         )
 
 
+@parallel
+def _initial_work(shape, reference, coefficients, blocks):
+    # At zero displacement and zero pressure, each Hessian is linear
+    # in the six frozen resultants. Contract their angular coefficients
+    # only after pulling the six unit Hessians back to this station.
+    for e in prange(len(blocks)):
+        x = np.zeros(18)
+        abd = np.zeros((6, 6))
+        pressure = np.zeros(2)
+        offset = np.zeros(6)
+        g = np.empty(18)
+        H = np.empty((18, 18))
+        basis = np.zeros((len(shape[e]) * 6, 36, 36))
+        for q in range(len(shape[e])):
+            for j in range(6):
+                offset[j] = -1.0
+                energy.hessian(x, reference[e, q], abd, offset, pressure, g, H)
+                offset[j] = 0.0
+                a = basis[q * 6 + j]
+                _stiffness_block(H, shape[e, q], 1.0, a)
+                _complete(a)
+        np.dot(coefficients[e], basis.reshape(len(basis), 36 * 36), blocks[e])
+
+
+def initial_work(shape, reference, weights, stress):
+    """Use the same meridian quadrature for every angle of a pressure-free strip."""
+    ne, points, angles, _ = stress.shape
+    ref, _ = energy.normalize(reference, np.zeros(ne))
+    if weights.ndim == 2:
+        weights = weights[..., None] / angles
+    coef = (stress * weights[..., None]).transpose(0, 2, 1, 3)
+    coef = np.ascontiguousarray(coef.reshape(ne, angles, -1))
+    blocks = np.empty((ne, angles, 36 * 36))
+    _initial_work(shape.reshape(ne, points, 9, 12), ref, coef, blocks)
+    return blocks.reshape(ne, angles, 36, 36)
+
+
 def _evaluate(op, q, shape, ref, weights, abd, offset, pressure, phi, v=None):
     count, points = shape.shape[:2]
     angles, _, width = phi.shape[-3:]

@@ -5,7 +5,8 @@ bounds the load from above and the successful shifted factors in every
 family bound it from below. Re-solving the preload can move either bound.
 """
 
-from dataclasses import asdict, dataclass
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field
 from math import gcd
 from time import perf_counter
 
@@ -19,16 +20,89 @@ from tensyl.shells.system.compact import Fit
 
 
 @dataclass(frozen=True, slots=True)
+class _Evidence:
+    factor_interval: tuple[float, float]
+    families: tuple
+
+
+@dataclass(frozen=True, slots=True)
+class _Trials:
+    """Own one drawing, increment, space and set of probes for in-memory restarts."""
+
+    base: object
+    case: object
+    fit: Fit
+    probes: dict
+    samples: dict = field(default_factory=dict)
+
+    def sample(self, base, level, orders, limit):
+        key = (level, orders)
+        if key in self.samples:
+            evidence, saved = self.samples[key]
+            if saved["band_bytes"] > limit:
+                raise MemoryError("The recorded trial exceeds the new band limit.")
+            return evidence, dict(deepcopy(saved), reused=True, seconds=0.0)
+        mode, row = _sample(base, self.case, orders, self.fit, self.probes, limit)
+        row.update(reused=False, level=level, fit=asdict(self.fit))
+        if mode.factor_interval is not None:
+            evidence = _Evidence(mode.factor_interval, mode.families)
+            self.samples[key] = evidence, deepcopy(row)
+        return mode, row
+
+
+@dataclass(frozen=True, slots=True)
 class Comparison:
     """Keep unresolved quantities separate from a load on the last tested mesh."""
 
     history: tuple[dict, ...]
     next_mesh: tuple[int, int] | None
     reason: str
+    _trials: _Trials = field(repr=False, compare=False)
 
     @property
     def factor(self):
         return self.history[-1]["factor"] if self.reason == "compared" else None
+
+    def restart(
+        self,
+        *,
+        accuracy,
+        start,
+        max_splits,
+        max_solves,
+        absolute=None,
+        band_limit=families.DIRECT_LIMIT,
+    ):
+        """Retest all comparisons, counting saved trials against the total work limit."""
+        trials = self._trials
+        return check(
+            trials.base,
+            trials.case,
+            accuracy=accuracy,
+            fit=trials.fit,
+            probes=trials.probes,
+            start=start,
+            max_splits=max_splits,
+            max_solves=max_solves,
+            absolute=absolute,
+            band_limit=band_limit,
+            _previous=trials,
+        )
+
+
+def replay(base, case, row, *, probes=None, band_limit=families.DIRECT_LIMIT):
+    """Re-solve a saved level directly, without running any selection or stopping tests."""
+    for _ in range(row["level"]):
+        base = base.refine()
+    if len(base._mesh.indices) != row["elements"]:
+        raise ValueError("Use the original meridian mesh for replay.")
+    settings = dict(row["fit"])
+    settings["details"] = tuple(tuple(cell) for cell in settings["details"])
+    orders = tuple(row["basis"]["orders"])
+    mode, sample = _sample(base, case, orders, Fit(**settings), probes or {}, band_limit)
+    if sample["basis"] != row["basis"] or sample["order"] != row["order"]:
+        raise ValueError("The angular field differs from the recorded trial.")
+    return mode, sample
 
 
 def guard(candidate, mode, repeat, tolerance):
@@ -121,6 +195,7 @@ def check(
     probes=None,
     absolute=None,
     band_limit=families.DIRECT_LIMIT,
+    _previous=None,
 ):
     """Compare fully rebalanced pencils, keeping the last two changes on each axis.
 
@@ -153,35 +228,40 @@ def check(
     if set(absolute) - probes.keys() or any(not 0 <= x < np.inf for x in absolute.values()):
         raise ValueError("Use finite nonnegative absolute tolerances for named probes.")
     windows = _windows(base, start, repeat * accuracy.guard, end, max_splits)
-    return _compare_meshes(
-        windows, repeat, end, case, accuracy, fit, probes, absolute, max_solves, band_limit
-    )
+    trials = _Trials(base, case, fit, dict(probes))
+    if _previous is not None:
+        if (
+            _previous.base is not base
+            or _previous.case is not case
+            or (_previous.fit != fit or _previous.probes != probes)
+        ):
+            raise ValueError("Restart the original drawing, case, fit and probes.")
+        trials.samples.update(_previous.samples)
+    return _compare_meshes(windows, repeat, end, trials, accuracy, absolute, max_solves, band_limit)
 
 
-def _compare_meshes(
-    windows, repeat, end, case, control, fit, probes, absolute, max_solves, band_limit
-):
+def _compare_meshes(windows, repeat, end, trials, control, absolute, max_solves, band_limit):
     history = []
     last = {}
     for base, level, n in windows:
         mesh = len(base._mesh.indices), n
         if len(history) >= max_solves:
-            return Comparison(tuple(history), mesh, "solve_limit")
+            return Comparison(tuple(history), mesh, "solve_limit", trials)
         try:
-            mode, row = _sample(base, case, tuple(range(0, n + 1, repeat)), fit, probes, band_limit)
+            mode, row = trials.sample(base, level, tuple(range(0, n + 1, repeat)), band_limit)
         except (MemoryError, ArithmeticError, np.linalg.LinAlgError, ConvergenceError) as exc:
-            return Comparison(tuple(history), mesh, str(exc))
+            return Comparison(tuple(history), mesh, str(exc), trials)
         history.append(row)
         if mode.factor_interval is None:
-            return Comparison(tuple(history), mesh, "missing_bound")
+            return Comparison(tuple(history), mesh, "missing_bound", trials)
         for name, key in (("angular", ("s", level)), ("meridian", ("n", n))):
             if key in last:
                 row[name] = _compare(last[key], row, mode, repeat, control, absolute)
             last[key] = row
         if n == end and _settled(history, end):
-            return Comparison(tuple(history), None, "compared")
+            return Comparison(tuple(history), None, "compared", trials)
     next_mesh = history[-1]["elements"] * 2, history[-1]["order"]
-    return Comparison(tuple(history), next_mesh, "refinement_limit")
+    return Comparison(tuple(history), next_mesh, "refinement_limit", trials)
 
 
 def _settled(history, end):

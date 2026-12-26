@@ -16,7 +16,7 @@ from tensyl.shells.analysis.refinement import fixed_path
 from tensyl.shells.drawing.loads import Case, Joint, RingAction
 from tensyl.shells.solve.krylov import Krylov
 from tensyl.shells.solve.newton import iterate
-from tensyl.shells.system import angular, families
+from tensyl.shells.system import action, angular, families
 from tensyl.shells.system.band import Band
 from tensyl.shells.system.compact import Fit
 from tensyl.shells.system.fourier import orders_tuple
@@ -196,7 +196,12 @@ def _assemble(self, q, case, fraction, geometry, layout, applied):
     if geometry == "linear":
         zero = np.zeros_like(local)
         if self._linear is None:
-            self._linear = projection.derivatives(zero, base._args(case, 0.0), 0.0)[1]
+            reference = base._args(case, 0.0)
+            self._linear = (
+                action.linear_elements(projection, reference)
+                if self.space.released
+                else projection.derivatives(zero, reference, 0.0)[1]
+            )
         K = self._linear
         F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
     else:

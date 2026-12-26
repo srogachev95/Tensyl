@@ -102,6 +102,15 @@ and phase searches share the same slope restrictions in
 before reducing a conjugate pair. The periodic and alternating phases
 retain both parities. Smooth calculations keep the existing harmonics.
 
+For the sharp linear cylinder the elastic preload and phase searches
+share angular products of the value, slope and curvature. At a fixed
+angular rule with zero pressure, `element/harmonics.py` evaluates
+the geometric work of six unit section actions once per meridian
+station. Weighting those matrices by the frozen resultants reproduces
+the point Hessian because that work is linear in the resultants.
+Pressure and moving edges keep the point calculation. The pressure
+surface and the end work still belong to the original energy and loads.
+
 The cylinder experiment in `analysis/cluster.py` uses the same
 constrained bands to count crossings at a prescribed load.
 `solve/inertia.py` counts negative directions by block elimination.
@@ -111,7 +120,14 @@ search and checks each mode in the original elastic metric.
 `analysis/linear_check.py` compares equilibrated angular and meridian
 meshes under axial compression. It retains the attempted meshes,
 individual phase shifts and probe changes. It withholds the multiplier
-if either comparison runs out of work or loses a bound. The intervals
+if either comparison runs out of work or loses a bound. An in-memory
+restart retains the same drawing, increment, fit and probes. It stores
+the measured values and phase bounds independently of the displayed
+history. A tighter tolerance rechecks those values before requesting
+new solves. A smaller total budget also counts the reused trials.
+Replay takes the saved level, angular orders and fit and repeats that
+solve directly on the supplied drawing. The caller must supply the
+original case and probes to reproduce the same readings. The intervals
 and details are prescribed for these tests. A separate benchmark
 compares candidate spaces against two wider searches on a fixed mesh.
 Automatic selection in the library, finite rotation of the sharp bond
