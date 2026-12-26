@@ -19,17 +19,15 @@ metal = ts.IsotropicMaterial(E=10.6e6, nu=0.33, density=0.101)
 
 def model(*, side="inward", elements=100, rotation=False, total_height=2.803):
     """Use the skin midplane as the radius datum. Overall height includes skin."""
-    drawing = ts.Orthogrid(
-        skin_thickness=0.197,
+    drawing = ts.orthogrid(
+        skin=0.197,
         total_height=total_height,
-        stringers=ts.Ribs(pitch=8.7, width=0.350),
-        rings=ts.Ribs(pitch=18, width=0.350),
+        stringers=ts.Rib(pitch=8.7, width=0.35),
+        rings=ts.Rib(pitch=18, width=0.35),
         material=metal,
         side=side,
     )
-    part = ts.Shell(
-        surface=ts.Cylinder(radius, length), section=ts.prepare(drawing), elements=elements
-    )
+    part = ts.Shell(surface=ts.Cylinder(radius, length), wall=drawing, elements=elements)
     return ts.Assembly({"barrel": part}).prepare(
         start=ts.Edge(axial=True, radial=True, circumferential=True, rotation=rotation),
         end=ts.Edge(radial=True, circumferential=True, rotation=rotation),
@@ -96,7 +94,7 @@ def run(elements, orders):
         free = model(elements=elements, side=side)
         built = model(elements=elements, side=side, rotation=True)
         for p in (0.0, 5.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 80.0):
-            m, n, target = graham(free.assembly.parts["barrel"].section, p)
+            m, n, target = graham(free.assembly.parts["barrel"].wall, p)
             a = limit(free, p, orders)
             b = limit(built, p, orders)
             print(

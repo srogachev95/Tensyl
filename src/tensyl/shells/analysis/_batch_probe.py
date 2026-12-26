@@ -9,8 +9,8 @@ import numpy as np
 from tensyl.shells.element.mesh import interpolate
 from tensyl.shells.results.probe import DISPLACEMENT, FACE, RESULTANT, STRAIN, Peak, Probe
 from tensyl.shells.results.solution import axis_strain, station
-from tensyl.walls.drawing import Orthogrid
-from tensyl.walls.state import von_mises
+from tensyl.wall import Rib
+from tensyl.wall.state import von_mises
 
 
 @dataclass(slots=True)
@@ -40,28 +40,16 @@ def _prepared(section, probe, eta, dt):
 
 
 def _drawing(data, ids, probe, eta, dt):
-    """Specialize plane stress and F/A + Mz/I for isotropic sheet and rectangular ribs."""
+    """Select the same stress law and fiber as an individual solve."""
     wall = data.wall
-    material = wall.material
-    alpha = 0.0 if material.alpha is None else material.alpha
-    t = data.dimensions["skin_thickness" if isinstance(wall, Orthogrid) else "thickness"][ids, None]
-    if probe.quantity == "axial_stress":
-        if not isinstance(wall, Orthogrid):
-            raise ValueError("A bare skin has no members.")
-        if probe.member not in (0, 1, "stringer", "ring"):
-            raise ValueError("Choose stringer, ring or index 0 or 1 on an orthogrid.")
-        i = int(probe.member in (1, "ring"))
-        h = data.dimensions["total_height"][ids, None]
-        sign = 1.0 if wall.side == "outward" else -1.0
-        fiber = {"inward": -1.0, "outward": 1.0, "centroid": 0.0}[probe.fiber]
-        z = 0.5 * (sign * h + fiber * (h - t))
-        return material.E * (eta[..., i] + z * eta[..., 3 + i] - alpha * dt)
-    z = t * (0.5 if probe.fiber == "outward" else -0.5)
-    if not isinstance(wall, Orthogrid):
-        z = z + data.dimensions["offset"][ids, None]
+    strip = probe._strip(wall)
+    z = probe._depth(wall.faces, strip)[ids, None]
     strain = eta[..., :3] + z[..., None] * eta[..., 3:]
-    strain[..., :2] -= (alpha * dt)[..., None]
-    stress = strain @ material.plane_stress_stiffness().T
+    if strip.alpha is not None:
+        strain -= dt[..., None] * strip.alpha
+    stress = strain @ strip.law.T
+    if probe.quantity == "axial_stress":
+        return stress[..., 0] + stress[..., 1]
     return (
         von_mises(stress)
         if probe.quantity == "von_mises"
@@ -147,7 +135,7 @@ def _values(probe, ids, element, field, dt, model, batch, inputs, absent):
         )
     data = batch.parts.get(probe.part)
     if data is None:
-        return _prepared(model.assembly.parts[probe.part].section, probe, eta, dt)
+        return _prepared(model.assembly.parts[probe.part].wall, probe, eta, dt)
     if data.sections is None:
         return _drawing(data, ids, probe, eta, dt)
     values = np.full(eta.shape[:-1], np.nan)
@@ -202,18 +190,19 @@ def _peak_columns(model, grids, peaks, ids, local, batch, dt, count, evaluate, o
                 continue
             data = batch.parts.get(peak.part)
             if member is not None and (data is None or data.sections is not None):
-                base = model.assembly.parts[peak.part].section
+                base = model.assembly.parts[peak.part].wall
                 valid, extremes, j = _member_peaks(
                     peak, data, base, ids, field[1], dt, missing, name
                 )
                 y[valid] = extremes
             else:
-                # The physical orthogrid has exactly two named families.
-                probes = (
-                    targets
-                    if member is None
-                    else targets + tuple(replace(t, member=1) for t in targets)
-                )
+                probes = targets
+                if member is not None:
+                    count_ribs = sum(isinstance(s.part, Rib) for s in data.wall.strips)
+                    if not count_ribs:
+                        missing[ids] += f"{name}.unavailable "
+                        continue
+                    probes = tuple(replace(t, member=i) for i in range(count_ribs) for t in targets)
                 observed = evaluate(name, probes, grid.elements.start, field)
                 if observed is None:
                     continue

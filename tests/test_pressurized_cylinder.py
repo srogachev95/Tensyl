@@ -24,7 +24,7 @@ bench = runpy.run_path(str(Path(__file__).parents[1] / "benchmarks/pressurized_c
 )
 def test_restricted_wave_and_pressure_conventions(side, p, m, n, external):
     tube = bench["model"](side=side)
-    section = tube.assembly.parts["barrel"].section
+    section = tube.assembly.parts["barrel"].wall
     result = bench["graham"](section, p)
     assert result[:2] == (m, n)
     assert result[2] == pytest.approx(external, abs=0.001)
@@ -38,7 +38,7 @@ def test_inward_order_switch_and_outward_end_work():
     assert -bench["compression"].axial_force == pytest.approx(2 * np.pi * 165 * constant)
     for pressure, order in ((0, 8), (20, 8), (50, 7)):
         updated = bench["limit"](free, pressure)
-        _, _, reference = bench["graham"](free.assembly.parts["barrel"].section, pressure)
+        _, _, reference = bench["graham"](free.assembly.parts["barrel"].wall, pressure)
         assert updated.order == order
         assert updated.factor * constant == pytest.approx(reference, rel=0.015)
         assert updated.max_residual <= 1.0e-8

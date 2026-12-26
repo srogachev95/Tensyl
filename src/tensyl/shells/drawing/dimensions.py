@@ -11,7 +11,7 @@ from tensyl.shells.drawing.topology import DIRECTIONS, Attachment, Ring
 if TYPE_CHECKING:
     from tensyl.shells.drawing.lands import Land
     from tensyl.shells.model import Model
-    from tensyl.walls.section import PreparedSection
+    from tensyl.wall import Section
 
 
 def _laws(model: Model):
@@ -25,9 +25,7 @@ def _laws(model: Model):
 
 
 def dimensions(model: Model) -> dict[str, float]:
-    header: dict[str, PreparedSection | Land] = {
-        name: p.section for name, p in model.assembly.parts.items()
-    }
+    header: dict[str, Section | Land] = {name: p.wall for name, p in model.assembly.parts.items()}
     for (name, label), band in model.assembly.region_map.items():
         key = f"{name}.{label}"
         if key in header:
@@ -60,7 +58,7 @@ def resize(model: Model, changes: Mapping[str, float]) -> Model:
         prefix, _, key = name.rpartition(".")
         updates.setdefault(prefix, {})[key] = value
     sections = {
-        name: shell.section.resize(**updates[name])
+        name: shell.wall.resize(**updates[name])
         for name, shell in model.assembly.parts.items()
         if name in updates
     }
@@ -72,7 +70,7 @@ def resize(model: Model, changes: Mapping[str, float]) -> Model:
                 for b in model.assembly.parts[name].regions
             )
     if model.assembly.layout is None:
-        other = model.with_sections(sections) if sections else model
+        other = model.with_walls(sections) if sections else model
         return other.with_regions(regions) if regions else other
     if model.restraint is not None:
         raise ValueError("Extract from the resized installed stage.")
@@ -84,9 +82,9 @@ def resize(model: Model, changes: Mapping[str, float]) -> Model:
             pattern = replace(law.pattern, **patch) if patch else law.pattern
             laws[prefix] = replace(law, pattern=pattern, **args)
     if not laws and not regions:
-        return model.with_sections(sections)
+        return model.with_walls(sections)
     parts = {
-        k: replace(p, section=sections.get(k, p.section), regions=regions.get(k, p.regions))
+        k: replace(p, wall=sections.get(k, p.wall), regions=regions.get(k, p.regions))
         for k, p in model.assembly.parts.items()
     }
     assert model.assembly.rings is not None
@@ -124,15 +122,15 @@ def mass_gradient(model: Model) -> dict[str, float]:
             remaining -= area
             prefix = f"{name}.{band.name}"
             key = "width" if band.width is not None else "span"
-            assert band.section.areal_mass is not None and shell.section.areal_mass is not None
-            contrast = band.section.areal_mass - shell.section.areal_mass
+            assert band.wall.areal_mass is not None and shell.wall.areal_mass is not None
+            contrast = band.wall.areal_mass - shell.wall.areal_mass
             result[f"{prefix}.{key}"] = area * contrast / band.dimensions[key]
-            if band.section.dimensions:
-                for k, d in band.section.derivatives().items():
+            if band.wall.dimensions:
+                for k, d in band.wall.derivatives().items():
                     assert d.areal_mass is not None
                     result[f"{prefix}.{k}"] = area * d.areal_mass
-        if shell.section.dimensions:
-            for k, d in shell.section.derivatives().items():
+        if shell.wall.dimensions:
+            for k, d in shell.wall.derivatives().items():
                 assert d.areal_mass is not None
                 result[f"{name}.{k}"] = remaining * d.areal_mass
     return result

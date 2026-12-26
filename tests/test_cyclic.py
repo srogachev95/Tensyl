@@ -13,17 +13,17 @@ from tensyl.shells.system import action as tangent_action
 from tensyl.shells.system import families
 
 METAL = ts.IsotropicMaterial(70e9, 0.3, density=2700)
-SKIN = ts.prepare(ts.Skin(material=METAL, thickness=0.006))
-LAND = ts.prepare(ts.Skin(material=METAL, thickness=0.009, offset=-0.0015))
+SKIN = ts.Wall(ts.Sheet(0.006, METAL))
+LAND = ts.Wall(ts.Sheet(0.009, METAL), offset=-0.0015)
 
 
 def conical():
     parts = {
-        "a": ts.Shell(surface=ts.ConicalFrustum(1, 1.5, 2), section=SKIN, elements=3),
-        "b": ts.Shell(surface=ts.ConicalFrustum(1.5, 1.75, 1), section=LAND, elements=3),
+        "a": ts.Shell(surface=ts.ConicalFrustum(1, 1.5, 2), wall=SKIN, elements=3),
+        "b": ts.Shell(surface=ts.ConicalFrustum(1.5, 1.75, 1), wall=LAND, elements=3),
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    land = ts.Land(section=LAND, width=0.10, count=8, angle=0.12)
+    land = ts.Land(wall=LAND, width=0.10, count=8, angle=0.12)
     model = base.with_regions({"a": (land,)}).fourier(orders=(0, 4, 8))
     load = ts.RingLoad(order=4, at=ts.Joint("a", "b"), cosine=(5e3, 200, 600), sine=(100, 7e3, 180))
     case = ts.Case(name="cone", pressure=55000, pressure_gradient=-5000, caps=True)
@@ -67,8 +67,8 @@ def test_cone_two_lands_per_sector_joints_and_nonuniform_quadrature(uncached, mo
 
 
 def test_spherical_poles_odd_sector_count_and_sparse_trial_orders():
-    model = ts.Assembly({"s": ts.Shell(surface=ts.Sphere(1.0), section=SKIN, elements=8)}).prepare()
-    land = ts.Land(section=LAND, count=5, span=0.13)
+    model = ts.Assembly({"s": ts.Shell(surface=ts.Sphere(1.0), wall=SKIN, elements=8)}).prepare()
+    land = ts.Land(wall=LAND, count=5, span=0.13)
     s = (
         model.with_regions({"s": (land,)})
         .fourier(orders=(0, 5))
@@ -80,14 +80,14 @@ def test_spherical_poles_odd_sector_count_and_sparse_trial_orders():
 @pytest.mark.parametrize("force, positive", [(-9e6, True), (-13e6, False)])
 def test_joint_arc_and_lands_before_and_after_a_loss(force, positive, monkeypatch):
     def plate(t):
-        return ts.prepare(ts.Skin(material=ts.IsotropicMaterial(70e9, 0.0), thickness=t))
+        return ts.Wall(ts.Sheet(t, ts.IsotropicMaterial(70000000000.0, 0.0)))
 
     parts = {
-        name: ts.Shell(surface=ts.Cylinder(1.0, 1.5), section=plate(t), elements=3)
+        name: ts.Shell(surface=ts.Cylinder(1.0, 1.5), wall=plate(t), elements=3)
         for name, t in (("aft", 0.006), ("front", 0.009))
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    land = ts.Land(section=plate(0.009), count=3, width=0.2, angle=-0.13)
+    land = ts.Land(wall=plate(0.009), count=3, width=0.2, angle=-0.13)
     arcs = ts.Pattern(count=3, span=0.35, angle=0.17)
     load = ts.RingLoad(at=ts.Joint("aft", "front"), pattern=arcs, cosine=(120, 10, 5))
     model = base.with_regions({"aft": (land,)}).fourier(orders=(0, 3), loads=[load])
@@ -122,9 +122,9 @@ def test_joint_arc_and_lands_before_and_after_a_loss(force, positive, monkeypatc
 
 
 def test_sparse_enriched_trial_keeps_an_alternating_edge_mode():
-    shell = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=SKIN, elements=3)
+    shell = ts.Shell(surface=ts.Cylinder(1.0, 2.0), wall=SKIN, elements=3)
     base = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    land = ts.Land(section=LAND, width=0.10, count=4, angle=0.12)
+    land = ts.Land(wall=LAND, width=0.10, count=4, angle=0.12)
     model = base.with_regions({"b": (land,)}).fourier(orders=(0, 4), enrichment="fixed")
     orders = (0, 1, 4)
     state = model.solve(ts.Case(name="compression", axial_force=-2e6))
@@ -147,9 +147,9 @@ def test_sparse_enriched_trial_keeps_an_alternating_edge_mode():
 def test_loss_in_edge_functions_has_no_dominant_fourier_order(tmp_path):
     from tests.test_inspection import payload
 
-    shell = ts.Shell(surface=ts.Cylinder(1.0, 24.0), section=SKIN, elements=4)
+    shell = ts.Shell(surface=ts.Cylinder(1.0, 24.0), wall=SKIN, elements=4)
     base = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    land = ts.Land(section=LAND, width=0.10, count=6, angle=0.12)
+    land = ts.Land(wall=LAND, width=0.10, count=6, angle=0.12)
     landed = base.with_regions({"b": (land,)})
     model = landed.fourier(orders=(0, 6), enrichment="fixed")
     case = ts.Case(name="compression", axial_force=-8e6)
@@ -169,10 +169,10 @@ def test_loss_in_edge_functions_has_no_dominant_fourier_order(tmp_path):
 
 
 def test_governing_phase_can_break_the_repeat_and_matches_full_operator():
-    shell = ts.Shell(surface=ts.Cylinder(1.0, 3.0), section=SKIN, elements=12)
+    shell = ts.Shell(surface=ts.Cylinder(1.0, 3.0), wall=SKIN, elements=12)
     tube = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
     case = ts.Case(name="pressure", pressure=-70000, caps=True)
-    land = ts.Land(count=6, width=0.1, angle=0.04, section=LAND)
+    land = ts.Land(count=6, width=0.1, angle=0.04, wall=LAND)
     model = tube.with_regions({"b": (land,)}).fourier(orders=(0, 6, 12))
     s = model.solve(case)
     report = s.cyclic_stability(orders=range(16))
@@ -202,8 +202,8 @@ def test_governing_phase_can_break_the_repeat_and_matches_full_operator():
 
 
 def test_pressure_ramp_and_continuation_check_the_same_asymmetric_mode():
-    section = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.33)))
-    shell = ts.Shell(surface=ts.Cylinder(2, 16), section=section, elements=16)
+    section = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.33)))
+    shell = ts.Shell(surface=ts.Cylinder(2, 16), wall=section, elements=16)
     base = ts.Assembly({"body": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     vacuum = ts.Case(name="suction", pressure=-12000, caps=True)
     force = ts.RingLoad(order=2, cosine=(0, 1000, 0))

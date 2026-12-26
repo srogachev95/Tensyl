@@ -28,14 +28,10 @@ def test_rank_every_gallery_wall_and_replay_one_in_material_coordinates():
         sample = replay.objects["service"]
         assert location(sample) == pytest.approx(selected["rib"], rel=1e-10)
         state = sample.at("barrel", u=selected["rib.u"], side=selected["rib.side"])
-        m = state.section.cell.members[selected["rib.member"]]
-        fiber = (
-            m.section.profile.z_min
-            if selected["rib.fiber"] == "inward"
-            else m.section.profile.z_max
-        )
-        c, s = np.cos(m.angle_rad), np.sin(m.angle_rad)
-        e = state.strain_at(m.axial_eccentricity + fiber)
+        m = [s for s in state.wall.strips if isinstance(s.part, ts.Rib)][selected["rib.member"]]
+        fiber = m.lo if selected["rib.fiber"] == "inward" else m.hi
+        c, s = np.cos(m.part.angle), np.sin(m.part.angle)
+        e = state.strain_at(fiber)
         assert 70e9 * (c * c * e[0] + s * s * e[1] + s * c * e[2]) == pytest.approx(
             selected["rib"], rel=1e-10
         )
@@ -46,13 +42,8 @@ def test_rank_every_gallery_wall_and_replay_one_in_material_coordinates():
 def test_all_members_directional_limits_and_missing_profile():
     tank = study.prepare(study.parse(study.example("tank")))
     grid = tank.sections["grid"]
-    cell = grid.cell
-    assert cell is not None
-    string, ring = cell.members
-    incomplete = replace(
-        cell, members=(string, replace(ring, section=replace(ring.section, profile=None)))
-    )
-    population = tank.base.designs({"barrel": ts.SectionSweep([ts.prepare(incomplete), grid])})
+    incomplete = ts.Section(grid.abd)
+    population = tank.base.sweep({"barrel": [incomplete, grid]})
     peaks = {
         "compression": ts.Peak("barrel", "axial_stress", criterion="min"),
         "max": ts.Peak("barrel", "axial_stress", criterion="max", fiber="inward"),
@@ -62,9 +53,16 @@ def test_all_members_directional_limits_and_missing_profile():
     assert table["compression.member"].dtype == pl.Int64
     assert "unavailable" in table["diagnostic"][0]
     assert table["compression.member"][0] is None and table["max"][0] is None
-    wall = grid.wall
-    assert isinstance(wall, ts.Orthogrid)
-    sweep = tank.base.designs({"barrel": ts.OrthogridSweep(wall, total_height=[0.027, 0.029])})
+    wall = grid
+    assert isinstance(wall, ts.Wall)
+    sweep = tank.base.sweep(
+        {
+            "barrel": wall.resize(
+                web_height=np.asarray([0.027, 0.029])
+                - np.asarray(wall.dimensions["skin_thickness"])
+            )
+        }
+    )
     data = sweep.solve(case, probes=peaks, size=2)
     for i in (0, 1):
         solution = sweep.design(i).solve(case)

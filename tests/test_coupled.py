@@ -14,12 +14,12 @@ L = 16.0
 T = 0.01
 E = 70e9
 METAL = ts.IsotropicMaterial(E, 0.33, density=2700, alpha=23e-6)
-SECTION = ts.prepare(ts.Skin(thickness=T, material=METAL))
+SECTION = ts.Wall(ts.Sheet(T, METAL))
 UNPRESSURIZED = ts.Case(name="dry")
 
 
 def beam(elements=40):
-    part = ts.Shell(surface=ts.Cylinder(R, L), section=SECTION, elements=elements)
+    part = ts.Shell(surface=ts.Cylinder(R, L), wall=SECTION, elements=elements)
     return ts.Assembly({"wall": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 
 
@@ -95,8 +95,8 @@ def test_nonlinear_ovalization_rotation_and_order_refinement(coupled):
     assert moved.shape == (11, 17) and moved[1, 3].theta == theta[3] + angle
     np.testing.assert_allclose(moved.strain, original.strain, rtol=1.0e-6, atol=1.0e-12)
     np.testing.assert_allclose(
-        moved.skin_stress(face="inward"),
-        original.skin_stress(face="inward"),
+        moved.sheet_stress()[..., 0, 0, :],
+        original.sheet_stress()[..., 0, 0, :],
         rtol=1.0e-6,
         atol=0.05,
     )
@@ -137,7 +137,7 @@ def test_closed_meridian_and_pressure_preload(coupled):
         {
             "cap": ts.Shell(
                 surface=ts.EllipsoidalHead(radius=2.0, depth=1.0, end="end"),
-                section=SECTION,
+                wall=SECTION,
                 elements=40,
             )
         }
@@ -205,7 +205,7 @@ def test_matrix_free_projection_and_pole_work(coupled):
     from tensyl.shells.analysis.matrix_free import CoupledTangent
     from tensyl.shells.system.band import multiply
 
-    cap = ts.Assembly({"sphere": ts.Shell(surface=ts.Sphere(2.0), section=SECTION, elements=40)})
+    cap = ts.Assembly({"sphere": ts.Shell(surface=ts.Sphere(2.0), wall=SECTION, elements=40)})
     head = cap.prepare().fourier(orders=range(4)).solve(ts.Case(name="closed", pressure=1e4))
     beam = coupled.solve(UNPRESSURIZED, loads=[ts.BendingMoment(moment=3.0e6)])
     rng = np.random.default_rng(9876)

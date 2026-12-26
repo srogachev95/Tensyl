@@ -6,24 +6,24 @@ import tensyl as ts
 
 volume = pi * 1.5**2 * 4 + 4 * pi * 1.5**3 / 3
 metal = ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700)
-skin = ts.prepare(ts.Skin(thickness=0.003, material=metal))
+skin = ts.Wall(ts.Sheet(0.003, metal))
 
 
 def draw(radius, *, divisions=20):
     length = volume / (pi * radius**2) - 4 * radius / 3
-    wall = ts.Orthogrid(
-        skin_thickness=0.002,
+    wall = ts.orthogrid(
+        skin=0.002,
         total_height=0.027,
         side="inward",
-        stringers=ts.Ribs(width=0.002, pitch=2 * pi * radius / 150),
-        rings=ts.Ribs(width=0.002, pitch=length / 30),
+        stringers=ts.Rib(width=0.002, pitch=2 * pi * radius / 150),
+        rings=ts.Rib(width=0.002, pitch=length / 30),
         material=metal,
     )
 
     def head(end):
         return ts.Shell(
             surface=ts.EllipsoidalHead(radius=radius, depth=radius, end=end),
-            section=skin,
+            wall=skin,
             elements=divisions,
             cluster="end" if end == "start" else "start",
         )
@@ -33,7 +33,7 @@ def draw(radius, *, divisions=20):
             "aft": head("start"),
             "barrel": ts.Shell(
                 surface=ts.Cylinder(radius, length),
-                section=ts.prepare(wall),
+                wall=wall,
                 elements=2 * divisions,
                 cluster="both",
             ),

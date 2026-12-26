@@ -151,15 +151,15 @@ def _strip(mesh, name, land, orders, cutoff, space):
         weights = meridional[..., None] * w
     else:
         weights = (meridional * aperture * repeat / (4 * np.pi))[..., None] * w
-    layer = land.section.thermal
-    thermal = np.zeros(6) if layer is None else layer.equivalent_load(1.0)[:6]
+    layer = land.wall.thermal
+    thermal = np.zeros(6) if layer is None else layer
     return _Strip(
         name,
         span,
         shape,
         ref,
         weights,
-        land.section.abd - mesh.abd[span],
+        land.wall.abd - mesh.abd[span],
         thermal - mesh.thermal[span],
         phi,
         theta,
@@ -191,8 +191,8 @@ class Projection:
     def inertia(self, mesh, force, acceleration):
         """Add the mass contrast in each retained Fourier column, per radian."""
         for p in self.strips:
-            panel = mesh.assembly.parts[p.name].section
-            contrast = p.band.section.areal_mass - panel.areal_mass
+            panel = mesh.assembly.parts[p.name].wall
+            contrast = p.band.wall.areal_mass - panel.areal_mass
             moments = np.einsum("...a,...ak->...k", p.weights, p.phi[..., 0, :])
             action = np.einsum("eqk,eqi->eik", moments, p.shape[:, :, 0, 0])
             np.add.at(force, mesh.indices[p.indices], -acceleration * contrast * action)

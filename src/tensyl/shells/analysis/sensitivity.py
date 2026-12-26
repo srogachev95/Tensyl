@@ -15,7 +15,7 @@ from tensyl.shells.analysis._sensitivity import System
 from tensyl.shells.analysis.variable import bind
 from tensyl.shells.solve.krylov import Krylov
 from tensyl.shells.system.band import multiply, solve
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 if TYPE_CHECKING:
     import polars as pl
@@ -124,8 +124,8 @@ def linearize(state, probes, *, wrt, method):
         raise ValueError("Choose at least one named Probe.")
     method = direction(method, len(probes), len(variables))
     locations = locate(system.base, probes, lands={name for name, _ in system.lands})
-    sections = {part: shell.section for part, shell in system.base.assembly.parts.items()}
-    sections.update({f"{part}.{name}": land.section for (part, name), land in system.lands.items()})
+    sections = {part: shell.wall for part, shell in system.base.assembly.parts.items()}
+    sections.update({f"{part}.{name}": land.wall for (part, name), land in system.lands.items()})
     parts = {k.rpartition(".")[0] for k in variables if k in system.dimensions}
     derivatives = {
         f"{part}.{key}": d

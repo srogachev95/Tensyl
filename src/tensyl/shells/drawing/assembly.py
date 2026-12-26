@@ -16,14 +16,14 @@ from tensyl.shells.drawing.lands import Land, validate_regions
 from tensyl.shells.drawing.loads import Joint
 from tensyl.shells.drawing.quadrature import POINTS, WEIGHTS
 from tensyl.shells.drawing.topology import Cavity, Layout, Ring, compile_layout
-from tensyl.walls import PreparedSection
+from tensyl.wall import Section
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Shell:
     """A bounded reference surface with a panel and named replacement regions.
 
-    The radius locates the section datum, normally the skin midplane.
+    The radius locates the wall datum, normally the skin midplane.
     Axis 1 runs toward increasing axial station and axis 2 toward
     decreasing azimuth. Elements count meridional intervals only.
     Cluster nodes at one or both ends without changing the definition
@@ -31,7 +31,7 @@ class Shell:
     """
 
     surface: Profile
-    section: PreparedSection
+    wall: Section
     elements: int = 32
     regions: tuple[Land, ...] = ()
     cluster: Literal["start", "end", "both"] | None = None
@@ -42,8 +42,8 @@ class Shell:
     volume: float = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.section, PreparedSection):
-            raise TypeError("Use section=ts.prepare(wall) to attach a section to a shell.")
+        if not isinstance(self.wall, Section) or self.wall.shape:
+            raise TypeError("Use wall= with a scalar Wall or Section.")
         if (
             isinstance(self.elements, bool)
             or not isinstance(self.elements, int)
@@ -88,16 +88,16 @@ class Shell:
 
     @property
     def mass(self) -> float | None:
-        """Use the section areal mass at the reference surface."""
-        density = self.section.areal_mass
+        """Use the wall areal mass at the reference surface."""
+        density = self.wall.areal_mass
         if density is None:
             return None
         mass = density * self.area
         for band in self.regions:
-            if band.section.areal_mass is None:
+            if band.wall.areal_mass is None:
                 return None
-            mass += band.area(self) * (band.section.areal_mass - density)
-        return mass
+            mass += band.area(self) * (band.wall.areal_mass - density)
+        return float(mass)
 
 
 def _parallel_volume(parts: Mapping[str, Shell], z: float) -> float:

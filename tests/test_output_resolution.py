@@ -131,9 +131,7 @@ def test_absent_rib_profile_leaves_the_line_force_available():
         line=ts.Probe("b", "N11", u=0.5, region="acreage", theta=0.5),
         rib=ts.Peak("b", "axial_stress", region="acreage"),
     )
-    sweep = model.designs(
-        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
-    )
+    sweep = model.sweep({"b": model.assembly.parts["b"].wall.resize(skin_thickness=[0.02])})
     table = sweep.solve(
         ts.Case(name="pull", axial_force=1e4),
         probes=probes,
@@ -142,7 +140,7 @@ def test_absent_rib_profile_leaves_the_line_force_available():
     )
     row = table.row(0, named=True)
     assert row["rib"] is None and row["rib.quality"] == "unavailable"
-    assert "cell" in row["rib.diagnostic"]
+    assert "rib" in row["rib.diagnostic"]
     assert row["line.quality"] == "settled" and row["line.absolute"] == 0.1
     # The homogeneous shell carries the axial force over the full perimeter.
     assert row["line"] == pytest.approx(1e4 / (2 * np.pi), rel=1e-4)

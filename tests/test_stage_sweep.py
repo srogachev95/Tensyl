@@ -11,12 +11,8 @@ from tests.test_stage_fluids import tank
 
 def test_design_replay_and_failed_drawing():
     m = tank().prepare(supports={"base": ts.Edge.clamped()})
-    s = m.designs(
-        {
-            "dome": ts.SkinSweep(
-                m.assembly.parts["dome"].section.wall, thickness=[0.01, -0.004, 0.015]
-            )
-        }
+    s = m.sweep(
+        {"dome": m.assembly.parts["dome"].wall.resize(skin_thickness=[0.01, -0.004, 0.015])}
     )
     from tensyl.shells.analysis.designs import DesignSweep
 
@@ -43,9 +39,7 @@ def test_stage_sweep_checks_the_updated_tangent_and_retains_its_orders():
 
     _, template = models()
     stage = template.fourier([0, 3])
-    sweep = stage.designs(
-        {"b": ts.SkinSweep(stage.assembly.parts["b"].section.wall, thickness=[0.02, 0.023])}
-    )
+    sweep = stage.sweep({"b": stage.assembly.parts["b"].wall.resize(skin_thickness=[0.02, 0.023])})
     case = ts.Case(name="pull")
     action = ts.Action("b.end", axial=1e4)
     rows = sweep.solve(case, loads={case.name: [action]}, orders=range(5))
@@ -80,9 +74,7 @@ def test_failed_screen_keeps_equilibrated_readings():
 
     _, stage = models()
     model = stage.fourier((0, 3))
-    sweep = model.designs(
-        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
-    )
+    sweep = model.sweep({"b": model.assembly.parts["b"].wall.resize(skin_thickness=[0.02])})
     case = ts.Case(name="pull")
     action = ts.Action("b.end", axial=3e3)
     seam = ts.Probe("b", "N11", u=0.5, region="seam")
@@ -99,9 +91,7 @@ def test_landed_neighbors_preserve_every_candidate_and_case(monkeypatch):
 
     template, _ = models(contrast=1.0001)
     gauges = np.linspace(0.019999, 0.020001, 12)
-    sweep = template.designs(
-        {"b": ts.SkinSweep(template.assembly.parts["b"].section.wall, thickness=gauges)}
-    )
+    sweep = template.sweep({"b": template.assembly.parts["b"].wall.resize(skin_thickness=gauges)})
     case = ts.Case(name="service", axial_force=-2e5)
     accuracy = ts.Accuracy(max_pairs=4)
     probe = ts.Probe("b", "N11", u=0.5, region="seam")
@@ -141,9 +131,9 @@ def test_landed_gauges_follow_thickness_when_density_is_unknown(monkeypatch):
     from tests.test_accuracy import models
 
     template, _ = models(contrast=1.0001)
-    wall = ts.Skin(thickness=0.02, material=ts.IsotropicMaterial(70e9, 0.25))
+    wall = ts.Wall(ts.Sheet(0.02, ts.IsotropicMaterial(70000000000.0, 0.25)))
     gauges = [0.02, 0.020001, 0.019999, 0.02]
-    sweep = template.designs({"b": ts.SkinSweep(wall, thickness=gauges)})
+    sweep = template.sweep({"b": wall.resize(skin_thickness=gauges)})
     design = sweep.design
     visited = []
 
@@ -167,8 +157,8 @@ def test_landed_iterative_fallback_starts_each_design_independently(monkeypatch)
     from tests.test_accuracy import models
 
     template, _ = models(contrast=1.0001)
-    sweep = template.designs(
-        {"b": ts.SkinSweep(template.assembly.parts["b"].section.wall, thickness=[0.02, 0.020001])}
+    sweep = template.sweep(
+        {"b": template.assembly.parts["b"].wall.resize(skin_thickness=[0.02, 0.020001])}
     )
     minimum = CoupledTangent.minimum
     checks = []

@@ -10,7 +10,7 @@ import numpy as np
 from tensyl.core.typing import FloatArray
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.element.mesh import interpolate
-from tensyl.walls.state import SectionState, _readonly, _real
+from tensyl.wall.state import SectionState, _readonly, _real
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike

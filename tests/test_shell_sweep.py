@@ -16,24 +16,22 @@ numba = pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 EXAMPLES = Path(__file__).resolve().parents[1] / "docs" / "examples" / "scripts"
 GRID = runpy.run_path(str(EXAMPLES / "prepared_wall.py"))["wall"]
-SKIN = ts.Skin(thickness=0.003, material=GRID.material)
+SKIN = ts.Wall(ts.Sheet(0.003, GRID.layers[0].material))
 
 
 def tank(n=8):
-    face = ts.prepare(SKIN)
+    face = SKIN
     return ts.Assembly(
         {
             "aft": ts.Shell(
                 surface=ts.EllipsoidalHead(radius=1.5, depth=0.75, end="start"),
-                section=face,
+                wall=face,
                 elements=n,
             ),
-            "barrel": ts.Shell(
-                surface=ts.Cylinder(1.5, 4.0), section=ts.prepare(GRID), elements=2 * n
-            ),
+            "barrel": ts.Shell(surface=ts.Cylinder(1.5, 4.0), wall=GRID, elements=2 * n),
             "forward": ts.Shell(
                 surface=ts.EllipsoidalHead(radius=1.5, depth=0.75, end="end"),
-                section=face,
+                wall=face,
                 elements=n,
             ),
         }
@@ -43,10 +41,13 @@ def tank(n=8):
 def study():
     model = tank()
     gauges = np.array([0.002, 0.003, 0.004])
-    heads = ts.SkinSweep(SKIN, thickness=gauges[:, None])
+    heads = SKIN.resize(skin_thickness=gauges[:, None])
     gauges[:] = 0  # The sweep owns its axes.
-    barrels = ts.OrthogridSweep(GRID, skin_thickness=[0.001, 0.002, 0.003, 0.0])
-    return model.designs({"aft": heads, "forward": heads, "barrel": barrels})
+    barrels = GRID.resize(
+        skin_thickness=[0.001, 0.002, 0.003, 0.0],
+        web_height=np.asarray(GRID.height) - np.asarray([0.001, 0.002, 0.003, 0.0]),
+    )
+    return model.sweep({"aft": heads, "forward": heads, "barrel": barrels})
 
 
 def test_mass_index_and_catalog_and_unknowns():
@@ -62,38 +63,44 @@ def test_mass_index_and_catalog_and_unknowns():
         i = record["candidate"]
         assembly = population.design(i).assembly
         assert assembly.mass == pytest.approx(record["mass"])
-        assert record["aft.thickness"] == record["forward.thickness"] == 0.002 + 0.001 * (i // 4)
+        assert (
+            record["aft.skin_thickness"]
+            == record["forward.skin_thickness"]
+            == 0.002 + 0.001 * (i // 4)
+        )
         assert record["barrel.skin_thickness"] == 0.001 * (1 + i % 4)
     with pytest.raises(IndexError):
         population.design(12)
     with pytest.raises(ValueError, match="skin_thickness"):
         population.design(3)
     model = tank()
-    missing = ts.prepare(replace(SKIN, material=replace(SKIN.material, density=None)))
-    catalog = ts.SectionSweep([missing, ts.prepare(GRID)])
-    other = model.designs({"barrel": catalog})
+    missing = ts.Wall(ts.Sheet(0.003, replace(GRID.layers[0].material, density=None)))
+    catalog = [missing, GRID]
+    other = model.sweep({"barrel": catalog})
     assert other.candidates()["mass"].null_count() == 1
     assert other.design(0).assembly.mass is None
     assert other.design(1).assembly.mass == pytest.approx(model.assembly.mass)
 
 
 def test_all_patterns_and_thermal_inputs_agree_with_independent_preparations():
-    gallery = runpy.run_path(str(EXAMPLES / "pattern_gallery.py"))
-    sections = [ts.prepare(p.cell) for p in gallery["build_patterns"]()]
+    from tests.test_wall import draw
+    from tests.test_wall_reference import CASES
+
+    sections = [draw(name) for name in CASES]
     model = tank()
-    catalog = model.designs({"barrel": ts.SectionSweep(sections)})
+    catalog = model.sweep({"barrel": sections})
     for population in [catalog, study()]:
         data = population._batch(np.arange(len(population)))
         for i in np.nonzero(data.error == "")[0]:
             parts = population.design(int(i)).assembly.parts
             for name, group in data.parts.items():
-                section = parts[name].section
+                section = parts[name].wall
                 np.testing.assert_allclose(group.abd[i], section.abd, rtol=1e-13, atol=1e-8)
                 assert group.expansion[i] == (section.thermal is not None)
                 if section.thermal is not None:
                     np.testing.assert_allclose(
                         group.thermal[i],
-                        section.thermal.equivalent_load(1)[:6],
+                        section.thermal,
                         rtol=1e-13,
                         atol=1e-10,
                     )
@@ -102,25 +109,25 @@ def test_all_patterns_and_thermal_inputs_agree_with_independent_preparations():
 def test_empty_invalid_and_mismatched_populations():
     m = tank()
     with pytest.raises(ValueError, match="broadcast"):
-        m.designs(
+        m.sweep(
             {
-                "barrel": ts.SkinSweep(SKIN, thickness=[0.003, 0.005]),
-                "aft": ts.SkinSweep(SKIN, thickness=[0.003, 0.004, 0.005]),
+                "barrel": SKIN.resize(skin_thickness=[0.003, 0.005]),
+                "aft": SKIN.resize(skin_thickness=[0.003, 0.004, 0.005]),
             }
         )
     with pytest.raises(KeyError, match="part"):
-        m.designs({"typo": ts.SectionSweep([ts.prepare(SKIN)])})
+        m.sweep({"typo": [SKIN]})
     with pytest.raises(ValueError, match="empty"):
-        m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[])})
+        m.sweep({"barrel": SKIN.resize(skin_thickness=[])})
     with pytest.raises(TypeError, match="catalog"):
-        ts.SectionSweep([GRID])
-    population = m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[np.inf, 0.005])})
+        m.sweep({"barrel": [object()]})
+    population = m.sweep({"barrel": SKIN.resize(skin_thickness=[np.inf, 0.005])})
     with np.errstate(invalid="raise"):
         table = population.solve(ts.Case(name="proof", pressure=40_000))
     assert table["converged"].to_list() == [False, True]
     assert table["diagnostic"][0].startswith("barrel.")
     assert (
-        not m.designs({"barrel": ts.SkinSweep(SKIN, thickness=[np.nan, -1.0, 0.0])})
+        not m.sweep({"barrel": SKIN.resize(skin_thickness=[np.nan, -1.0, 0.0])})
         .candidates()["valid"]
         .any()
     )
@@ -179,14 +186,12 @@ def test_stream_nonlinear_cases_and_replay_physical_probes():
 
 
 def test_cell_catalog_preserves_missing_recovery_and_thermal_capabilities():
-    table = ts.SectionSweep(
-        [
-            ts.prepare(GRID),
-            ts.prepare(SKIN),
-            ts.prepare(ts.ABDStiffness.from_tangent(ts.isotropic_plate(SKIN.material, 0.003).C8)),
-        ]
-    )
-    sweep = tank().designs({"barrel": table})
+    table = [
+        GRID,
+        SKIN,
+        ts.Section(SKIN.abd),
+    ]
+    sweep = tank().sweep({"barrel": table})
     direction = ts.Probe("barrel", "axial_stress", u=0.5, member="ring", fiber="inward")
     ref = ts.Probe("barrel", "sigma11", u=0.5, fiber="inward")
     cases = [ts.Case(name="proof", pressure=50000), ts.Case(name="cold", delta_temperature=-10.0)]
@@ -199,7 +204,7 @@ def test_cell_catalog_preserves_missing_recovery_and_thermal_capabilities():
     assert data["rib"][0] == pytest.approx(direction(sweep.design(0).solve(cases[0])))
     assert data["skin"][3] == pytest.approx(ref(sweep.design(1).solve(cases[1])), abs=1e-6)
     assert data["mass"].null_count() == 2
-    bare = tank().designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.003])})
+    bare = tank().sweep({"barrel": SKIN.resize(skin_thickness=[0.002, 0.003])})
     missing = bare.solve(cases[0], size=7, probes={"rib": direction, "skin": ref})
     assert missing["converged"].all() and missing["rib"].null_count() == 2
     assert missing["diagnostic"].to_list() == ["rib.unavailable"] * 2
@@ -230,15 +235,15 @@ def test_failure_is_per_row_and_never_reports_an_unequilibrated_value():
 @pytest.mark.parametrize("held", [True, False])
 def test_steps_and_frozen_component_and_axial_end_control(held):
     surface = ts.Cylinder(2.0, 4.0)
-    part = ts.Shell(surface=surface, section=ts.prepare(GRID), elements=16)
-    model = ts.Assembly({"wall": part, "fixed": replace(part, section=ts.prepare(SKIN))}).prepare(
+    part = ts.Shell(surface=surface, wall=GRID, elements=16)
+    model = ts.Assembly({"wall": part, "fixed": replace(part, wall=SKIN)}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(axial=held)
     )
     load = ts.Case(
         name="push", extension=-0.003 if held else 0.0, axial_force=0.0 if held else -500000.0
     )
-    sweep = model.designs(
-        {"wall": ts.OrthogridSweep(replace(GRID, side="outward"), ring_pitch=[0.2, 0.3, 0.4])}
+    sweep = model.sweep(
+        {"wall": ts.Wall(*reversed(GRID.layers)).resize(ring_pitch=[0.2, 0.3, 0.4])}
     )
     probes = {
         "axial": ts.Probe("fixed", "axial", u=1.0),
@@ -277,10 +282,10 @@ def test_one_bad_design_leaves_neighbors_alone(monkeypatch, invalid):
 
     model = tank()
     case = ts.Case(name="cold", pressure=40_000, delta_temperature=-30)
-    sections = [ts.prepare(replace(SKIN, thickness=t)) for t in np.linspace(0.002, 0.004, 16)]
-    clean = model.designs({"barrel": ts.SectionSweep(sections)}).solve(case, orders=range(8))
-    sections[7] = ts.prepare(replace(SKIN, material=replace(SKIN.material, alpha=None)))
-    population = model.designs({"barrel": ts.SectionSweep(sections)})
+    sections = [SKIN.resize(skin_thickness=t) for t in np.linspace(0.002, 0.004, 16)]
+    clean = model.sweep({"barrel": sections}).solve(case, orders=range(8))
+    sections[7] = ts.Wall(ts.Sheet(0.003, replace(GRID.layers[0].material, alpha=None)))
+    population = model.sweep({"barrel": sections})
     prepare = sweep.inputs
 
     def contaminate(model, batch, cases):
@@ -301,7 +306,7 @@ def test_one_bad_design_leaves_neighbors_alone(monkeypatch, invalid):
 
 
 def test_iteration_limit_is_reported():
-    population = tank().designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.003, 0.004])})
+    population = tank().sweep({"barrel": SKIN.resize(skin_thickness=[0.002, 0.003, 0.004])})
     table = population.solve(ts.Case(name="proof", pressure=40_000), max_iterations=1)
     assert table["diagnostic"].to_list() == ["iteration_limit_step_1"] * 3
     assert not table["converged"].any()
@@ -311,7 +316,7 @@ def test_zero_load_scale_and_pivoted_corrections_are_local_to_one_pair():
     from tensyl.shells.solve import sweep
 
     model = tank()
-    population = model.designs({"barrel": ts.SkinSweep(SKIN, thickness=np.full(4, 0.003))})
+    population = model.sweep({"barrel": SKIN.resize(skin_thickness=np.full(4, 0.003))})
     data = sweep.inputs(model, population._batch(np.arange(4)), [ts.Case(name="zero")] * 4)
     # A pure moment has no membrane load, so use its initial imbalance.
     # The two artificial stiffnesses exercise singular and invertible pivots.
@@ -329,14 +334,14 @@ def test_twisted_laminate_uses_the_complex_orders():
     from tensyl.shells.system.fourier import FourierTangent, real_coefficients
 
     ply = ts.OrthotropicPlyMaterial(130e9, 9e9, 4e9, 0.25, 5e9, 4e9)
-    layers = [ts.Ply(ply, 0.002, np.deg2rad(a)) for a in (45, 45, 0)]
-    section = ts.prepare(ts.laminate_plate(layers))
+    layers = [ts.Sheet(0.002, ply, angle=np.deg2rad(a)) for a in (45, 45, 0)]
+    section = ts.Wall(*layers)
     assert section.abd[3, 5] != 0
-    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), section=section, elements=8)
+    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), wall=section, elements=8)
     model = ts.Assembly({"left": part, "right": part}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge()
     )
-    population = model.designs({"left": ts.SectionSweep([section])})
+    population = model.sweep({"left": [section]})
     case = ts.Case(name="vacuum", pressure=-20_000, caps=True)
     state = population.design(0).solve(case)
     coefficients = FourierTangent(state).coefficients
@@ -352,7 +357,7 @@ def test_twist_at_both_joints_preserves_the_full_pullback():
     from tensyl.shells.solve import sweep
 
     # Both ends of the middle element share their rotation with a neighbor.
-    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), section=ts.prepare(SKIN), elements=1)
+    part = ts.Shell(surface=ts.Cylinder(1.2, 1.0), wall=SKIN, elements=1)
     model = ts.Assembly({"a": part, "b": part, "c": part}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge()
     )
@@ -385,7 +390,7 @@ def test_twist_at_both_joints_preserves_the_full_pullback():
 
 
 def test_poles_need_orders_one_and_two():
-    population = tank(n=24).designs({"barrel": ts.SkinSweep(SKIN, thickness=[0.002, 0.005])})
+    population = tank(n=24).sweep({"barrel": SKIN.resize(skin_thickness=[0.002, 0.005])})
     case = ts.Case(name="vacuum", pressure=-40_000)
     orders = (1, 2, 3)
     table = population.solve(case, orders=orders)
@@ -429,9 +434,9 @@ for size in (1, 7, 64):
 
 @pytest.mark.parametrize("size", [1, 2])
 def test_order_one_rejects_free_tilt_before_yielding_any_case(size):
-    shell = ts.Shell(surface=ts.Cylinder(1.2, 2.0), section=ts.prepare(SKIN), elements=8)
+    shell = ts.Shell(surface=ts.Cylinder(1.2, 2.0), wall=SKIN, elements=8)
     model = ts.Assembly({"tube": shell}).prepare(start=ts.Edge(), end=ts.Edge())
-    population = model.designs({"tube": ts.SkinSweep(SKIN, thickness=[0.003])})
+    population = model.sweep({"tube": SKIN.resize(skin_thickness=[0.003])})
     cases = [ts.Case(name="zero"), ts.Case(name="axial", axial_force=1)]
     chunks = population.chunks(cases, orders=[1], size=size)
     with pytest.raises(ValueError, match="tilt restraint"):
@@ -469,12 +474,19 @@ print(rss if sys.platform == 'darwin' else rss * 1024)
 
 
 def test_population_fourier_screen_preserves_order_coverage_and_nonpositive_tangents():
-    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(GRID), elements=32)
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=GRID, elements=32)
     m = ts.Assembly({"tank": part}).prepare(
         start=ts.Edge(axial=True, radial=True, circumferential=True),
         end=ts.Edge(radial=True, circumferential=True),
     )
-    population = m.designs({"tank": ts.OrthogridSweep(GRID, skin_thickness=[0.002, 0.004, 0.0])})
+    population = m.sweep(
+        {
+            "tank": GRID.resize(
+                skin_thickness=[0.002, 0.004, 0.0],
+                web_height=np.asarray(GRID.height) - np.asarray([0.002, 0.004, 0.0]),
+            )
+        }
+    )
     cases = [
         ts.Case(name="vacuum", pressure=-48000, caps=True),
         ts.Case(name="fill", pressure=50000, caps=True),
@@ -566,7 +578,7 @@ def test_moving_peaks_cover_both_faces_limits_and_failed_cases():
 
 @pytest.mark.parametrize("chunk", [1, 2, 4])
 def test_peak_catalog_keeps_the_missing_features_null_and_all_ids(chunk):
-    pop = tank().designs({"barrel": ts.SectionSweep([ts.prepare(SKIN), ts.prepare(GRID)])})
+    pop = tank().sweep({"barrel": [SKIN, GRID]})
     rib = ts.Peak("barrel", "axial_stress", member="stringer")
     out = pop.solve(ts.Case(name="tension", pressure=5e4), probes={"rib": rib}, size=chunk)
     assert out["diagnostic"].to_list() == ["rib.unavailable", ""]

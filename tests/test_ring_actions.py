@@ -8,7 +8,7 @@ import tensyl as ts
 pytest.importorskip("numba")
 
 MATERIAL = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700)
-SECTION = ts.prepare(ts.Skin(thickness=0.006, material=MATERIAL))
+SECTION = ts.Wall(ts.Sheet(0.006, MATERIAL))
 HOLD = ts.Joint("aft", "barrel")
 LOAD = ts.Joint("barrel", "front")
 
@@ -21,7 +21,7 @@ def drawing(*, closed=False):
             if closed and end
             else ts.Cylinder(1.2, 3.0 if not end else 1.0)
         )
-        parts[name] = ts.Shell(surface=surface, section=SECTION, elements=8 if end else 12)
+        parts[name] = ts.Shell(surface=surface, wall=SECTION, elements=8 if end else 12)
     return ts.Assembly(parts)
 
 

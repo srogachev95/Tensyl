@@ -52,8 +52,8 @@ def replay(spec):
             observed=check["observed"],
             membrane=sample.membrane_force.tolist(),
             moment=sample.moment.tolist(),
-            skin=sample.skin_stress(face="inward").tolist(),
-            rib=float(sample.recover().axial_stress(member="stringer", fiber="inward")),
+            skin=sample.sheet_stress()[..., 0, 0, :].tolist(),
+            rib=float(sample.rib_stress()[0, 0]),
         )
         try:
             mode = state.linear_buckling(orders=range(cutoff + 1), max_iterations=6000)

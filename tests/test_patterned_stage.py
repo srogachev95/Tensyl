@@ -12,11 +12,11 @@ def barrel():
     material = ts.IsotropicMaterial(70e9, 0.25, density=2700)
 
     def sheet(t):
-        return ts.prepare(ts.Skin(thickness=t, material=material))
+        return ts.Wall(ts.Sheet(t, material))
 
     return ts.Shell(
         surface=ts.Cylinder(1.0, 2.0),
-        section=sheet(0.01),
+        wall=sheet(0.01),
         elements=4,
         regions=(
             ts.Pattern(count=3, span=0.2, angle=0.1).region("splice", sheet(0.02)),

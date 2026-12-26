@@ -4,8 +4,8 @@ import numpy as np
 
 import tensyl as ts
 
-wall = ts.Skin(thickness=0.010, material=ts.IsotropicMaterial(E=70e9, nu=0.33))
-shell = ts.Shell(surface=ts.Cylinder(2.0, 16.0), section=ts.prepare(wall), elements=40)
+wall = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(E=70000000000.0, nu=0.33)))
+shell = ts.Shell(surface=ts.Cylinder(2.0, 16.0), wall=wall, elements=40)
 tube = ts.Assembly({"barrel": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 model = tube.fourier(orders=range(5))
 result = model.solve(ts.Case(name="cantilever"), loads=[ts.BendingMoment(moment=3e6)])

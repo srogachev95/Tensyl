@@ -19,12 +19,12 @@ from tensyl.shells.system import families
 from tensyl.shells.system.band import multiply
 
 AL = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
-SHEET = ts.prepare(ts.Skin(material=AL, thickness=0.01))
+SHEET = ts.Wall(ts.Sheet(0.01, AL))
 LOAD = ts.Case(name="compression", axial_force=-1e6, caps=True)
 
 
 def tube(n=12):
-    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=SHEET, elements=n)
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=SHEET, elements=n)
     return ts.Assembly({"wall": part}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
     )
@@ -79,7 +79,7 @@ def test_initial_pressure_and_joint_stress_work_by_energy_difference():
         name: ts.Shell(
             surface=ts.Cylinder(1.5, 2.0),
             elements=6,
-            section=ts.prepare(ts.Skin(material=metal, thickness=t)),
+            wall=ts.Wall(ts.Sheet(t, metal)),
         )
         for name, t in (("a", 0.01), ("b", 0.018))
     }
@@ -123,7 +123,7 @@ def test_initial_pressure_and_joint_stress_work_by_energy_difference():
 def test_two_thickness_pencil_and_withheld_factor(monkeypatch):
     base = tube(n=6)
     land = ts.Land(
-        section=ts.prepare(ts.Skin(material=replace(AL, nu=0.27), thickness=0.017, offset=-0.0035)),
+        wall=ts.Wall(ts.Sheet(0.017, replace(AL, nu=0.27)), offset=-0.0035),
         width=0.24,
         count=2,
     )
@@ -170,8 +170,8 @@ def test_six_land_loads(gauge, load, monkeypatch):
 
 def _land(count):
     metal = replace(AL, nu=0.27)
-    seam = ts.prepare(ts.Skin(material=metal, thickness=0.014, offset=-0.002))
-    return ts.Land(section=seam, count=count, width=0.2, angle=0.13)
+    seam = ts.Wall(ts.Sheet(0.014, metal), offset=-0.002)
+    return ts.Land(wall=seam, count=count, width=0.2, angle=0.13)
 
 
 def _compare_full(state, orders):
@@ -211,11 +211,11 @@ def test_families_cover_the_full_space(count):
 def test_family_solve_with_shell_joints():
     parts = {
         "aft": ts.Shell(
-            surface=ts.EllipsoidalHead(radius=2, depth=1, end="start"), section=SHEET, elements=3
+            surface=ts.EllipsoidalHead(radius=2, depth=1, end="start"), wall=SHEET, elements=3
         ),
-        "body": ts.Shell(surface=ts.Cylinder(2, 4), section=SHEET, elements=4),
+        "body": ts.Shell(surface=ts.Cylinder(2, 4), wall=SHEET, elements=4),
         "front": ts.Shell(
-            surface=ts.EllipsoidalHead(radius=2, depth=1, end="end"), section=SHEET, elements=3
+            surface=ts.EllipsoidalHead(radius=2, depth=1, end="end"), wall=SHEET, elements=3
         ),
     }
     base = ts.Assembly(parts).prepare().with_regions({"body": (_land(3),)})
@@ -238,7 +238,7 @@ def test_large_band_retains_the_unbounded_iteration(monkeypatch):
 
 def test_band_budget_includes_both_joints_of_a_single_element():
     parts = {
-        name: ts.Shell(surface=ts.Cylinder(2.0, 1.0), section=SHEET, elements=count)
+        name: ts.Shell(surface=ts.Cylinder(2.0, 1.0), wall=SHEET, elements=count)
         for name, count in (("aft", 50), ("bridge", 1), ("front", 51))
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
@@ -255,7 +255,7 @@ def test_band_budget_includes_both_joints_of_a_single_element():
 
 
 def test_moving_land_edges_on_an_enriched_frustum(monkeypatch):
-    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), section=SHEET, elements=4)
+    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), wall=SHEET, elements=4)
     base = ts.Assembly({"wall": cone}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
     )

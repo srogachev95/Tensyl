@@ -164,7 +164,7 @@ def critical(scan, *, wrt):
         elif key in dims:
             part, _, dim = key.rpartition(".")
             if part not in derivatives:
-                derivatives[part] = base.assembly.parts[part].section.derivatives()
+                derivatives[part] = base.assembly.parts[part].wall.derivatives()
             d = derivatives[part][dim]
             span = m.spans[part]
             w = np.sum(dC[span] * d.abd)

@@ -11,13 +11,13 @@ import tensyl as ts
 
 pytest.importorskip("numba")
 AL = ts.IsotropicMaterial(10.6e6, 0.33, density=0.102, alpha=1.0e-5)
-SKIN = ts.prepare(ts.Skin(thickness=0.2, material=AL))
+SKIN = ts.Wall(ts.Sheet(0.2, AL))
 R = 165.0
 AREA = 2 * np.pi * R * 0.2
 
 
-def part(surface, n=64, section=SKIN):
-    return ts.Shell(surface=surface, section=section, elements=n)
+def part(surface, n=64, wall=SKIN):
+    return ts.Shell(surface=surface, wall=wall, elements=n)
 
 
 def barrel(n=64):
@@ -120,11 +120,11 @@ def test_zero_load_and_warm_thermal_restarts():
 
 
 def test_joined_grid_and_batched_queries():
-    wall = ts.Orthogrid(
-        skin_thickness=0.197,
+    wall = ts.orthogrid(
+        skin=0.197,
         total_height=2.803,
-        stringers=ts.Ribs(width=0.35, pitch=8.7),
-        rings=ts.Ribs(width=0.35, pitch=18.0),
+        stringers=ts.Rib(width=0.35, pitch=8.7),
+        rings=ts.Rib(width=0.35, pitch=18.0),
         material=AL,
         side="inward",
     )
@@ -132,7 +132,7 @@ def test_joined_grid_and_batched_queries():
     model = ts.Assembly(
         {
             "a": ends["start"],
-            "b": part(ts.Cylinder(R, 330.0), 24, ts.prepare(wall)),
+            "b": part(ts.Cylinder(R, 330.0), 24, wall),
             "c": ends["end"],
         }
     ).prepare()
@@ -145,7 +145,7 @@ def test_joined_grid_and_batched_queries():
     assert isinstance(solution, Solution)
     state = solution.at("b", u=np.array([[0.0, 0.1], [0.5, 1.0]]))
     assert state.strain.shape == (2, 2, 3)
-    assert state.recover().axial_force.shape == (2, 2, 2)
+    assert state.rib_forces().axial.shape == (2, 2, 2)
     np.testing.assert_allclose(
         state.displacement[0, 0], solution.at("a", u=1.0).displacement, atol=1.0e-13
     )
@@ -166,8 +166,8 @@ def test_reject_ambiguous_load_paths_and_restraints():
         heads().prepare().solve(ts.Case(name="x", axial_force=3.0))
     with pytest.raises(ValueError, match="quadrature"):
         heads().prepare(quadrature=2)
-    plate = ts.prepare(ts.Skin(thickness=0.1, material=ts.IsotropicMaterial(1.0e6, 0.3)))
-    model = ts.Assembly({"s": part(ts.Sphere(5.0), section=plate)}).prepare()
+    plate = ts.Wall(ts.Sheet(0.1, ts.IsotropicMaterial(1000000.0, 0.3)))
+    model = ts.Assembly({"s": part(ts.Sphere(5.0), wall=plate)}).prepare()
     with pytest.raises(ValueError, match="thermal"):
         model.solve(ts.Case(name="heat", delta_temperature=1.0))
 
@@ -184,15 +184,15 @@ def test_new_sections_reuse_geometry_and_replace_all_material_data():
     model = original.prepare(quadrature=6)
     case = ts.Case(name="proof", pressure=12.0, delta_temperature=10.0)
     before = model.solve(case, geometry="linear")
-    changed = ts.prepare(ts.Skin(thickness=0.25, material=replace(AL, E=11.2e6, alpha=1.4e-5)))
-    alternate = model.with_sections({"end": changed})
+    changed = ts.Wall(ts.Sheet(0.25, replace(AL, E=11200000.0, alpha=1.4e-05)))
+    alternate = model.with_walls({"end": changed})
     assert alternate._mesh.shape is model._mesh.shape
     assert alternate._mesh.weights is model._mesh.weights
     assert alternate._mesh.abd is not model._mesh.abd
     assert alternate.assembly.mass == pytest.approx(1.125 * float(original.mass))
-    assert alternate.assembly.parts["start"].section is SKIN
+    assert alternate.assembly.parts["start"].wall is SKIN
     rebuilt = ts.Assembly(
-        {"start": original.parts["start"], "end": replace(original.parts["end"], section=changed)}
+        {"start": original.parts["start"], "end": replace(original.parts["end"], wall=changed)}
     ).prepare(quadrature=6)
     for geometry in ("linear", "nonlinear"):
         reference = rebuilt.solve(case, geometry=geometry)
@@ -212,7 +212,7 @@ def test_new_sections_reuse_geometry_and_replace_all_material_data():
     with pytest.raises(ValueError, match="same prepared model"):
         alternate.solve(case, initial=before)
     with pytest.raises(KeyError, match="Unknown part"):
-        model.with_sections({"missing": changed})
-    no_expansion = ts.prepare(ts.Skin(thickness=0.21, material=replace(AL, alpha=None)))
+        model.with_walls({"missing": changed})
+    no_expansion = ts.Wall(ts.Sheet(0.21, replace(AL, alpha=None)))
     with pytest.raises(ValueError, match="thermal"):
-        model.with_sections({"start": no_expansion}).solve(case)
+        model.with_walls({"start": no_expansion}).solve(case)

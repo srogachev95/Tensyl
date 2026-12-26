@@ -28,10 +28,10 @@ else:
 
 def drawing():
     metal = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
-    sheet = ts.prepare(ts.Skin(material=metal, thickness=0.01))
-    seam = ts.prepare(ts.Skin(material=replace(metal, nu=0.27), thickness=0.014, offset=-0.002))
-    land = ts.Land(section=seam, count=6, width=0.2, angle=0.13)
-    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), section=sheet, elements=4)
+    sheet = ts.Wall(ts.Sheet(0.01, metal))
+    seam = ts.Wall(ts.Sheet(0.014, replace(metal, nu=0.27)), offset=-0.002)
+    land = ts.Land(wall=seam, count=6, width=0.2, angle=0.13)
+    cone = ts.Shell(surface=ts.ConicalFrustum(1.0, 2.0, 3.0), wall=sheet, elements=4)
     base = ts.Assembly({"wall": cone}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
     )
@@ -93,14 +93,14 @@ def assemble(model, land, space, free, q=None):
             weights *= weight
             J, H = point(mesh.shape[e, s], reference)
             if q is None:
-                meridian = np.stack([J.T @ C @ J for C in (mesh.abd[e], land.section.abd)])
+                meridian = np.stack([J.T @ C @ J for C in (mesh.abd[e], land.wall.abd)])
                 coefficients = np.column_stack((~seam, seam))
             else:
                 meridian = H
                 values = (phi.reshape(-1, w) @ q[nodes].T).reshape(len(phi), 36)
                 strain = values @ J.T
                 coefficients = strain @ mesh.abd[e].T
-                coefficients[seam] = strain[seam] @ land.section.abd.T
+                coefficients[seam] = strain[seam] @ land.wall.abd.T
             grams = np.stack([phi.T @ ((weights * col)[:, None] * phi) for col in coefficients.T])
             contribute(local, meridian, grams)
         slots = ids[nodes].ravel()

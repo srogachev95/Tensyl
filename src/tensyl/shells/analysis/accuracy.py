@@ -13,7 +13,7 @@ from tensyl.shells.drawing.loads import Case, ConvergenceError
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.probe import Peak
 from tensyl.shells.results.sizing import balanced, compare, in_transition, label, pair_reason
-from tensyl.walls.state import MissingFeature
+from tensyl.wall.state import MissingFeature
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

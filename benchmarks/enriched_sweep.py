@@ -14,16 +14,16 @@ import tensyl as ts
 
 def run(*, verify=False):
     alloy = ts.IsotropicMaterial(70e9, 0.3, density=2700)
-    panel = ts.Skin(thickness=0.02, material=alloy)
-    land = ts.prepare(ts.Skin(thickness=0.022, material=alloy))
+    panel = ts.Wall(ts.Sheet(0.02, alloy))
+    land = ts.Wall(ts.Sheet(0.022, alloy))
     shell = ts.Shell(
         surface=ts.Cylinder(1, 2),
-        section=ts.prepare(panel),
+        wall=panel,
         elements=6,
         regions=(ts.Pattern(count=3, width=0.1).region("seam", land),),
     )
     model = ts.Assembly({"b": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    sweep = model.designs({"b": ts.SkinSweep(panel, thickness=np.linspace(0.019, 0.021, 8))})
+    sweep = model.sweep({"b": panel.resize(skin_thickness=np.linspace(0.019, 0.021, 8))})
     case = ts.Case(name="pull", axial_force=1e4)
     probes = {"rim": ts.Probe("b", "axial", u=1.0)}
     times = []

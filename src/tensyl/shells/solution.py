@@ -10,7 +10,6 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from tensyl.core.typing import FloatArray
-from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.analysis.accuracy import limits
 from tensyl.shells.analysis.cyclic import cyclic_stability
 from tensyl.shells.analysis.enrichment import enrich
@@ -25,13 +24,13 @@ from tensyl.shells.drawing.lands import section_at
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.element import harmonics as harmonics_ops
 from tensyl.shells.results.pickup import pickup
-from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS
+from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, SpacingLimits
 from tensyl.shells.results.sampling import FieldQueries, face_pressure
 from tensyl.shells.results.solution import ShellState, axis_strain, station
 from tensyl.shells.results.strength import strength
 from tensyl.shells.system import angular as angular_ops
 from tensyl.shells.system.fourier import FourierTangent, orders_tuple
-from tensyl.walls.state import _readonly, _real
+from tensyl.wall.state import _readonly, _real
 
 if TYPE_CHECKING:
     import polars as pl
@@ -159,7 +158,7 @@ class Solution(FieldQueries):
             delta_temperature=self.case.delta_temperature,
         )
         return ShellState(
-            state.section,
+            state.wall,
             state.strain,
             state.curvature,
             state.membrane_force,
@@ -464,7 +463,7 @@ class Solution(FieldQueries):
         samples_per_element: int = 4,
         angles: int | None = None,
         axes: Literal["wall", "material"] = "wall",
-        thresholds: ValidityThresholds = DEFAULT_THRESHOLDS,
+        thresholds: SpacingLimits = DEFAULT_THRESHOLDS,
     ) -> pl.DataFrame:
         """Sample member, skin and resultant extremes in one equilibrated case."""
         return strength(

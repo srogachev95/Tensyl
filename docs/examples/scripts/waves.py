@@ -2,15 +2,15 @@
 
 import tensyl as ts
 
-wall = ts.Orthogrid(
-    skin_thickness=0.002,
+wall = ts.orthogrid(
+    skin=0.002,
     total_height=0.027,
     side="inward",
-    stringers=ts.Ribs(width=0.002, pitch=0.100),
-    rings=ts.Ribs(width=0.002, pitch=0.150),
-    material=ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700, alpha=23e-6),
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
+    material=ts.IsotropicMaterial(E=70000000000.0, nu=0.33, density=2700, alpha=2.3e-05),
 )
-shell = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(wall), elements=96)
+shell = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=wall, elements=96)
 model = ts.Assembly({"tank": shell}).prepare(
     start=ts.Edge(axial=True, radial=True, circumferential=True),
     end=ts.Edge(radial=True, circumferential=True),

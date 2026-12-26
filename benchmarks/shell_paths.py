@@ -21,9 +21,14 @@ def measure(operation, repetitions):
 
 
 def benchmark(model, name):
-    grid = model.assembly.parts["barrel"].section.wall
-    sweep = model.designs(
-        {"barrel": ts.OrthogridSweep(grid, skin_thickness=np.linspace(0.002, 0.0022, 16))}
+    grid = model.assembly.parts["barrel"].wall
+    sweep = model.sweep(
+        {
+            "barrel": grid.resize(
+                skin_thickness=np.linspace(0.002, 0.0022, 16),
+                web_height=np.asarray(grid.height) - np.asarray(np.linspace(0.002, 0.0022, 16)),
+            )
+        }
     )
     fill = ts.Case(name="fill", pressure=80_000)
     vacuum = ts.Case(name="vacuum", pressure=-80_000)

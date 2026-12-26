@@ -12,13 +12,13 @@ import tensyl as ts
 
 def _landed(*, thickness=0.03, surface=None, enrichment="fixed", graph=False, **changes):
     material = ts.IsotropicMaterial(70e9, 0.25, density=2700, alpha=23e-6)
-    wall = ts.prepare(ts.Skin(thickness=0.02, material=material))
-    weld = ts.prepare(ts.Skin(thickness=thickness, material=material))
+    wall = ts.Wall(ts.Sheet(0.02, material))
+    weld = ts.Wall(ts.Sheet(thickness, material))
     band = ts.Pattern(count=3, width=0.1).region("seam", weld)
     shell = ts.Shell(
         surface=surface or ts.Cylinder(1.0, 2.0),
         elements=3,
-        section=wall,
+        wall=wall,
         regions=(replace(band, **changes),),
     )
     if graph:

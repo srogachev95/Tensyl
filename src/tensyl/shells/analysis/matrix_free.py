@@ -9,10 +9,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
-from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.mesh import Mesh
-from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
+from tensyl.shells.results.resolution import (
+    DEFAULT_THRESHOLDS,
+    Resolution,
+    SpacingLimits,
+    mode_resolution,
+)
 from tensyl.shells.solve.lowest import lowest
 from tensyl.shells.solve.metric import Metric
 from tensyl.shells.system import action as tangent_action
@@ -20,7 +24,7 @@ from tensyl.shells.system import families, fourier
 from tensyl.shells.system.angular import Angular
 from tensyl.shells.system.fourier import orders_tuple, restriction
 from tensyl.shells.system.projection import Projection
-from tensyl.walls.state import _readonly, _real
+from tensyl.wall.state import _readonly, _real
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis.accuracy import Convergence
@@ -73,7 +77,7 @@ class HarmonicShape:
         return self.orders[int(np.argmax(self.energy_fractions))]
 
     def resolution(
-        self, *, thresholds: ValidityThresholds = DEFAULT_THRESHOLDS
+        self, *, thresholds: SpacingLimits = DEFAULT_THRESHOLDS
     ) -> tuple[Resolution, ...]:
         """Measure the combined shape including both phases of every trial order."""
         q = self._amplitude

@@ -24,7 +24,7 @@ def test_center_limit_load_split_and_resolution(tank):
     # Thin closed-cylinder membrane balance, allowing updated geometry
     # and the eccentric grid to perturb the undeformed estimate.
     np.testing.assert_allclose(state.membrane_force[:2], [60000.0, 120000.0], rtol=0.002)
-    np.testing.assert_allclose(state.load_split().total[:3], state.membrane_force, rtol=1e-11)
+    np.testing.assert_allclose(state.load_split().sum(-2)[:3], state.membrane_force, rtol=1e-11)
     assert check.order == 5 and check.lower < 0.55385 < check.upper
     assert check.max_residual <= check.tolerance
     parts = check.modes[0].resolution()
@@ -71,10 +71,10 @@ def test_near_zero_endpoint_is_checked_on_both_sides_of_the_root(tank, limit):
         .remesh(elements={"aft": 72, "barrel": 144, "forward": 72})
         .resize(
             {
-                "aft.thickness": 0.002,
-                "forward.thickness": 0.002,
+                "aft.skin_thickness": 0.002,
+                "forward.skin_thickness": 0.002,
                 "barrel.skin_thickness": 0.001968588019564844,
-                "barrel.total_height": 0.026558599669284,
+                "barrel.web_height": 0.026558599669284 - 0.001968588019564844,
                 "barrel.stringer_pitch": 2 * np.pi * 1.5 / 84,
                 "barrel.ring_pitch": 4 / 30,
             }

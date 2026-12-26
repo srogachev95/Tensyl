@@ -40,7 +40,21 @@ from tensyl.shells.drawing.loads import (
 from tensyl.shells.drawing.topology import Action, Attachment, Cavity, Ring
 from tensyl.shells.results.evidence import Evidence, Status
 from tensyl.shells.results.probe import Peak, Probe
+from tensyl.shells.results.resolution import SpacingLimits
 from tensyl.shells.results.strength import strength
+from tensyl.wall import (
+    Core,
+    Grid,
+    MissingFeature,
+    Rib,
+    Section,
+    Sheet,
+    Wall,
+    WallDerivative,
+    isogrid,
+    orthogrid,
+    sandwich,
+)
 from tensyl.walls import (
     LoadSplit,
     MemberResponse,
@@ -144,6 +158,18 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "SpacingLimits",
+    "Wall",
+    "Grid",
+    "Sheet",
+    "Rib",
+    "Section",
+    "Core",
+    "isogrid",
+    "orthogrid",
+    "sandwich",
+    "WallDerivative",
+    "MissingFeature",
     "Accuracy",
     "Action",
     "Assembly",

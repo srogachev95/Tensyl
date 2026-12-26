@@ -7,7 +7,6 @@ import numpy as np
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.kinematics import measures
 from tensyl.shells.results.probe import DISPLACEMENT, FACE, RESULTANT, STRAIN
-from tensyl.walls.drawing import Orthogrid
 
 
 def _stress_weight(probe, state, value):
@@ -17,58 +16,29 @@ def _stress_weight(probe, state, value):
         raise ValueError(
             "Von Mises stress at zero has no unique gradient. Choose a signed component."
         )
-    x, y, t = state.skin_stress(face=probe.fiber)
+    i = 0 if probe.fiber == "inward" else -1
+    x, y, t = state.sheet_stress()[i, i]
     return np.array([x - y * 0.5, y - x * 0.5, 3 * t]) / value
 
 
 def _section(probe, state, value):
     """Derivative against (strain, curvature, temperature) and a moving fiber."""
-    section = state.section
+    section = state.wall
     name = probe.quantity
     if name in DISPLACEMENT:
         return np.zeros(7), 0.0
     if name in STRAIN:
         return np.eye(7)[STRAIN.index(name)], 0.0
-    if name in FACE:
-        i = 0 if probe.fiber == "inward" else -1
-        weight = _stress_weight(probe, state, value)
-        mapping = weight @ state._stress_map("wall")[i, i]
-        dz = 0.0
-        if section.dimensions:
-            dz = weight @ section.wall.material.plane_stress_stiffness() @ state.curvature
-        return mapping, dz
     if name in RESULTANT:
         i = RESULTANT.index(name)
-        thermal = 0.0 if section.thermal is None else -section.thermal.equivalent_load(1.0)[i]
+        thermal = 0.0 if section.thermal is None else -section.thermal[i]
         return np.r_[section.abd[i], thermal], 0.0
-
-    # The general recovery operator is linear. Read the actual member
-    # profile on each of the six unit strains and the thermal state.
-    basis = np.eye(7)
-    if section.thermal is None:
-        basis[-1, -1] = 0.0
-    unit = section.evaluate(
-        strain=basis[:, :3], curvature=basis[:, 3:6], delta_temperature=basis[:, 6]
-    )
-    dz = 0.0
-    if isinstance(section.wall, Orthogrid):
-        i = int(probe.member in (1, "ring"))
-        dz = section.wall.material.E * state.curvature[i]
-    return probe._feature(unit), dz
-
-
-def _position(probe, wall, dimension):
-    """Derivative of the chosen face coordinate with respect to a drawing change."""
-    sense = {"inward": -1.0, "outward": 1.0, "centroid": 0.0}.get(probe.fiber, 0.0)
-    if probe.quantity == "axial_stress":
-        if dimension == "total_height":
-            return 0.5 * ((-1.0 if wall.side == "inward" else 1.0) + sense)
-        if dimension == "skin_thickness":
-            return -0.5 * sense
-        return 0.0
-    if dimension == "offset":
-        return 1.0
-    return 0.5 * sense if dimension in ("skin_thickness", "thickness") else 0.0
+    strip = probe._strip(section)
+    weight = _stress_weight(probe, state, value) if name in FACE else np.array([1.0, 1.0, 0.0])
+    response = weight @ strip.law
+    z = probe._depth(section.faces, strip)
+    thermal = 0.0 if strip.alpha is None else -response @ strip.alpha
+    return np.r_[response, z * response, thermal], response @ state.curvature
 
 
 def _direct(probe, state, keys, derivatives, temperature, dz):
@@ -88,7 +58,7 @@ def _direct(probe, state, keys, derivatives, temperature, dz):
             if d.thermal is not None:
                 result[i] -= state.delta_temperature * d.thermal[j]
         elif dz:
-            result[i] = dz * _position(probe, state.section.wall, dimension)
+            result[i] = dz * probe._depth(d.faces, probe._strip(state.wall))
     return result
 
 

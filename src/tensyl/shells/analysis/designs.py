@@ -13,22 +13,19 @@ import numpy as np
 from tensyl.shells.analysis._batch_probe import peak_columns, prepare_queries, readings
 from tensyl.shells.analysis._progressive import progressive
 from tensyl.shells.analysis._stage_sweep import chunks
+from tensyl.shells.analysis.population import (
+    Rows,
+    _check_index,
+    population,
+    rows,
+    selection,
+)
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import Peak, Probe
 from tensyl.shells.solve import sweep
 from tensyl.shells.solve.newton import controls
 from tensyl.shells.system import order_scan
 from tensyl.shells.system.fourier import orders_tuple
-from tensyl.walls.population import (
-    Population,
-    Rows,
-    SectionSweep,
-    SkinSweep,
-    _check_index,
-    rows,
-    selection,
-)
-from tensyl.walls.sweep import OrthogridSweep
 
 if TYPE_CHECKING:
     import polars as pl
@@ -60,20 +57,19 @@ class _Batch:
 class DesignSweep:
     """One global candidate index across independently sized parts.
 
-    Use Model.designs to construct a sweep. A sweep owns only
+    Use Model.sweep to construct a sweep. A sweep owns only
     the input axes and section catalogs. Materialize results in chunks.
     """
 
-    def __init__(self, model: Model, parts: Mapping[str, Population]):
+    def __init__(self, model: Model, parts: Mapping[str, object]):
         self.model = model
         if not parts:
             raise ValueError("Choose at least one part to vary.")
+        parts = {name: population(value) for name, value in parts.items()}
         for part, source in parts.items():
             if part not in model.assembly.parts:
                 raise KeyError(f"Unknown part {part!r}. Choose from {tuple(model.assembly.parts)}.")
-            if not isinstance(source, (SkinSweep, OrthogridSweep, SectionSweep)):
-                raise TypeError(f"{part!r} requires a skin, orthogrid or prepared section sweep.")
-            if len(source) == 0:
+            if not prod(source.shape):
                 raise ValueError(f"Design population for {part!r} is empty.")
         try:
             self.shape = np.broadcast_shapes(*(p.shape for p in parts.values()))
@@ -92,13 +88,12 @@ class DesignSweep:
     def design(self, candidate: int) -> Model:
         """Reconstruct one complete model, including the original physical drawings."""
         _check_index(candidate, len(self))
-        return self.model.with_sections(
+        return self.model.with_walls(
             {
                 part: selection(
                     source,
                     self.shape,
                     candidate,
-                    context=self.model.assembly.parts[part].section._input_context,
                 )
                 for part, source in self.parts.items()
             }
@@ -108,17 +103,21 @@ class DesignSweep:
         mass = np.zeros(len(ids))
         error = np.full(len(ids), "", dtype=object)
         parts = {}
+        shared = {}
         for name, part in self.model.assembly.parts.items():
             if name not in self.parts:
                 mass += np.nan if part.mass is None else part.mass
                 continue
-            data = rows(self.parts[name], self.shape, ids)
+            source = self.parts[name]
+            if id(source) not in shared:
+                shared[id(source)] = rows(source, self.shape, ids)
+            data = shared[id(source)]
             parts[name] = data
             take = (error == "") & (data.diagnostic != "")
             error[take] = name + "." + data.diagnostic[take]
             mass += part.area * data.areal_mass
             for band in part.regions:
-                density = band.section.areal_mass
+                density = band.wall.areal_mass
                 mass += band.area(part) * (
                     (np.nan if density is None else density) - data.areal_mass
                 )
@@ -216,7 +215,10 @@ class DesignSweep:
         probes = {} if probes is None else probes
         locations = prepare_queries(self.model, probes)
         columns = peak_columns(probes)
-        reserved = set(self._batch(np.array([start])).columns())
+        reserved = {"candidate", "mass", "valid", "diagnostic"}
+        for part, source in self.parts.items():
+            keys = ("choice",) if isinstance(source, np.ndarray) else source.dimensions
+            reserved.update(f"{part}.{key}" for key in keys)
         reserved.update(
             ("case", "iterations", "residual", "correction", "converged", "positive_definite")
         )
@@ -384,7 +386,7 @@ class DesignSweep:
         tables = []
         for f in factors:
             model = self.model if f == 1 else self.model.refine(f)
-            population = model.designs(self.parts)
+            population = model.sweep(self.parts)
             level = population.solve(
                 cases,
                 probes=probes,

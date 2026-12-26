@@ -20,7 +20,7 @@ from tensyl.shells.system import angular
 from tensyl.shells.system.band import Band
 from tensyl.shells.system.fourier import orders_tuple, restriction
 from tensyl.shells.system.projection import Projection
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 AngularCache = angular.AngularCache
 
@@ -268,7 +268,7 @@ def solve(
         raise ValueError("Choose solver='direct' or 'krylov'.")
     base = self.base
     base._check_case(case)
-    if case.delta_temperature and any(b.section.thermal is None for b in self.regions.values()):
+    if case.delta_temperature and any(b.wall.thermal is None for b in self.regions.values()):
         raise ValueError("All land sections need thermal expansion for delta_temperature.")
     loads = tuple(loads)
     if self.enrichment == "auto" and any(getattr(a, "pattern", None) for a in loads):

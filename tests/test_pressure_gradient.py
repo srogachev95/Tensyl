@@ -43,8 +43,8 @@ def test_eccentric_face_of_a_moving_bulged_cylinder_by_disks():
 
 def tube():
     pytest.importorskip("numba")
-    skin = ts.prepare(ts.Skin(thickness=0.004, material=ts.IsotropicMaterial(70e9, 0.3)))
-    shell = ts.Shell(surface=ts.Cylinder(1, 3), section=skin, elements=16)
+    skin = ts.Wall(ts.Sheet(0.004, ts.IsotropicMaterial(70000000000.0, 0.3)))
+    shell = ts.Shell(surface=ts.Cylinder(1, 3), wall=skin, elements=16)
     return ts.Assembly({"tube": shell}, pressure_offset=-0.002).prepare(
         start=ts.Edge.clamped(), end=ts.Edge(radial=True, circumferential=True, rotation=True)
     )
@@ -80,8 +80,8 @@ def test_first_moment_reciprocity_and_net_reaction():
         (value(10) - value(-10)) / 20, rel=1e-7
     )
     # A mixed batch exercises the same gradient in the modal polynomial.
-    skin = model.assembly.parts["tube"].section.wall
-    trade = model.designs({"tube": ts.SkinSweep(skin, thickness=[0.004])})
+    skin = model.assembly.parts["tube"].wall
+    trade = model.sweep({"tube": skin.resize(skin_thickness=[0.004])})
     other = ts.Case(name="suction", caps=True, pressure_gradient=-25000)
     out = trade.solve(
         [LOAD, other, replace(LOAD, name="uniform", pressure_gradient=0)],

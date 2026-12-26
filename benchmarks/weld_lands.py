@@ -37,7 +37,7 @@ def drawing(
     """Use every trial order, including those that break the sixfold symmetry."""
     base = model(design, side, elements=elements, ends=ends)
     stock = land(DIMENSIONS[design - 1][0], side, thickness=thickness, eccentricity=eccentricity)
-    seam = ts.Land(section=stock, count=6, width=width)
+    seam = ts.Land(wall=stock, count=6, width=width)
     return base.with_regions({"wall": (seam,)}).fourier(orders=range(0, order + 1, 6))
 
 

@@ -31,7 +31,7 @@ ORDERS = tuple(range(61))
 def land(gauge, side, *, thickness=0.325, eccentricity=0.0):
     """0.325 in land, flush with the smooth face. See sections 2 and 6."""
     offset = (thickness - gauge) * (0.5 - eccentricity) * (1 if side == "inward" else -1)
-    return ts.prepare(ts.Skin(material=METAL, thickness=thickness, offset=-offset))
+    return ts.Wall(ts.Sheet(thickness, METAL), offset=-offset)
 
 
 def model(design, side, *, elements=90, ends=False, rotation=True):
@@ -41,23 +41,23 @@ def model(design, side, *, elements=90, ends=False, rotation=True):
     weld lands and discrete ribs as well in the detailed comparison.
     """
     t, h, p, q = DIMENSIONS[design - 1]
-    wall = ts.Orthogrid(
-        skin_thickness=t,
+    wall = ts.orthogrid(
+        skin=t,
         total_height=h,
         material=METAL,
         side=side,
-        stringers=ts.Ribs(width=t, pitch=q),
-        rings=ts.Ribs(width=t, pitch=p),
+        stringers=ts.Rib(width=t, pitch=q),
+        rings=ts.Rib(width=t, pitch=p),
     )
     radius = 108.0 - t / 2
     panel = ts.Shell(
         surface=ts.Cylinder(radius, 158 if ends else 162),
-        section=ts.prepare(wall),
+        wall=wall,
         elements=elements,
     )
     if ends:
         band = ts.Shell(
-            surface=ts.Cylinder(radius, 2), section=land(t, side), elements=max(4, elements // 36)
+            surface=ts.Cylinder(radius, 2), wall=land(t, side), elements=max(4, elements // 36)
         )
         parts = {"left": band, "wall": panel, "right": band}
     else:

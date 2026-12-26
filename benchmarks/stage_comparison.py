@@ -6,11 +6,11 @@ import tensyl as ts
 
 
 def solve(n):
-    skin = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3)))
+    skin = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.3)))
     clamp = ts.Edge.clamped()
 
     def shell(surface, elements=n):
-        return ts.Shell(surface=surface, section=skin, elements=elements)
+        return ts.Shell(surface=surface, wall=skin, elements=elements)
 
     b = ts.Assembly({"b": shell(ts.Cylinder(1.0, 2.0))}, rings={})
     m = b.prepare(supports={"b.start": clamp, "b.end": ts.Edge()})

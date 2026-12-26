@@ -11,14 +11,14 @@ pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 
 AL = ts.IsotropicMaterial(70e9, 0.33, density=2700.0, alpha=23e-6)
-SKIN = ts.Skin(thickness=0.003, material=AL)
-GRID = ts.Orthogrid(
-    skin_thickness=0.002,
+SKIN = ts.Wall(ts.Sheet(0.003, AL))
+GRID = ts.orthogrid(
+    skin=0.002,
     total_height=0.027,
     material=AL,
     side="inward",
-    stringers=ts.Ribs(width=0.002, pitch=0.1),
-    rings=ts.Ribs(width=0.002, pitch=0.15),
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
 )
 CASE = ts.Case(name="run", pressure=80000.0, caps=True, axial_force=-1.0e5, delta_temperature=-20.0)
 P = {
@@ -36,8 +36,8 @@ P = {
 def fixture():
     return ts.Assembly(
         {
-            "base": ts.Shell(surface=ts.Cylinder(1.5, 1.0), section=ts.prepare(SKIN), elements=12),
-            "tube": ts.Shell(surface=ts.Cylinder(1.5, 2.0), section=ts.prepare(GRID), elements=20),
+            "base": ts.Shell(surface=ts.Cylinder(1.5, 1.0), wall=SKIN, elements=12),
+            "tube": ts.Shell(surface=ts.Cylinder(1.5, 2.0), wall=GRID, elements=20),
         }
     ).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 
@@ -70,7 +70,7 @@ def test_all_drawing_and_load_directions_against_complete_resolves(coupled):
     assert isinstance(g.table(), pl.DataFrame)
     assert g.table().height == len(keys) * len(P)
     assert not g.jacobian.flags.writeable and not g.inputs.flags.writeable
-    reference = np.where(g.inputs == 0, SKIN.thickness, g.inputs)
+    reference = np.where(g.inputs == 0, SKIN.dimensions["skin_thickness"], g.inputs)
     scale = reference[None, :] / g.values[:, None]
     np.testing.assert_allclose(other.jacobian * scale, g.jacobian * scale, rtol=1e-8, atol=1.0e-8)
 
@@ -97,9 +97,9 @@ def test_extension_lift_and_exact_strain_response(geometry):
     t = 0.003
     length = 1.9
     material = ts.IsotropicMaterial(70e9, 0.0)
-    section = ts.prepare(ts.Skin(thickness=t, material=material))
+    section = ts.Wall(ts.Sheet(t, material))
     model = ts.Assembly(
-        {"b": ts.Shell(surface=ts.Cylinder(0.75, length), section=section, elements=8)}
+        {"b": ts.Shell(surface=ts.Cylinder(0.75, length), wall=section, elements=8)}
     ).prepare(start=ts.Edge.clamped(), end=ts.Edge(axial=True))
     delta = 0.002
     case = ts.Case(name="stretch", extension=delta)
@@ -110,7 +110,7 @@ def test_extension_lift_and_exact_strain_response(geometry):
             "s": ts.Probe("b", "strain11", u=0.7),
             "n": ts.Probe("b", "N11", u=0.15),
         }
-        g = r.linearize(probes, wrt=["extension", "b.thickness"])
+        g = r.linearize(probes, wrt=["extension", "b.skin_thickness"])
         assert g.method == "direct"
         strain = delta / length
         de = 1 / length
@@ -126,9 +126,7 @@ def test_extension_lift_and_exact_strain_response(geometry):
 
 
 def test_sphere_pole_and_coupled_ties():
-    sphere = ts.Assembly(
-        {"s": ts.Shell(surface=ts.Sphere(1.4), section=ts.prepare(SKIN), elements=12)}
-    ).prepare()
+    sphere = ts.Assembly({"s": ts.Shell(surface=ts.Sphere(1.4), wall=SKIN, elements=12)}).prepare()
     case = ts.Case(name="pressure", pressure=2.0e4)
     p = {"k": ts.Probe("s", "curvature22", u=0.0), "e": ts.Probe("s", "strain22", u=1.0)}
     g = sphere.solve(case).linearize(p, wrt="pressure")
@@ -142,7 +140,7 @@ def test_sphere_pole_and_coupled_ties():
     # real phases of the pole tie in the angular projection.
     cap = ts.Shell(
         surface=ts.EllipsoidalHead(radius=1.4, depth=1.4, end="start"),
-        section=ts.prepare(SKIN),
+        wall=SKIN,
         elements=10,
     )
     pair = ts.Assembly(

@@ -7,18 +7,16 @@ import tensyl as ts
 
 pytest.importorskip("numba")
 AL = ts.IsotropicMaterial(70e9, 0.33, density=2700, alpha=23.0e-6)
-GRID = ts.prepare(
-    ts.Orthogrid(
-        material=AL,
-        skin_thickness=0.003,
-        total_height=0.022,
-        side="inward",
-        stringers=ts.Ribs(width=0.003, pitch=0.1),
-        rings=ts.Ribs(width=0.003, pitch=0.15),
-    )
+GRID = ts.orthogrid(
+    material=AL,
+    skin=0.003,
+    total_height=0.022,
+    side="inward",
+    stringers=ts.Rib(width=0.003, pitch=0.1),
+    rings=ts.Rib(width=0.003, pitch=0.15),
 )
-SHEET = ts.prepare(ts.Skin(material=AL, thickness=0.006, offset=-0.0015))
-LAND = ts.Land(section=SHEET, width=0.12, angle=0.13, count=3)
+SHEET = ts.Wall(ts.Sheet(0.006, AL), offset=-0.0015)
+LAND = ts.Land(wall=SHEET, width=0.12, angle=0.13, count=3)
 FILL = ts.Case(name="filled", pressure=30000, caps=True, delta_temperature=-15, axial_force=-20000)
 RING = ts.RingLoad(order=2, cosine=(0, 820, 0), sine=(0, 40, 300), at=ts.Joint("a", "b"))
 
@@ -26,8 +24,8 @@ RING = ts.RingLoad(order=2, cosine=(0, 820, 0), sine=(0, 40, 300), at=ts.Joint("
 def model():
     base = ts.Assembly(
         {
-            "a": ts.Shell(surface=ts.Cylinder(1.5, 1), section=SHEET, elements=6),
-            "b": ts.Shell(surface=ts.Cylinder(1.5, 3), section=GRID, elements=12),
+            "a": ts.Shell(surface=ts.Cylinder(1.5, 1), wall=SHEET, elements=6),
+            "b": ts.Shell(surface=ts.Cylinder(1.5, 3), wall=GRID, elements=12),
         }
     ).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     return base.with_regions({"b": (LAND,)}).fourier(orders=range(6))
@@ -78,12 +76,12 @@ def test_pole_ties_and_full_uncached_direction(monkeypatch):
 
     monkeypatch.setattr(tangent_action, "_MAX_BYTES", 0)
     nose = ts.Shell(
-        surface=ts.EllipsoidalHead(radius=1.5, depth=1.0, end="start"), section=SHEET, elements=12
+        surface=ts.EllipsoidalHead(radius=1.5, depth=1.0, end="start"), wall=SHEET, elements=12
     )
     base = ts.Assembly({"nose": nose}).prepare(
         end=ts.Edge(axial=True, rotation=True, circumferential=True)
     )
-    shell = base.with_regions({"nose": (ts.Land(section=GRID, span=0.16, count=2),)}).fourier(
+    shell = base.with_regions({"nose": (ts.Land(wall=GRID, span=0.16, count=2),)}).fourier(
         orders=range(4)
     )
     case = ts.Case(name="cap", pressure=5000, caps=True)
@@ -111,7 +109,7 @@ def test_sampled_instability_uses_the_same_wider_trial_space(monkeypatch):
     monkeypatch.setattr(CoupledTangent, "minimum", measure)
     tube = ts.Shell(
         surface=ts.Cylinder(2.0, 16.0),
-        section=ts.prepare(ts.Skin(material=AL, thickness=0.01)),
+        wall=ts.Wall(ts.Sheet(0.01, AL)),
         elements=12,
     )
     shell = (
@@ -173,7 +171,7 @@ def test_automatic_noncyclic_screen_counts_samples_without_solving_their_modes(m
         return minimum(self, **options)
 
     monkeypatch.setattr(CoupledTangent, "minimum", measure)
-    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), section=SHEET, elements=4)
+    tube = ts.Shell(surface=ts.Cylinder(1.0, 2.0), wall=SHEET, elements=4)
     base = ts.Assembly({"wall": tube}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     load = ts.Case(name="compression", axial_force=-1e5)
     bias = ts.Case(name="bias")
@@ -197,8 +195,8 @@ def test_automatic_noncyclic_screen_counts_samples_without_solving_their_modes(m
     assert len(result.samples) == result.sample_count == 5
     assert len(solves) == 6
     solves.clear()
-    assert isinstance(SHEET.wall, ts.Skin)
-    sweep = base.designs({"wall": ts.SkinSweep(SHEET.wall, thickness=[0.006])})
+    assert isinstance(SHEET, ts.Wall)
+    sweep = base.sweep({"wall": SHEET.resize(skin_thickness=[0.006])})
     out = sweep.progressive(
         bias, test=load, levels=[control], loads={"bias": [preload]}, intervals=2, required=0.5
     )

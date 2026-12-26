@@ -52,7 +52,7 @@ class System:
             trial = System(replace(self.state, model=model))
             trial.base._check_case(trial.state.case)
             if self.state.case.delta_temperature and any(
-                land.section.thermal is None for land in trial.lands.values()
+                land.wall.thermal is None for land in trial.lands.values()
             ):
                 raise ValueError("Supply land thermal expansion on both neighboring drawings.")
             yield trial
@@ -234,7 +234,7 @@ class System:
             "delta_temperature",
         ):
             if name == "delta_temperature" and any(
-                land.section.thermal is None for land in self.lands.values()
+                land.wall.thermal is None for land in self.lands.values()
             ):
                 continue
             try:

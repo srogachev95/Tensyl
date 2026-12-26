@@ -6,16 +6,20 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.drawing.lands import tiled, tiles
 from tensyl.shells.element import harmonics
 from tensyl.shells.element.harmonics import basis
 from tensyl.shells.element.kinematics import volume_moments
 from tensyl.shells.element.mesh import interpolate
-from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, strain_resolution
+from tensyl.shells.results.resolution import (
+    DEFAULT_THRESHOLDS,
+    Resolution,
+    SpacingLimits,
+    strain_resolution,
+)
 from tensyl.shells.results.solution import ShellState, axis_strain
 from tensyl.shells.system.angular import side_angles
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 if TYPE_CHECKING:
     import polars as pl
@@ -242,9 +246,9 @@ class FieldQueries:
         base = base_model(self)
         model = self.model
         e = np.arange(shell.elements)
-        section = shell.section
+        section = shell.wall
         if shell.regions:
-            sections = {"acreage": section, **{b.name: b.section for b in shell.regions}}
+            sections = {"acreage": section, **{b.name: b.wall for b in shell.regions}}
             if region not in sections:
                 raise ValueError(
                     f"Choose region='land' or 'acreage' or a named region from {tuple(sections)}."
@@ -308,7 +312,7 @@ class FieldQueries:
                 "total"
             ]
         return ShellState(
-            state.section,
+            state.wall,
             state.strain,
             state.curvature,
             state.membrane_force,
@@ -329,7 +333,7 @@ class FieldQueries:
         *,
         samples_per_element: int = 4,
         angles: int | None = None,
-        thresholds: ValidityThresholds = DEFAULT_THRESHOLDS,
+        thresholds: SpacingLimits = DEFAULT_THRESHOLDS,
     ) -> tuple[Resolution, ...]:
         """Compare directional strain variation to grid spacing on each part."""
         return strain_resolution(self, samples_per_element, angles, thresholds)

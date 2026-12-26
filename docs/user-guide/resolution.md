@@ -67,18 +67,19 @@ sampled absolute principal curvature in that direction. The height check
 uses the larger of the two curvatures.
 
 An orthogrid uses ring pitch along the meridian and stringer pitch around
-the hoop. Other drawings use the projected spans of the cell parallelogram
-or the largest available family spacing. These spans can be conservative
-for a skew cell. Supply `ValidityContext(pitch=...)` when preparing the
-section to use a specific length for both directions. `pitch_source`
-records that choice. A continuous physical skin needs no pitch check.
+the hoop. A rib at angle $\theta$ and normal pitch $p$ repeats at
+$p/|\sin\theta|$ along the meridian and $p/|\cos\theta|$ along
+the hoop. Ignore directions parallel to the rib and take the largest
+repeat in each direction. For a supplied section give the two values
+as `pitch=(meridional, hoop)` when known. A continuous skin needs no
+pitch check.
 An imported stiffness of unknown construction keeps the missing inputs
 visible in `findings`.
 
 A peak within one meridional pitch of a cut or a step in ABD calls for
 a closer look at load introduction. The one-pitch distance is a screening
 choice. The actual influence of a boundary can extend farther. Use
-`thresholds=ts.ValidityThresholds(...)` to change the ratio warnings.
+`thresholds=ts.SpacingLimits(...)` to change the ratio warnings.
 An empty finding list does not establish local strength or stability.
 
 ## How fast does the strain change under load?

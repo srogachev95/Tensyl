@@ -12,7 +12,7 @@ from tensyl.shells.analysis._probe_gradient import ring_reading
 from tensyl.shells.analysis.sensitivity import Linearization, direction
 from tensyl.shells.drawing.fluids import Pressure
 from tensyl.shells.results.probe import Probe
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 
 def _trial(state, model, q):

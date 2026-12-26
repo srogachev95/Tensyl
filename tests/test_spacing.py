@@ -13,8 +13,8 @@ pytest.importorskip("numba")
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "docs/examples/scripts/sensitivity.py"
 AL = ts.IsotropicMaterial(70e9, 0.3, density=2700)
-SKIN = ts.Skin(thickness=0.005, material=AL)
-PART = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(SKIN), elements=64)
+SKIN = ts.Wall(ts.Sheet(0.005, AL))
+PART = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=SKIN, elements=64)
 
 
 @pytest.mark.parametrize("choice", ["start", "end", "both", None])
@@ -34,7 +34,7 @@ def test_nested_intervals_and_physical_wave_derivatives(choice):
     q = np.zeros((m.size, 1), complex)
     q[2::6, 0] = np.sin(np.pi * x)
     q[3::6, 0] = np.pi * np.cos(np.pi * x)
-    (report,) = mode_resolution(m, [4], q, ts.ValidityThresholds())
+    (report,) = mode_resolution(m, [4], q, ts.SpacingLimits())
     # The imposed field has two full sine waves in 4 m. A finer
     # mesh at one end must not rescale the physical wavelength.
     assert report.variation is not None
@@ -62,7 +62,7 @@ def test_curved_output_and_one_sided_queries_agree_at_graded_station():
         np.testing.assert_allclose(point.curvature, field.curvature[k, j, 0], rtol=1e-9, atol=1e-13)
     targets = {side: ts.Probe("head", "curvature11", u=u, side=side) for side in ("left", "right")}
     assert abs(targets["left"](state) - targets["right"](state)) > 1e-10
-    table = model.designs({"head": ts.SkinSweep(SKIN, thickness=[0.005, 0.004])}).solve(
+    table = model.sweep({"head": SKIN.resize(skin_thickness=[0.005, 0.004])}).solve(
         case, probes=targets, orders=range(5), size=2
     )
     for key, probe in targets.items():
@@ -83,7 +83,7 @@ def test_clustering_resolves_a_boundary_gradient_with_fewer_elements():
     def gradient(model):
         state = model.solve(setup["case"])
         return state.linearize(
-            {"tip": setup["targets"]["tip"]}, wrt="tube.total_height"
+            {"tip": setup["targets"]["tip"]}, wrt="tube.web_height"
         ).jacobian.item()
 
     uniform = gradient(m)

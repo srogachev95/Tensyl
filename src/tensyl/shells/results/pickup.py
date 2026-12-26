@@ -12,18 +12,18 @@ from scipy.special import roots_legendre
 from tensyl.shells.drawing.lands import arcs
 from tensyl.shells.element import harmonics
 from tensyl.shells.results.solution import station
-from tensyl.walls.state import _real
+from tensyl.wall.state import _real
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
     from tensyl.shells.solution import Solution
-    from tensyl.walls.section import PreparedSection
+    from tensyl.wall import Section
 
 
 def _mean(
     state: Solution,
-    section: PreparedSection,
+    section: Section,
     value: np.ndarray,
     ref: np.ndarray,
     center: np.ndarray,
@@ -40,7 +40,7 @@ def _mean(
     if state.case.delta_temperature:
         if section.thermal is None:
             raise ValueError("Supply expansion for each section in a thermal case.")
-        load -= section.thermal.equivalent_load(state.case.delta_temperature)[0]
+        load -= section.thermal[0] * state.case.delta_temperature
     return load @ (0.5 * w), np.max(abs(load), axis=-1)
 
 
@@ -83,9 +83,9 @@ def pickup(
             key = band.name, j if by_land else None
             stats = groups.setdefault(key, np.zeros(6))
             for k, section, c, width in (
-                (0, band.section, center, end - start),
-                (1, shell.section, start - left / 2, left),
-                (1, shell.section, end + right / 2, right),
+                (0, band.wall, center, end - start),
+                (1, shell.wall, start - left / 2, left),
+                (1, shell.wall, end + right / 2, right),
             ):
                 if width <= 1e-14:
                     continue

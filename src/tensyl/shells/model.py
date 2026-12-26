@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import replace
 from types import MappingProxyType
@@ -27,14 +27,13 @@ from tensyl.shells.element.mesh import discretize, section_data
 from tensyl.shells.solution import Solution
 from tensyl.shells.solve.newton import iterate
 from tensyl.shells.system.band import Band
-from tensyl.walls.section import PreparedSection
-from tensyl.walls.state import _readonly
+from tensyl.wall import Section, Wall
+from tensyl.wall.state import _readonly
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis.continuation import EquilibriumPath
     from tensyl.shells.assembly import Assembly
     from tensyl.shells.drawing.lands import Land
-    from tensyl.walls.population import Population
 
 
 def _restraints(mesh, start: Edge | None, end: Edge | None, supports):
@@ -286,7 +285,7 @@ class Model:
             return self._on_base(self.base.resize(dimensions))
         return resize(self, dimensions)
 
-    def with_sections(self, sections: Mapping[str, PreparedSection]) -> Model:
+    def with_walls(self, sections: Mapping[str, Section]) -> Model:
         """Return an independent model on the same meridian, restraints and quadrature.
 
         Only the named sections change. The physical datum remains at the same
@@ -294,16 +293,16 @@ class Model:
         carry over. Geometry interpolation and the assembly indices are shared.
         """
         if self.is_graph:
-            return stage.with_sections(self, sections)
+            return stage.with_walls(self, sections)
         if self.coupled:
-            return self._on_base(self.base.with_sections(sections))
+            return self._on_base(self.base.with_walls(sections))
         if not sections:
             raise ValueError("Specify at least one named section to replace.")
         parts = dict(self.assembly.parts)
         for name, section in sections.items():
             if name not in parts:
                 raise KeyError(f"Unknown part {name!r}. Choose from {tuple(parts)}.")
-            parts[name] = replace(parts[name], section=section)
+            parts[name] = replace(parts[name], wall=section)
         assembly = replace(self.assembly, parts=parts)
         abd, thermal, has_thermal = section_data(assembly)
         model = copy(self)
@@ -336,7 +335,7 @@ class Model:
         model._linear = None
         return model
 
-    def designs(self, parts: Mapping[str, Population]):
+    def sweep(self, parts: Mapping[str, Wall | Sequence[Section] | np.ndarray]):
         """Broadcast design axes across named parts while retaining this meridian."""
         if self.coupled:
             raise ValueError("Prepare design populations before selecting Fourier orders.")

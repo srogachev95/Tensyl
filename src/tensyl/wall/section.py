@@ -6,7 +6,7 @@ import numpy as np
 
 from tensyl.core._validation import optional_nonnegative_number, positive_number
 
-from .state import SectionState, _components, _real
+from .state import MissingFeature, SectionState, _components, _real
 
 
 def readonly(a):
@@ -45,6 +45,16 @@ class Section:
             height=None if height is None else positive_number(height, name="height"),
             areal_mass=optional_nonnegative_number(areal_mass, name="areal_mass"),
         )
+
+    @property
+    def dimensions(self):
+        return self.__dict__.get("_dimensions", {})
+
+    def resize(self, **dims):
+        raise MissingFeature("Resizing requires a wall drawing.")
+
+    def derivatives(self):
+        raise MissingFeature("Derivatives require a wall drawing.")
 
     def __setattr__(self, key, value):
         raise AttributeError("Sections are immutable.")

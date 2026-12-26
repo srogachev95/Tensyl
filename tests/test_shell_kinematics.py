@@ -57,17 +57,17 @@ def test_axisymmetric_tangent_including_pressure_and_thermal_load():
     from tensyl.shells.element.kernel import derivatives, residual
     from tensyl.shells.element.mesh import discretize
 
-    wall = ts.Orthogrid(
-        skin_thickness=0.02,
+    wall = ts.orthogrid(
+        skin=0.02,
         total_height=0.08,
-        rings=ts.Ribs(width=0.005, pitch=0.15),
-        stringers=ts.Ribs(width=0.007, pitch=0.12),
-        material=ts.IsotropicMaterial(70e9, 0.33, alpha=23e-6),
+        rings=ts.Rib(width=0.005, pitch=0.15),
+        stringers=ts.Rib(width=0.007, pitch=0.12),
+        material=ts.IsotropicMaterial(70000000000.0, 0.33, alpha=2.3e-05),
         side="inward",
     )
     shell = ts.Shell(
         surface=ts.EllipsoidalHead(radius=1.0, depth=0.5, end="end", cut_radius=0.15),
-        section=ts.prepare(wall),
+        wall=wall,
         elements=6,
     )
     mesh = discretize(ts.Assembly({"head": shell}), 5)
@@ -95,11 +95,11 @@ def test_hermite_patch_tracks_distance_with_unequal_element_lengths():
     pytest.importorskip("scipy")
     from tensyl.shells.element.mesh import discretize
 
-    s = ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(1.0e9, 0.2)))
+    s = ts.Wall(ts.Sheet(0.002, ts.IsotropicMaterial(1000000000.0, 0.2)))
     model = ts.Assembly(
         {
-            "a": ts.Shell(surface=ts.Cylinder(2.0, 0.5), section=s, elements=3),
-            "b": ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=s, elements=5),
+            "a": ts.Shell(surface=ts.Cylinder(2.0, 0.5), wall=s, elements=3),
+            "b": ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=s, elements=5),
         }
     )
     mesh = discretize(model, 5)

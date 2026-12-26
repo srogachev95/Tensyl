@@ -42,8 +42,8 @@ def targets(count=4):
 def population(n=16):
     drawing = study.prepare(study.parse(study.example("tank")))
     model = drawing.base.remesh(elements={"aft": n, "barrel": 2 * n, "forward": n})
-    shell = drawing.sections["grid"].wall
-    skin = drawing.sections["sheet"].wall
+    shell = drawing.sections["grid"]
+    skin = drawing.sections["sheet"]
     head, t, h, strings, bays = (
         x.ravel()
         for x in np.meshgrid(
@@ -55,15 +55,14 @@ def population(n=16):
             indexing="ij",
         )
     )
-    heads = ts.SkinSweep(skin, thickness=head)
-    barrels = ts.OrthogridSweep(
-        shell,
+    heads = skin.resize(skin_thickness=head)
+    barrels = shell.resize(
         skin_thickness=t,
-        total_height=h,
         stringer_pitch=2 * np.pi * 1.5 / strings,
         ring_pitch=4 / bays,
+        web_height=np.asarray(h) - np.asarray(t),
     )
-    trade = model.designs({"aft": heads, "forward": heads, "barrel": barrels})
+    trade = model.sweep({"aft": heads, "forward": heads, "barrel": barrels})
     buildable = (
         ((h - t) <= 14 * 0.002 + 1e-15) & (abs(head - t) <= 0.001 + 1e-15) & (strings % 6 == 0)
     )
@@ -252,12 +251,12 @@ def export(output, trade, record):
 def refine(model):
     """Local sizing in mm at fixed counts. Hold both heads to one gauge."""
     variables = (
-        "aft.thickness",
-        "forward.thickness",
+        "aft.skin_thickness",
+        "forward.skin_thickness",
         "barrel.skin_thickness",
-        "barrel.total_height",
+        "barrel.web_height",
     )
-    map_to_wall = 1.0e-3 * np.array([[1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    map_to_wall = 1.0e-3 * np.array([[1, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 1]])
 
     def change(x):
         return model.resize(dict(zip(variables, map_to_wall @ x, strict=True)))
@@ -299,6 +298,7 @@ def refine(model):
         return (mass / 500, df / 500), inequalities, gradient
 
     start = np.array([model.dimensions[k] for k in variables[1:]]) * 1000
+    start[2] += start[1]  # Optimize stock height, while the wall stores web height.
     result = minimize(
         lambda x: evaluate(tuple(x))[0],
         start,

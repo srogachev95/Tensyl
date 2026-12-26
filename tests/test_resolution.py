@@ -11,23 +11,23 @@ pytest.importorskip("numba")
 from tensyl.shells.results.resolution import mode_resolution
 
 AL = ts.IsotropicMaterial(70e9, 0.3, density=2700, alpha=23e-6)
-WALL = ts.Orthogrid(
-    skin_thickness=0.002,
+WALL = ts.orthogrid(
+    skin=0.002,
     total_height=0.017,
     material=AL,
     side="inward",
-    stringers=ts.Ribs(width=0.003, pitch=0.13),
-    rings=ts.Ribs(width=0.002, pitch=0.22),
+    stringers=ts.Rib(width=0.003, pitch=0.13),
+    rings=ts.Rib(width=0.002, pitch=0.22),
 )
 
 
 def tube(section, n=64):
-    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=section, elements=n)
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=section, elements=n)
     return ts.Assembly({"tube": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 
 
 def test_prescribed_cylinder_waves_and_fourier_phase_weight():
-    m = tube(ts.prepare(WALL))._mesh
+    m = tube(WALL)._mesh
     amplitudes = np.array([2.0, 1.0 - 1j, 3.0j])
     orders = (0, 4, 11)
     q = np.zeros((m.size, 3), dtype=complex)
@@ -36,7 +36,7 @@ def test_prescribed_cylinder_waves_and_fourier_phase_weight():
     # interpolation reproduces the continuous RMS slope to < 1 ppm.
     q[2::6] = np.sin(np.pi * x)[:, None] * amplitudes
     q[3::6] = np.pi * np.cos(np.pi * x)[:, None] * amplitudes
-    (a,) = mode_resolution(m, orders, q, ts.ValidityThresholds())
+    (a,) = mode_resolution(m, orders, q, ts.SpacingLimits())
     assert a.part == "tube" and a.participation == pytest.approx(1.0)
     assert a.pitch == (0.22, 0.13)
     assert a.h_over_R == pytest.approx(0.017 / 2)
@@ -53,42 +53,40 @@ def test_prescribed_cylinder_waves_and_fourier_phase_weight():
         "hoop_pitch_over_half_wave",
     }
     (b,) = mode_resolution(
-        m, orders, q * 1e-8, ts.ValidityThresholds(p_over_R=0.1, p_over_L_response=0.25)
+        m, orders, q * 1e-8, ts.SpacingLimits(p_over_R=0.1, p_over_L_response=0.25)
     )
     assert not b.needs_review
     assert b.half_wave == pytest.approx(a.half_wave)
 
 
 def test_coefficient_only_wall_keeps_unknowns_and_zero_motion_visible():
-    raw = ts.ABDStiffness.from_tangent(ts.isotropic_plate(AL, 0.003).C8)
-    m = tube(ts.prepare(raw))._mesh
+    raw = ts.Section(ts.Wall(ts.Sheet(0.003, AL)).abd)
+    m = tube(raw)._mesh
     q = np.zeros((m.size, 1))
     with pytest.raises(ValueError, match="no displacement"):
-        mode_resolution(m, [0], q, ts.ValidityThresholds())
+        mode_resolution(m, [0], q, ts.SpacingLimits())
     q[::6, 0] = m.nodes[:, 0]
-    (report,) = mode_resolution(m, [0], q, ts.ValidityThresholds())
+    (report,) = mode_resolution(m, [0], q, ts.SpacingLimits())
     assert report.p_over_response is None
     assert report.half_wave is not None and np.isinf(report.half_wave[1])
     assert set(report.findings) == {"pitch_unknown", "height_unknown"}
-    drawing = tube(
-        ts.prepare(raw, context=ts.ValidityContext(pitch=0.2, characteristic_height=0.01))
-    )._mesh
-    (known,) = mode_resolution(drawing, [0], q, ts.ValidityThresholds())
+    drawing = tube(ts.Section(raw.abd, pitch=(0.2, 0.2), height=0.01))._mesh
+    (known,) = mode_resolution(drawing, [0], q, ts.SpacingLimits())
     assert known.pitch == (0.2, 0.2) and known.height == 0.01
     assert known.p_over_response is not None and known.p_over_response[1] == 0.0
     assert "peak_near_cut" in known.findings
 
 
 def test_peak_at_grid_change_and_mode_localization():
-    part = ts.Shell(surface=ts.Cylinder(2.0, 2.0), section=ts.prepare(WALL), elements=20)
-    skin = ts.prepare(ts.Skin(thickness=0.003, material=AL))
-    model = ts.Assembly({"forward": part, "aft": replace(part, section=skin)}).prepare(
+    part = ts.Shell(surface=ts.Cylinder(2.0, 2.0), wall=WALL, elements=20)
+    skin = ts.Wall(ts.Sheet(0.003, AL))
+    model = ts.Assembly({"forward": part, "aft": replace(part, wall=skin)}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge()
     )
     m = model._mesh
     q = np.zeros((m.size, 1))
     q[m.translations[len(m.nodes) // 2, 1], 0] = 1
-    left, right = mode_resolution(m, [8], q, ts.ValidityThresholds())
+    left, right = mode_resolution(m, [8], q, ts.SpacingLimits())
     assert left.participation == pytest.approx(0.5)
     assert left.participation + right.participation == pytest.approx(1.0)
     assert left.peak_u is not None and left.peak_u > 0.95
@@ -97,6 +95,6 @@ def test_peak_at_grid_change_and_mode_localization():
     assert right.height == 0.003
     q[:] = 0
     q[m.translations[4, 1], 0] = 1
-    left, right = mode_resolution(m, [8], q, ts.ValidityThresholds())
+    left, right = mode_resolution(m, [8], q, ts.SpacingLimits())
     assert right.participation == 0 and right.half_wave is None
     assert right.findings == ("response_unresolved",)

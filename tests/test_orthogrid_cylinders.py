@@ -16,7 +16,7 @@ def test_design_one_axial_stiffness_and_linear_mode_pair():
     # NASA/TM-2010-216876, pp. 3–5. Section values are rounded to three
     # significant figures. Allow one unit in the final displayed place.
     model = CHECK["model"](1, "inward")
-    s = model.assembly.parts["wall"].section
+    s = model.assembly.parts["wall"].wall
     assert s.A[0, 0] == pytest.approx(1.67e6, abs=1e4)
     assert s.D[0, 0] - s.B[0, 0] ** 2 / s.A[0, 0] == pytest.approx(1.91e5, abs=1e3)
     value, orders, pair = CHECK["linear_reference"](model, pair=True)
@@ -52,7 +52,7 @@ def test_uniform_orthogrid_placements(side):
 def test_shifted_end_band_keeps_common_skin_datum():
     for side, sign in [("inward", -1), ("outward", 1)]:
         model = CHECK["model"](1, side, ends=True)
-        s = model.assembly.parts["left"].section
+        s = model.assembly.parts["left"].wall
         np.testing.assert_allclose(s.B, sign * (0.325 - 0.1) / 2 * s.A, rtol=5e-15)
         state = CHECK["updated"](model)
         assert state.order == 10
@@ -124,10 +124,9 @@ def test_selected_nasa_drawings_and_reflection(monkeypatch):
         assert stock.area(panel) == pytest.approx(6 * w * 162)
         g = CHECK["DIMENSIONS"][design - 1][0]
         z = (g - t) * (0.5 - ecc) * (1 if side == "inward" else -1)
-        np.testing.assert_allclose(stock.section.B, z * stock.section.A, atol=1e-8)
+        np.testing.assert_allclose(stock.wall.B, z * stock.wall.A, atol=1e-8)
         assert m.mass == pytest.approx(
-            panel.area * panel.section.areal_mass
-            + 6 * w * 162 * (0.098 * t - panel.section.areal_mass)
+            panel.area * panel.wall.areal_mass + 6 * w * 162 * (0.098 * t - panel.wall.areal_mass)
         )
 
 

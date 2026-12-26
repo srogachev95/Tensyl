@@ -71,7 +71,7 @@ def test_uniform_axial_response_and_prescribed_motion():
     metal = ts.IsotropicMaterial(70e9, 0.0, alpha=23e-6)
     tube = ts.Shell(
         surface=ts.Cylinder(2.0, 5.0),
-        section=ts.prepare(ts.Skin(material=metal, thickness=t)),
+        wall=ts.Wall(ts.Sheet(t, metal)),
         elements=8,
     )
     assembly = ts.Assembly({"tube": tube})
@@ -108,15 +108,13 @@ def test_uniform_axial_response_and_prescribed_motion():
 
 def test_coupled_thermal_pressure_dead_loads_and_multiple_sections():
     metal = ts.IsotropicMaterial(70e9, 0.3, alpha=23.0e-6)
-    sheet = ts.prepare(ts.Skin(material=metal, thickness=0.005))
-    strip = ts.prepare(
-        ts.Skin(material=replace(metal, alpha=19.0e-6), thickness=0.009, offset=-0.002)
-    )
-    shell = ts.Shell(surface=ts.Cylinder(1.5, 3.0), elements=6, section=sheet)
-    base = ts.Assembly({"a": shell, "b": replace(shell, section=strip)}).prepare(
+    sheet = ts.Wall(ts.Sheet(0.005, metal))
+    strip = ts.Wall(ts.Sheet(0.009, replace(metal, alpha=1.9e-05)), offset=-0.002)
+    shell = ts.Shell(surface=ts.Cylinder(1.5, 3.0), elements=6, wall=sheet)
+    base = ts.Assembly({"a": shell, "b": replace(shell, wall=strip)}).prepare(
         start=ts.Edge.clamped(), end=ts.Edge()
     )
-    m = base.with_regions({"a": (ts.Land(section=strip, count=3, width=0.05),)}).fourier(
+    m = base.with_regions({"a": (ts.Land(wall=strip, count=3, width=0.05),)}).fourier(
         orders=range(4)
     )
     preload = ts.Case(name="sealed", caps=True, pressure=40000, axial_force=3.0e5)
@@ -160,7 +158,7 @@ def test_coupled_search_uses_every_trial_order_and_both_sides_of_fold():
     shell = ts.Shell(
         surface=ts.SphericalCap(1.0, half_angle_rad=0.13),
         elements=16,
-        section=ts.prepare(ts.Skin(material=ts.IsotropicMaterial(70e9, 0.3), thickness=0.002)),
+        wall=ts.Wall(ts.Sheet(0.002, ts.IsotropicMaterial(70000000000.0, 0.3))),
     )
     base = ts.Assembly({"cap": shell}).prepare(end=ts.Edge.clamped())
     load = ts.Case(name="external", pressure=-336000, caps=True)

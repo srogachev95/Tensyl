@@ -10,17 +10,15 @@ import tensyl as ts
 pytest.importorskip("numba")
 
 METAL = ts.IsotropicMaterial(70e9, 0.33, density=2700, alpha=23e-6)
-PANEL = ts.prepare(
-    ts.Orthogrid(
-        material=METAL,
-        skin_thickness=0.002,
-        total_height=0.016,
-        stringers=ts.Ribs(width=0.002, pitch=0.08),
-        rings=ts.Ribs(width=0.003, pitch=0.1),
-        side="inward",
-    )
+PANEL = ts.orthogrid(
+    material=METAL,
+    skin=0.002,
+    total_height=0.016,
+    stringers=ts.Rib(width=0.002, pitch=0.08),
+    rings=ts.Rib(width=0.003, pitch=0.1),
+    side="inward",
 )
-WELD = ts.prepare(ts.Skin(thickness=0.004, material=replace(METAL, alpha=16e-6), offset=-0.001))
+WELD = ts.Wall(ts.Sheet(0.004, replace(METAL, alpha=1.6e-05)), offset=-0.001)
 CASE = ts.Case(name="heat", pressure=25000, caps=True, extension=-0.0002, delta_temperature=8.0)
 MOMENT = ts.RingLoad(order=2, cosine=(0, 1350, 50), sine=(0, 260, 0))
 PROBES = {
@@ -32,14 +30,14 @@ PROBES = {
 }
 
 
-def shell(*, cone=False, arc=False, section=WELD):
+def shell(*, cone=False, arc=False, wall=WELD):
     surface = ts.ConicalFrustum(1.0, 1.5, 2.0) if cone else ts.Cylinder(1.5, 2.0)
-    parts = {"wall": ts.Shell(surface=surface, section=PANEL, elements=8)}
+    parts = {"wall": ts.Shell(surface=surface, wall=PANEL, elements=8)}
     if not cone:
-        parts = {"foot": ts.Shell(surface=ts.Cylinder(1.5, 0.8), section=WELD, elements=4), **parts}
+        parts = {"foot": ts.Shell(surface=ts.Cylinder(1.5, 0.8), wall=WELD, elements=4), **parts}
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge(axial=True))
     band = ts.Land(
-        section=section,
+        wall=wall,
         count=4,
         angle=0.25,
         span=0.12 if arc else None,
@@ -78,7 +76,7 @@ def test_complete_rebuilds_with_heat_and_an_unsymmetric_load(geometry, cone, arc
         width,
         "wall.land.angle",
         "wall.land.offset",
-        "wall.land.thickness",
+        "wall.land.skin_thickness",
         "wall.skin_thickness",
         "wall.stringer_width",
         "pressure",
@@ -113,7 +111,7 @@ def test_edge_material_can_jump_but_the_fourier_displacement_is_continuous():
     both = {"panel": edge, "weld": replace(edge, region="land")}
     with pytest.raises(ValueError, match="moving land edge"):
         r.linearize(both)
-    g = r.linearize(both, wrt=("wall.skin_thickness", "wall.land.thickness"))
+    g = r.linearize(both, wrt=("wall.skin_thickness", "wall.land.skin_thickness"))
     assert g.direct[0, 1] == g.direct[1, 0] == 0
     assert g.values[0] != g.values[1]
     q = ts.Probe("wall", "radial", u=0.4, theta=theta)
@@ -122,13 +120,13 @@ def test_edge_material_can_jump_but_the_fourier_displacement_is_continuous():
 
 
 def test_same_section_has_no_width_or_rotation_effect():
-    model = shell(section=PANEL)
+    model = shell(wall=PANEL)
     r = model.solve(CASE)
     g = r.linearize({"v": PROBES["rim"]}, wrt=("wall.land.width", "wall.land.angle"))
     assert np.all(g.jacobian == 0)
-    opaque = ts.prepare(ts.isotropic_plate(replace(METAL, alpha=None), 0.004))
+    opaque = ts.Section(ts.Wall(ts.Sheet(0.004, METAL)).abd)
     assert opaque.thermal is None
-    state = shell(section=opaque).solve(replace(CASE, delta_temperature=0))
+    state = shell(wall=opaque).solve(replace(CASE, delta_temperature=0))
     with pytest.raises(ValueError, match="distinct variables"):
         state.linearize({"v": PROBES["rim"]}, wrt="delta_temperature")
     assert state.linearize({"v": PROBES["rim"]}, wrt="wall.land.width").jacobian[0, 0] != 0

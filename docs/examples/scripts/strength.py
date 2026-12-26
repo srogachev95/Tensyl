@@ -5,16 +5,16 @@ import polars as pl
 
 import tensyl as ts
 
-wall = ts.Orthogrid(
-    skin_thickness=0.002,
+wall = ts.orthogrid(
+    skin=0.002,
     total_height=0.027,
     side="inward",
-    stringers=ts.Ribs(width=0.002, pitch=0.100),
-    rings=ts.Ribs(width=0.002, pitch=0.150),
-    material=ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700, alpha=23e-6),
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
+    material=ts.IsotropicMaterial(E=70000000000.0, nu=0.33, density=2700, alpha=2.3e-05),
 )
-section = ts.prepare(wall)
-part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=section, elements=64)
+section = wall
+part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=section, elements=64)
 model = ts.Assembly({"barrel": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 lateral = model.fourier(orders=range(4))
 pressure = model.solve(ts.Case(name="fill", pressure=40000, caps=True))
@@ -33,7 +33,7 @@ print(critical)
 state = cases[critical["case"]].at(
     critical["part"], u=critical["u"], theta=critical["theta"], side=critical["side"]
 )
-stress = state.recover().axial_stress(member=critical["index"], fiber=critical["fiber"])
+stress = state.rib_stress()[critical["index"], int(critical["fiber"] == "outward")]
 np.testing.assert_allclose(stress, critical["value"], rtol=1e-10)
 print("Skin loads", state.load_split().skin)
 print("Resolution", side.resolution(samples_per_element=5, angles=96))

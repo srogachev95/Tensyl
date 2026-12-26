@@ -3,19 +3,19 @@
 import tensyl as ts
 
 metal = ts.IsotropicMaterial(E=70e9, nu=0.33, alpha=23e-6, density=2700)
-wall = ts.Orthogrid(
-    skin_thickness=0.002,
+wall = ts.orthogrid(
+    skin=0.002,
     total_height=0.027,
     side="inward",
     material=metal,
-    stringers=ts.Ribs(width=0.002, pitch=0.100),
-    rings=ts.Ribs(width=0.002, pitch=0.150),
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
 )
-base = ts.Skin(material=metal, thickness=0.003)
+base = ts.Wall(ts.Sheet(0.003, metal))
 model = ts.Assembly(
     {
-        "base": ts.Shell(surface=ts.Cylinder(1.5, 1.0), section=ts.prepare(base), elements=12),
-        "tube": ts.Shell(surface=ts.Cylinder(1.5, 2.0), section=ts.prepare(wall), elements=20),
+        "base": ts.Shell(surface=ts.Cylinder(1.5, 1.0), wall=base, elements=12),
+        "tube": ts.Shell(surface=ts.Cylinder(1.5, 2.0), wall=wall, elements=20),
     }
 ).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 case = ts.Case(

@@ -26,7 +26,7 @@ from tensyl.shells.system import action as tangent_action
 from tensyl.shells.system import families
 from tensyl.shells.system.angular import Angular
 from tensyl.shells.system.fourier import orders_tuple
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 dsbmv = get_blas_funcs("sbmv", dtype=float)
 

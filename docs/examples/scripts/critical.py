@@ -8,7 +8,7 @@ material = ts.IsotropicMaterial(E=70e9, nu=0.0)
 gauge = 0.003
 tube = ts.Shell(
     surface=ts.Cylinder(0.5, 1.0),
-    section=ts.prepare(ts.Skin(thickness=gauge, material=material)),
+    wall=ts.Wall(ts.Sheet(gauge, material)),
     elements=48,
 )
 model = ts.Assembly({"tube": tube}).prepare(
@@ -24,9 +24,11 @@ if __name__ == "__main__":
     check = model.buckling(
         compression, preload=pressure, orders=range(35), intervals=4, rtol=1.0e-7
     )
-    slopes = check.linearize(wrt=("tube.thickness", "preload.pressure", "increment.axial_force"))
+    slopes = check.linearize(
+        wrt=("tube.skin_thickness", "preload.pressure", "increment.axial_force")
+    )
     print(slopes.table())
     print(
         "Added compression magnitude per unit gauge",
-        -compression.axial_force * slopes.gradient["tube.thickness"],
+        -compression.axial_force * slopes.gradient["tube.skin_thickness"],
     )

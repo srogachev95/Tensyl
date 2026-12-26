@@ -28,7 +28,7 @@ from tensyl.shells.solve.continuation import border as _border
 from tensyl.shells.solve.continuation import correct
 from tensyl.shells.solve.newton import Equilibrium, controls
 from tensyl.shells.system.band import solve
-from tensyl.walls.state import _readonly
+from tensyl.wall.state import _readonly
 
 if TYPE_CHECKING:
     import polars as pl
@@ -169,7 +169,7 @@ class _Branch:
             self.layout = model._layout(end)
             self.band = self.layout.band
             if (increment.delta_temperature or preload.delta_temperature) and any(
-                s.section.thermal is None for s in model.regions.values()
+                s.wall.thermal is None for s in model.regions.values()
             ):
                 raise ValueError("Thermal loading needs expansion data on every land.")
         else:

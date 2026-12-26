@@ -42,8 +42,8 @@ def main():
                 preload=case,
                 preload_loads=loads,
             )
-    section = ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(70e9, 0.3)))
-    cap = ts.Shell(surface=ts.SphericalCap(1.0, 0.16), section=section, elements=16)
+    section = ts.Wall(ts.Sheet(0.002, ts.IsotropicMaterial(70000000000.0, 0.3)))
+    cap = ts.Shell(surface=ts.SphericalCap(1.0, 0.16), wall=section, elements=16)
     base = ts.Assembly({"cap": cap}, rings={}).prepare(supports={"cap.end": ts.Edge.clamped()})
     test = ts.DeltaPressure(
         target="cap", through=-4e5, ends={"cap.end": "wall_only"}, reaction="cap.end"

@@ -119,16 +119,16 @@ def edges(base, repeat, loads=(), *, owners=None):
     for (part, name), band in base.assembly.region_map.items():
         shell = base.assembly.parts[part]
         if (
-            np.array_equal(band.section.abd, shell.section.abd)
-            and band.section.areal_mass == shell.section.areal_mass
+            np.array_equal(band.wall.abd, shell.wall.abd)
+            and band.wall.areal_mass == shell.wall.areal_mass
             and (
-                band.section.thermal is shell.section.thermal
+                band.wall.thermal is shell.wall.thermal
                 or (
-                    band.section.thermal is not None
-                    and shell.section.thermal is not None
+                    band.wall.thermal is not None
+                    and shell.wall.thermal is not None
                     and np.array_equal(
-                        band.section.thermal.equivalent_load(1.0),
-                        shell.section.thermal.equivalent_load(1.0),
+                        band.wall.thermal,
+                        shell.wall.thermal,
                     )
                 )
             )

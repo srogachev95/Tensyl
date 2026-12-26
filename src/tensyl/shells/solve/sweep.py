@@ -64,7 +64,7 @@ def inputs(model, batch, cases) -> Inputs:
         else:
             abd[:, i] = m.abd[span.start]
             thermal[:, i] = m.thermal[span.start]
-            known = np.full(count, shell.section.thermal is not None)
+            known = np.full(count, shell.wall.thermal is not None)
         error[(error == "") & ~known & (delta != 0.0)] = f"{name}.missing_expansion"
     # Rejected section rows can contain infinities. Keep them out of
     # even the preliminary scaling calculations.

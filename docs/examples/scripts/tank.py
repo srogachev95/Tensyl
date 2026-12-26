@@ -1,23 +1,21 @@
 import tensyl as ts
 
 metal = ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700)
-skin = ts.prepare(ts.Skin(thickness=0.003, material=metal))
-grid = ts.prepare(
-    ts.Orthogrid(
-        skin_thickness=0.002,
-        total_height=0.027,
-        side="inward",
-        stringers=ts.Ribs(width=0.002, pitch=0.100),
-        rings=ts.Ribs(width=0.002, pitch=0.150),
-        material=metal,
-    )
+skin = ts.Wall(ts.Sheet(0.003, metal))
+grid = ts.orthogrid(
+    skin=0.002,
+    total_height=0.027,
+    side="inward",
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
+    material=metal,
 )
 
 
 def head(end):
     return ts.Shell(
         surface=ts.EllipsoidalHead(radius=1.5, depth=1.5, end=end),
-        section=skin,
+        wall=skin,
         elements=40,
         cluster="end" if end == "start" else "start",
     )
@@ -26,16 +24,14 @@ def head(end):
 tank = ts.Assembly(
     {
         "aft": head("start"),
-        "barrel": ts.Shell(
-            surface=ts.Cylinder(1.5, 4.0), section=grid, elements=80, cluster="both"
-        ),
+        "barrel": ts.Shell(surface=ts.Cylinder(1.5, 4.0), wall=grid, elements=80, cluster="both"),
         "forward": head("end"),
     }
 ).prepare()
 
 fill = tank.solve(ts.Case(name="fill", pressure=80000))
 center = fill.at("barrel", u=0.5)
-tip = center.recover().axial_stress(member="stringer", fiber="inward")
+tip = center.rib_stress()[0, 0]
 print("Hoop force per length", center.membrane_force[1])
 print("Stringer tip stress", tip)
 peaks = fill.strength()

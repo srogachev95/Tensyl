@@ -9,26 +9,26 @@ import tensyl as ts
 
 pytest.importorskip("numba")
 METAL = ts.IsotropicMaterial(70e9, 0.3, density=2700, alpha=23e-6)
-PANEL = ts.prepare(ts.Skin(thickness=0.002, material=METAL))
-WELD = ts.prepare(ts.Skin(thickness=0.004, material=METAL, offset=-0.001))
-BANDS = ts.Land(count=10, section=WELD, width=0.075)
+PANEL = ts.Wall(ts.Sheet(0.002, METAL))
+WELD = ts.Wall(ts.Sheet(0.004, METAL), offset=-0.001)
+BANDS = ts.Land(count=10, wall=WELD, width=0.075)
 FILL = ts.Case(name="fill", pressure=50000, caps=True)
 
 
 CYLINDER = ts.Cylinder(1.5, 4)
 
 
-def tube(*, section=PANEL, surface=CYLINDER, n=16):
-    shell = ts.Shell(surface=surface, section=section, elements=n)
+def tube(*, wall=PANEL, surface=CYLINDER, n=16):
+    shell = ts.Shell(surface=surface, wall=wall, elements=n)
     return ts.Assembly({"wall": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
 
 
 def test_two_thicknesses_under_equal_strain():
     metal = ts.IsotropicMaterial(70e9, 0, density=2700, alpha=23e-6)
-    sheet = ts.prepare(ts.Skin(thickness=0.002, material=metal))
-    weld = ts.prepare(ts.Skin(thickness=0.004, material=metal))
-    base = tube(section=sheet)
-    model = base.with_regions({"wall": (replace(BANDS, section=weld),)}).fourier(orders=[0, 10, 20])
+    sheet = ts.Wall(ts.Sheet(0.002, metal))
+    weld = ts.Wall(ts.Sheet(0.004, metal))
+    base = tube(wall=sheet)
+    model = base.with_regions({"wall": (replace(BANDS, wall=weld),)}).fourier(orders=[0, 10, 20])
     eps = 0.002
     temp = 18.0
     solution = model.solve(ts.Case(name="pull", extension=eps * 4))
@@ -81,12 +81,12 @@ def test_clocking_edge_limits_and_uniform_section_limit():
             rotated.amplitude(n) * np.exp(1j * n * 0.125), a.amplitude(n), rtol=1e-9, atol=1e-13
         )
     assert np.max(abs(a.amplitude(10))) > 1e-5
-    same = prep(replace(BANDS, section=PANEL)).solve(FILL)
+    same = prep(replace(BANDS, wall=PANEL)).solve(FILL)
     np.testing.assert_allclose(same.amplitude(0), base.solve(FILL).displacements, atol=1e-12)
     np.testing.assert_allclose(same.amplitude(10), 0, atol=1e-13)
     seam = a.at("wall", u=0.5, theta=0.025)
     other = a.at("wall", u=0.5, theta=0.025, region="acreage")
-    assert seam.section is WELD and other.section is PANEL
+    assert seam.wall is WELD and other.wall is PANEL
     np.testing.assert_array_equal(seam.strain, other.strain)
     assert abs(seam.membrane_force[0] - other.membrane_force[0]) > 100
     with pytest.raises(ValueError, match="outside"):
@@ -178,9 +178,9 @@ def test_full_sector_preserves_symmetry_breaking_work_and_imbalance():
 def test_bending_preserves_signed_patch_forces_and_flags_cancellation():
     # Identical wall everywhere gives a pure cosine in linear bending.
     # Integrate it over four offset bands by hand.
-    part = ts.Shell(surface=CYLINDER, section=PANEL, elements=12)
+    part = ts.Shell(surface=CYLINDER, wall=PANEL, elements=12)
     base = ts.Assembly({"wall": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
-    land = ts.Land(section=PANEL, count=4, angle=0.33, span=0.19)
+    land = ts.Land(wall=PANEL, count=4, angle=0.33, span=0.19)
     model = base.with_regions({"wall": (land,)}).fourier(orders=[0, 1])
     state = model.solve(
         ts.Case(name="bend"), loads=[ts.BendingMoment(moment=1e5)], geometry="linear"
@@ -207,15 +207,15 @@ def test_bending_preserves_signed_patch_forces_and_flags_cancellation():
 
 
 def test_strength_replays_both_sections_and_restricts_members_to_acreage():
-    drawing = ts.Orthogrid(
-        skin_thickness=0.002,
+    drawing = ts.orthogrid(
+        skin=0.002,
         total_height=0.02,
-        stringers=ts.Ribs(width=0.002, pitch=0.09),
-        rings=ts.Ribs(width=0.002, pitch=0.12),
+        stringers=ts.Rib(width=0.002, pitch=0.09),
+        rings=ts.Rib(width=0.002, pitch=0.12),
         side="inward",
         material=METAL,
     )
-    base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4.0), section=ts.prepare(drawing), n=8)
+    base = tube(surface=ts.ConicalFrustum(1.0, 1.5, 4.0), wall=drawing, n=8)
     land = replace(BANDS, angle=0.119)
     model = base.with_regions({"wall": (land,)}).fourier(orders=[0, 5, 10])
     r = model.solve(FILL)
@@ -279,8 +279,8 @@ def test_repeated_tangent_on_tapered_strips_includes_joint_work(monkeypatch):
     from tensyl.shells.system import action as tangent_action
 
     parts = {
-        "a": ts.Shell(surface=ts.ConicalFrustum(1.0, 1.25, 2.0), section=PANEL, elements=4),
-        "b": ts.Shell(surface=ts.ConicalFrustum(1.25, 1.5, 2.0), section=WELD, elements=4),
+        "a": ts.Shell(surface=ts.ConicalFrustum(1.0, 1.25, 2.0), wall=PANEL, elements=4),
+        "b": ts.Shell(surface=ts.ConicalFrustum(1.25, 1.5, 2.0), wall=WELD, elements=4),
     }
     base = ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
     strip = replace(BANDS, count=6, angle=0.35)
@@ -312,8 +312,8 @@ def test_size_angular_coverage_and_stock_together(band):
     assert gradient["wall.land.angle"] == gradient["wall.land.offset"] == 0
     area = np.pi * 2.5 * np.hypot(4, 0.5)
     coverage = 10 * (0.075 * np.hypot(4, 0.5) if band.width else 0.05 * area / (2 * np.pi))
-    assert gradient["wall.thickness"] == pytest.approx(2700 * (area - coverage))
-    assert gradient["wall.land.thickness"] == pytest.approx(2700 * coverage)
+    assert gradient["wall.skin_thickness"] == pytest.approx(2700 * (area - coverage))
+    assert gradient["wall.land.skin_thickness"] == pytest.approx(2700 * coverage)
     for name, x in dims.items():
         change = 1.0e-4
         resized = model.resize({name: x + change})
@@ -322,8 +322,8 @@ def test_size_angular_coverage_and_stock_together(band):
         assert resized.base._mesh.shape is base._mesh.shape
     resized = model.resize(
         {
-            "wall.thickness": 0.0022,
-            "wall.land.thickness": 0.0044,
+            "wall.skin_thickness": 0.0022,
+            "wall.land.skin_thickness": 0.0044,
             "wall.land.offset": -0.0011,
             "wall.land.angle": -0.1,
         }

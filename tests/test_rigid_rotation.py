@@ -40,7 +40,7 @@ def test_finite_rigid_rotation_has_zero_strain_after_interpolation(surface, clus
 
     part = ts.Shell(
         surface=surface,
-        section=ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3))),
+        wall=ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.3))),
         elements=3,
         cluster=cluster,
     )

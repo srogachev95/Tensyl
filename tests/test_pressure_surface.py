@@ -12,11 +12,11 @@ E = 69e9
 NU = 0.31
 T = 0.006
 R = 1.5
-WALL = ts.prepare(ts.Skin(material=ts.IsotropicMaterial(E, NU, density=2700), thickness=T))
+WALL = ts.Wall(ts.Sheet(T, ts.IsotropicMaterial(E, NU, density=2700)))
 
 
 def part(surface):
-    return ts.Shell(surface=surface, section=WALL, elements=16)
+    return ts.Shell(surface=surface, wall=WALL, elements=16)
 
 
 @pytest.mark.parametrize("z", [-0.03, 0.01])
@@ -118,7 +118,7 @@ def test_cap_thrust_and_coupled_and_batch_use_the_same_volume():
     base = s.prepare(start=hold, end=hold)
     assert (
         base.refine(2).assembly.pressure_offset
-        == base.resize({"wall.thickness": 0.01}).assembly.pressure_offset
+        == base.resize({"wall.skin_thickness": 0.01}).assembly.pressure_offset
         == z
     )
     zero = base.solve(ts.Case(name="unsealed"))
@@ -127,16 +127,16 @@ def test_cap_thrust_and_coupled_and_batch_use_the_same_volume():
     case = ts.Case(name="end", pressure=p, caps=True)
     # With zero Poisson ratio there is no axial elastic reaction in
     # geometrically linear response. The support carries the whole thrust.
-    nu0 = ts.prepare(ts.Skin(material=ts.IsotropicMaterial(E, 0.0), thickness=T))
-    state = base.with_sections({"wall": nu0}).solve(case, geometry="linear")
+    nu0 = ts.Wall(ts.Sheet(T, ts.IsotropicMaterial(E, 0.0)))
+    state = base.with_walls({"wall": nu0}).solve(case, geometry="linear")
     assert state.reactions[1, 0] == pytest.approx(-np.pi * (R + z) ** 2 * p, rel=1e-12)
     r = base.solve(case)
     q = ts.Probe("wall", "radial", u=0.5)
     coupled = base.fourier(orders=(0, 2)).solve(case)
     assert coupled.volume_change() == pytest.approx(r.volume_change(), rel=1e-10)
     assert q(coupled) == pytest.approx(q(r), rel=1e-10)
-    assert isinstance(WALL.wall, ts.Skin)
-    sweep = base.designs({"wall": ts.SkinSweep(WALL.wall, thickness=[0.006, 0.007])})
+    assert isinstance(WALL, ts.Wall)
+    sweep = base.sweep({"wall": WALL.resize(skin_thickness=[0.006, 0.007])})
     table = sweep.solve(case, probes={"w": q}, orders=range(6))
     assert table["w"][0] == pytest.approx(q(r), rel=1e-9)
 

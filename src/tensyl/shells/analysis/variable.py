@@ -27,13 +27,10 @@ def _topology(model):
     lands = getattr(model, "regions", {})
 
     def features(section):
-        labels = () if section.cell is None else tuple(m.label for m in section.cell.members)
         return (
-            type(section.wall),
-            getattr(section.wall, "side", None),
-            section.model,
-            len(section.layers),
-            labels,
+            type(section),
+            getattr(section, "datum", None),
+            tuple((s.layer, type(s.part), s.part.name) for s in getattr(section, "strips", ())),
         )
 
     return (
@@ -42,13 +39,13 @@ def _topology(model):
         base.supports,
         mesh.quadrature,
         tuple(
-            (name, type(p.surface), p.elements, p.cluster, features(p.section))
+            (name, type(p.surface), p.elements, p.cluster, features(p.wall))
             for name, p in base.assembly.parts.items()
         ),
         getattr(model, "orders", ()),
         getattr(model, "angles", None),
         {
-            k: (v.count, v.width is None, v.start, v.end, v.quadrature, features(v.section))
+            k: (v.count, v.width is None, v.start, v.end, v.quadrature, features(v.wall))
             for k, v in lands.items()
         },
     )
@@ -70,24 +67,19 @@ def _matches(model, other):
 
     def same(x, y):
         return (
-            x.wall == y.wall
+            getattr(x, "layers", None) == getattr(y, "layers", None)
             and x.areal_mass == y.areal_mass
             and same_array(x.abd, y.abd)
-            and same_array(getattr(x._stress, "wall", None), getattr(y._stress, "wall", None))
-            and same_array(x._members, y._members)
-            and same_array(
-                None if x.thermal is None else x.thermal.equivalent_load(1.0),
-                None if y.thermal is None else y.thermal.equivalent_load(1.0),
-            )
+            and same_array(x.thermal, y.thermal)
         )
 
     for key, p in a.parts.items():
         q = b.parts[key]
-        if p.surface != q.surface or not same(p.section, q.section):
+        if p.surface != q.surface or not same(p.wall, q.wall):
             return False
     for key, land in getattr(model, "regions", {}).items():
         reference = other.regions[key]
-        if land.dimensions != reference.dimensions or not same(land.section, reference.section):
+        if land.dimensions != reference.dimensions or not same(land.wall, reference.wall):
             return False
     return True
 

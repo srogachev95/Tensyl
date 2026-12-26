@@ -51,12 +51,10 @@ def tube(r, *, elements=8):
     metal = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700, alpha=23e-6)
     shell = ts.Shell(
         surface=ts.Cylinder(r, 2),
-        section=ts.prepare(ts.Skin(thickness=0.005, material=metal)),
+        wall=ts.Wall(ts.Sheet(0.005, metal)),
         elements=elements,
     )
-    land = ts.Land(
-        section=ts.prepare(ts.Skin(thickness=0.009, material=metal)), width=0.1, count=3, angle=0.2
-    )
+    land = ts.Land(wall=ts.Wall(ts.Sheet(0.009, metal)), width=0.1, count=3, angle=0.2)
     return (
         ts.Assembly({"tube": shell})
         .prepare(start=ts.Edge.clamped(), end=ts.Edge())

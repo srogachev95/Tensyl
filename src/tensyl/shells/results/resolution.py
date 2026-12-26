@@ -7,11 +7,25 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from tensyl.core.validity import ValidityThresholds
+from tensyl.core._validation import positive_number
 from tensyl.shells.drawing.lands import tiled
-from tensyl.walls.drawing import Orthogrid
+from tensyl.wall import Wall
 
-DEFAULT_THRESHOLDS = ValidityThresholds()
+
+@dataclass(frozen=True, slots=True)
+class SpacingLimits:
+    """Review geometry at or above these height and pitch ratios."""
+
+    h_over_R: float = 0.05
+    p_over_R: float = 0.05
+    p_over_L_response: float = 0.05
+
+    def __post_init__(self):
+        for name in ("h_over_R", "p_over_R", "p_over_L_response"):
+            object.__setattr__(self, name, positive_number(getattr(self, name), name=name))
+
+
+DEFAULT_THRESHOLDS = SpacingLimits()
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -20,7 +34,7 @@ if TYPE_CHECKING:
     from tensyl.shells.results.sampling import FieldQueries
     from tensyl.shells.results.solution import ShellState
     from tensyl.shells.system.angular import Angular
-    from tensyl.walls.section import PreparedSection
+    from tensyl.wall import Section
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,43 +77,13 @@ class Resolution:
         return bool(self.findings)
 
 
-def _geometry(section: PreparedSection):
-    context = section.context
-    cell = section.cell
-    pitch = None
-    source = "unknown"
-    if context is not None and context.pitch is not None:
-        pitch = (context.pitch, context.pitch)
-        source = "specified"
-    elif isinstance(section.wall, Orthogrid):
-        pitch = (section.wall.rings.pitch, section.wall.stringers.pitch)
-        source = "drawing"
-    elif cell is not None and cell.geometry is not None:
-        # Span of the full primitive parallelogram projected onto each wall axis.
-        a, b = cell.geometry.repeat_vectors
-        pitch = (abs(a.e1) + abs(b.e1), abs(a.e2) + abs(b.e2))
-        source = "projected_cell"
-    elif cell is not None and cell.family_pitches:
-        p = max(cell.family_pitches)
-        pitch = (p, p)
-        source = "largest_spacing"
-    elif cell is None and section.layers:
-        source = "continuous"
-    height = None if context is None else context.characteristic_height
-    if height is None and section.layers:
-        lower, upper = section.layers[0].inward, section.layers[-1].outward
-        complete = True
-        if cell is not None:
-            for m in cell.members:
-                profile = m.section.profile
-                if profile is None:
-                    complete = False
-                    break
-                lower = min(lower, m.axial_eccentricity + profile.z_min)
-                upper = max(upper, m.axial_eccentricity + profile.z_max)
-        if complete:
-            height = upper - lower
-    return pitch, source, height
+def _geometry(section: Section):
+    pitch = None if section.pitch is None else tuple(section.pitch)
+    if isinstance(section, Wall):
+        source = "continuous" if pitch is None else "drawing"
+    else:
+        source = "unknown" if pitch is None else "specified"
+    return pitch, source, section.height
 
 
 def _transition(mesh: Mesh, part: str, u: float, width: float):
@@ -134,14 +118,14 @@ def _report(
     participation: float,
     peak: float | None,
     variation: tuple[float, float] | None,
-    thresholds: ValidityThresholds,
+    thresholds: SpacingLimits,
     elements: float | None = None,
     strain_jump: float | None = None,
-    section: PreparedSection | None = None,
+    section: Section | None = None,
     region: str | None = None,
 ) -> Resolution:
     if section is None:
-        section = mesh.assembly.parts[part].section
+        section = mesh.assembly.parts[part].wall
     pitch, source, height = _geometry(section)
     bounds = mesh.assembly.parts[part].stations
     u = np.r_[bounds, 0.5 * (bounds[:-1] + bounds[1:])]
@@ -195,7 +179,7 @@ def mode_resolution(
     mesh: Mesh,
     orders: Sequence[int],
     amplitude: np.ndarray,
-    thresholds: ValidityThresholds,
+    thresholds: SpacingLimits,
     *,
     local: np.ndarray | None = None,
     space: Angular | None = None,
@@ -284,7 +268,7 @@ def _strain_rates(mesh: Mesh, state: ShellState, period: float, copies: int):
     equals twice the strain energy of the effective elastic section.
     No ratio of a force to a moment is needed.
     """
-    sec = state.section
+    sec = state.wall
     forces = np.concatenate((state.membrane_force, state.moment), axis=-1)
     factor = np.linalg.cholesky(sec.abd)
     elastic = np.linalg.solve(factor, forces.reshape(-1, 6).T).T.reshape(forces.shape)
@@ -332,7 +316,7 @@ def strain_resolution(
     solution: FieldQueries,
     samples: int,
     angles: int | None,
-    thresholds: ValidityThresholds,
+    thresholds: SpacingLimits,
     *,
     on_sample: Callable[[ShellState], None] | None = None,
 ):
@@ -340,7 +324,7 @@ def strain_resolution(
     mesh = solution.model.base._mesh
     rates: dict[
         tuple[str, str | None],
-        tuple[float, float | None, tuple[float, float] | None, float | None, PreparedSection],
+        tuple[float, float | None, tuple[float, float] | None, float | None, Section],
     ] = {}
     period = 2 * np.pi / getattr(solution.model, "repeats", 1)
     for name in mesh.assembly.parts:
@@ -350,7 +334,7 @@ def strain_resolution(
             copies = 1 if tiled(shell) else shell.regions[0].count // solution.model.repeats
         for region in ("acreage", *(b.name for b in shell.regions)) if shell.regions else (None,):
             state = solution.sample(name, region=region, samples_per_element=samples, angles=angles)
-            rates[name, region] = (*_strain_rates(mesh, state, period, copies), state.section)
+            rates[name, region] = (*_strain_rates(mesh, state, period, copies), state.wall)
             if on_sample is not None:
                 on_sample(state)
     total = sum(row[0] for row in rates.values())

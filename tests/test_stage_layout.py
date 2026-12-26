@@ -8,9 +8,7 @@ import tensyl as ts
 
 def shell(surface):
     mat = ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700)
-    return ts.Shell(
-        surface=surface, section=ts.prepare(ts.Skin(thickness=0.01, material=mat)), elements=4
-    )
+    return ts.Shell(surface=surface, wall=ts.Wall(ts.Sheet(0.01, mat)), elements=4)
 
 
 def stage(reverse=False):

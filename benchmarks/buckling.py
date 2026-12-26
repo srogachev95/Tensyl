@@ -6,17 +6,17 @@ import tensyl as ts
 
 
 def vessel(head_elements: int, barrel_elements: int):
-    plate = ts.Skin(thickness=0.2, material=ts.IsotropicMaterial(10.6e6, 0.33))
-    section = ts.prepare(plate)
+    plate = ts.Wall(ts.Sheet(0.2, ts.IsotropicMaterial(10600000.0, 0.33)))
+    section = plate
     aft = ts.EllipsoidalHead(radius=165.0, depth=82.5, end="start")
     forward = ts.EllipsoidalHead(radius=165.0, depth=82.5, end="end")
     return ts.Assembly(
         {
-            "aft": ts.Shell(surface=aft, section=section, elements=head_elements),
+            "aft": ts.Shell(surface=aft, wall=section, elements=head_elements),
             "barrel": ts.Shell(
-                surface=ts.Cylinder(165.0, 140.0), section=section, elements=barrel_elements
+                surface=ts.Cylinder(165.0, 140.0), wall=section, elements=barrel_elements
             ),
-            "forward": ts.Shell(surface=forward, section=section, elements=head_elements),
+            "forward": ts.Shell(surface=forward, wall=section, elements=head_elements),
         }
     )
 

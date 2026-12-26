@@ -181,7 +181,7 @@ class PressureWork:
         if case.dry_inertia:
             m = model._mesh
             for part, span in m.spans.items():
-                mass = model.assembly.parts[part].section.areal_mass
+                mass = model.assembly.parts[part].wall.areal_mass
                 body = (
                     -mass
                     * case.acceleration

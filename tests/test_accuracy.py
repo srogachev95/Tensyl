@@ -10,11 +10,11 @@ pytest.importorskip("numba")
 
 def models(scale=1.0, contrast=1.0):
     mat = ts.IsotropicMaterial(70e9 / scale**2, 0.25, density=2700 / scale**3)
-    wall = ts.prepare(ts.Skin(thickness=0.02 * scale, material=mat))
-    band = ts.prepare(ts.Skin(thickness=0.02 * scale * contrast, material=mat))
+    wall = ts.Wall(ts.Sheet(0.02 * scale, mat))
+    band = ts.Wall(ts.Sheet(0.02 * scale * contrast, mat))
     shell = ts.Shell(
         surface=ts.Cylinder(scale, 2 * scale),
-        section=wall,
+        wall=wall,
         elements=3,
         regions=(ts.Pattern(count=3, width=0.1 * scale).region("seam", band),),
     )
@@ -81,9 +81,7 @@ def test_dimensionless_checks_and_zero_loading():
 
 def test_sweep_uses_zoned_mass_and_retains_unresolved_estimate():
     model, _ = models(contrast=2.0)
-    sweep = model.designs(
-        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.01, 0.02])}
-    )
+    sweep = model.sweep({"b": model.assembly.parts["b"].wall.resize(skin_thickness=[0.01, 0.02])})
     case = ts.Case(name="service", axial_force=1000)
     options = ts.Accuracy(max_pairs=2)
     probe = ts.Probe("b", "N11", u=0.5, region="seam")
@@ -155,9 +153,7 @@ def test_selected_levels_keep_the_physical_arc_and_angular_budget():
     ring = ts.RingLoad(at="end", pattern=pattern, cosine=(1200, 0, 0))
     probe = ts.Probe("b", "N11", u=0.5, region="seam")
     for model, action in [(chain, ring), (stage, ts.Action("b.end", axial=1200, pattern=pattern))]:
-        sweep = model.designs(
-            {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02])}
-        )
+        sweep = model.sweep({"b": model.assembly.parts["b"].wall.resize(skin_thickness=[0.02])})
         control = ts.Accuracy(max_pairs=2)
         loads = {case.name: [action]}
         rows = sweep.refinement(

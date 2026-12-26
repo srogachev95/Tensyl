@@ -103,7 +103,7 @@ def test_enriched_pressure_on_common_dome_with_fixed_level():
 
     a = tank()
     shell = a.parts["first"]
-    stock = ts.prepare(ts.Skin(thickness=0.013, material=shell.section.wall.material))
+    stock = ts.Wall(ts.Sheet(0.013, shell.wall.layers[0].material))
     band = ts.Pattern(span=0.15, angle=0.42).region("land", stock)
     model = replace(a, parts={**a.parts, "first": replace(shell, regions=(band,))}).prepare(
         supports={"base": ts.Edge.clamped()}
@@ -162,13 +162,13 @@ def test_suction_first_loss_on_a_bonded_two_strip_shell():
     material = ts.IsotropicMaterial(70e9, 0.33)
 
     def plate(t):
-        return ts.prepare(ts.Skin(thickness=t, material=material))
+        return ts.Wall(ts.Sheet(t, material))
 
     shell = ts.Shell(
         surface=ts.Cylinder(2, 16),
-        section=plate(0.01),
+        wall=plate(0.01),
         elements=8,
-        regions=(ts.Land(section=plate(0.008), count=2, width=0.24),),
+        regions=(ts.Land(wall=plate(0.008), count=2, width=0.24),),
     )
     base = ts.Assembly({"body": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     vacuum = ts.Case(name="suction", pressure=-12000, caps=True)
@@ -208,7 +208,7 @@ def test_patterned_cap_refines_a_failed_load_step_before_a_turn():
     base, test = fixture(elements=5)
     cap = base.assembly.parts["cap"]
     insert = ts.Land(
-        section=ts.prepare(ts.Skin(thickness=0.00205, material=cap.section.wall.material)),
+        wall=ts.Wall(ts.Sheet(0.00205, cap.wall.layers[0].material)),
         count=1,
         span=0.25,
         start=0.3,

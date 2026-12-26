@@ -24,7 +24,7 @@ def timing(op, v):
 if __name__ == "__main__":
     print("order direct_ms cached_ms setup_ms blocks_MB relative_error")
     base = model(1, "inward", elements=24)
-    strip = ts.Land(count=6, width=4.0, section=land(0.10, "inward"))
+    strip = ts.Land(count=6, width=4.0, wall=land(0.10, "inward"))
     load = replace(INCREMENT, axial_force=-1.5e6)
     for n in (12, 24, 48, 72):
         shell = base.with_regions({"wall": (strip,)}).fourier(orders=range(0, n + 1, 6))

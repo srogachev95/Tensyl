@@ -58,12 +58,10 @@ def barrel(factor=1, landed=False):
     metal = ts.IsotropicMaterial(70e9, 0.3, density=2700, alpha=23e-6)
 
     def skin(t):
-        return ts.prepare(ts.Skin(thickness=t, material=metal))
+        return ts.Wall(ts.Sheet(t, metal))
 
-    bands = (ts.Land(count=3, width=0.08, section=skin(0.013)),) if landed else ()
-    return ts.Shell(
-        surface=ts.Cylinder(1, 2), section=skin(0.01), elements=4 * factor, regions=bands
-    )
+    bands = (ts.Land(count=3, width=0.08, wall=skin(0.013)),) if landed else ()
+    return ts.Shell(surface=ts.Cylinder(1, 2), wall=skin(0.01), elements=4 * factor, regions=bands)
 
 
 @pytest.mark.parametrize("factor", range(1, 5))

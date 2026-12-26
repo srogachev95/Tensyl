@@ -11,12 +11,10 @@ pytest.importorskip("numba")
 
 
 def tank():
-    section = ts.prepare(
-        ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(E=70e9, nu=0.3, density=2700))
-    )
+    section = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(E=70000000000.0, nu=0.3, density=2700)))
 
     def shell(profile):
-        return ts.Shell(surface=profile, section=section, elements=5)
+        return ts.Shell(surface=profile, wall=section, elements=5)
 
     head = shell(ts.EllipsoidalHead(radius=1.0, depth=0.5, end="start"))
     barrel = shell(ts.Cylinder(1.0, 2.0))
@@ -170,7 +168,7 @@ def test_thrust_path_and_current_area():
 
 def test_cone_wall_axial_projection_and_end_reversal():
     shell = ts.Shell(
-        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), section=tank().parts["first"].section, elements=6
+        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), wall=tank().parts["first"].wall, elements=6
     )
     m = ts.Assembly({"cone": shell}, rings={}).prepare(
         supports={"cone.start": ts.Edge.clamped(), "cone.end": ts.Edge()}
@@ -210,9 +208,9 @@ def test_closed_head_and_inventory_failures():
         m.solve(
             ts.Case(name="equipment", dry_inertia=True, acceleration=10.0, masses={"absent": 1.0})
         )
-    missing = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3)))
+    missing = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.3)))
     with pytest.raises(ValueError, match="first"):
-        m.with_sections({"first": missing}).solve(
+        m.with_walls({"first": missing}).solve(
             ts.Case(name="dry", dry_inertia=True, acceleration=10.0)
         )
     case = ts.Case(

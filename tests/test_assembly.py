@@ -7,11 +7,11 @@ import pytest
 
 import tensyl as ts
 
-SECTION = ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(70.0e9, 0.33, 2700)))
+SECTION = ts.Wall(ts.Sheet(0.002, ts.IsotropicMaterial(70000000000.0, 0.33, 2700)))
 
 
 def shell(surface):
-    return ts.Shell(surface=surface, section=SECTION)
+    return ts.Shell(surface=surface, wall=SECTION)
 
 
 def test_ellipsoid_joined_to_barrel():
@@ -96,8 +96,8 @@ def test_parametric_derivatives(surface):
 
 def test_open_cut_unknown_mass_and_bad_joints():
     barrel = shell(ts.Cylinder(2.0, 1.0))
-    missing = ts.prepare(ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(1.0, 0.3)))
-    assert ts.Assembly({"b": replace(barrel, section=missing)}).mass is None
+    missing = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(1.0, 0.3)))
+    assert ts.Assembly({"b": replace(barrel, wall=missing)}).mass is None
     with pytest.raises(ValueError, match="length"):
         shell(ts.Cylinder(2.0, 0))
     with pytest.raises(ValueError, match="unequal"):

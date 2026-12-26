@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from tensyl.core._validation import finite_number
-from tensyl.walls.state import MissingFeature, SectionState, von_mises
+from tensyl.wall import Rib, Sheet, Wall
+from tensyl.wall.state import MissingFeature, SectionState, von_mises
 
 if TYPE_CHECKING:
     from tensyl.shells.drawing.lands import Region
@@ -96,12 +97,39 @@ class Probe:
             return (state.membrane_force if j < 3 else state.moment)[..., j % 3]
         return self._feature(state)
 
+    def _strip(self, wall):
+        if not isinstance(wall, Wall):
+            raise MissingFeature("This probe needs a wall drawing.")
+        if self.quantity != "axial_stress":
+            sheets = [s for s in wall.strips if isinstance(s.part, Sheet)]
+            if not sheets:
+                raise MissingFeature("No sheets in this wall.")
+            return sheets[0 if self.fiber == "inward" else -1]
+        ribs = [s for s in wall.strips if isinstance(s.part, Rib)]
+        if isinstance(self.member, str):
+            found = [s for s in ribs if s.part.name == self.member]
+            if len(found) == 1:
+                return found[0]
+            raise MissingFeature(f"Choose a unique rib name or member index for {self.member!r}.")
+        if self.member is None or self.member >= len(ribs):
+            raise MissingFeature("This wall has no such rib member.")
+        return ribs[self.member]
+
+    def _depth(self, faces, strip):
+        a, b = faces[..., strip.layer], faces[..., strip.layer + 1]
+        return a if self.fiber == "inward" else b if self.fiber == "outward" else (a + b) / 2
+
     def _feature(self, state: SectionState):
         name = self.quantity
         assert self.fiber is not None
         if name == "axial_stress":
-            return state.recover().axial_stress(fiber=self.fiber, member=self.member)
-        stress = state.skin_stress(face=self.fiber)
+            strip = self._strip(state.wall)
+            stress = state._stress(strip)[..., :2].sum(-1)
+            if self.fiber == "centroid":
+                return stress.mean(-1)
+            return stress[..., int(self.fiber == "outward")]
+        i = 0 if self.fiber == "inward" else -1
+        stress = state.sheet_stress()[..., i, i, :]
         return von_mises(stress) if name == "von_mises" else stress[..., FACE.index(name)]
 
 
@@ -142,10 +170,14 @@ class Peak:
 
     def _member_fields(self, state: ShellState):
         """Member, fiber, then sample axes. Require geometry for the whole set."""
-        ribs = state.recover()
-        return np.stack(
-            [np.moveaxis(ribs.axial_stress(fiber=p.fiber), -1, 0) for p in self._targets()], axis=1
-        )
+        stress = state.rib_stress()
+
+        def read(target):
+            if target.fiber == "centroid":
+                return stress.mean(-1)
+            return stress[..., int(target.fiber == "outward")]
+
+        return np.stack([np.moveaxis(read(p), -1, 0) for p in self._targets()], axis=1)
 
     def _targets(self):
         # For a search over all members these are the per-fiber templates.

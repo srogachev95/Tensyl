@@ -5,7 +5,7 @@ import tensyl as ts
 material = ts.IsotropicMaterial(70e9, 0.3)
 cap = ts.Shell(
     surface=ts.SphericalCap(1.0, half_angle_rad=0.16),
-    section=ts.prepare(ts.Skin(thickness=0.002, material=material)),
+    wall=ts.Wall(ts.Sheet(0.002, material)),
     elements=32,
 )
 model = ts.Assembly({"cap": cap}).prepare(end=ts.Edge.clamped())

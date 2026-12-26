@@ -174,7 +174,7 @@ def section_data(assembly: Drawing) -> tuple[FloatArray, FloatArray, bool]:
     offsets = []
     has_thermal = True
     for name, part in assembly.parts.items():
-        section = part.section
+        section = part.wall
         try:
             np.linalg.cholesky(section.abd)
         except np.linalg.LinAlgError as exc:
@@ -184,11 +184,9 @@ def section_data(assembly: Drawing) -> tuple[FloatArray, FloatArray, bool]:
         has_thermal = (
             has_thermal
             and section.thermal is not None
-            and all(b.section.thermal is not None for b in part.regions)
+            and all(b.wall.thermal is not None for b in part.regions)
         )
-        thermal = (
-            np.zeros(6) if section.thermal is None else section.thermal.equivalent_load(1.0)[:6]
-        )
+        thermal = np.zeros(6) if section.thermal is None else section.thermal
         offsets.append(np.broadcast_to(thermal, (n, 6)))
     return np.concatenate(matrices), np.concatenate(offsets), has_thermal
 

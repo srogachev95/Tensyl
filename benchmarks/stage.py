@@ -12,12 +12,10 @@ from tensyl.shells.system.spans import full_solve
 
 
 def stage(n):
-    section = ts.prepare(
-        ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(70e9, 0.3, density=2700))
-    )
+    section = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.3, density=2700)))
 
     def part(surface):
-        return ts.Shell(surface=surface, section=section, elements=n)
+        return ts.Shell(surface=surface, wall=section, elements=n)
 
     b = part(ts.Cylinder(1, 2))
     h = part(ts.EllipsoidalHead(radius=1, depth=0.5, end="start"))
@@ -61,10 +59,10 @@ def main():
     m = stage(8)
     probe = ts.Probe("d", "N11", u=0.5)
     for count in (1, 32, 256):
-        designs = m.designs(
+        designs = m.sweep(
             {
-                "d": ts.SkinSweep(
-                    m.assembly.parts["d"].section.wall, thickness=np.linspace(0.007, 0.012, count)
+                "d": m.assembly.parts["d"].wall.resize(
+                    skin_thickness=np.linspace(0.007, 0.012, count)
                 )
             }
         )

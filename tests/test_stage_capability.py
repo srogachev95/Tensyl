@@ -12,7 +12,7 @@ from tests.test_stage_fluids import tank
 def fixture(elements=12):
     cap = ts.Shell(
         surface=ts.SphericalCap(1.0, half_angle_rad=0.16),
-        section=ts.prepare(ts.Skin(thickness=0.002, material=ts.IsotropicMaterial(70e9, 0.3))),
+        wall=ts.Wall(ts.Sheet(0.002, ts.IsotropicMaterial(70000000000.0, 0.3))),
         elements=elements,
     )
     m = ts.Assembly({"cap": cap}, rings={}).prepare(supports={"cap.end": ts.Edge.clamped()})

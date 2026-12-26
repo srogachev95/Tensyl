@@ -13,7 +13,7 @@ def tube(radius=1.0, elements=5):
     metal = ts.IsotropicMaterial(E=70e9, nu=0.0, density=2700)
     return ts.Shell(
         surface=ts.Cylinder(radius, 2.0),
-        section=ts.prepare(ts.Skin(thickness=0.01, material=metal)),
+        wall=ts.Wall(ts.Sheet(0.01, metal)),
         elements=elements,
     )
 

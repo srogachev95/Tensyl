@@ -32,13 +32,12 @@ def readings():
 def population():
     model, barrel, probes = tank()
     skin, height, width = np.array(DATA["axes"])
-    walls = ts.OrthogridSweep(
-        barrel,
+    walls = barrel.resize(
         skin_thickness=skin[:, None, None],
-        total_height=height[None, :, None],
         stringer_width=width[None, None, :],
+        web_height=np.asarray(height[None, :, None]) - np.asarray(skin[:, None, None]),
     )
-    trade = model.designs({"barrel": walls})
+    trade = model.sweep({"barrel": walls})
     assert trade.shape == (2, 2, 2)
     case = ts.Case(name="fill", **DATA["load"])
     out = trade.solve(case, probes=probes, orders=range(9), size=3)
@@ -56,7 +55,7 @@ def critical():
         rtol=1e-7,
     )
     assert check.order == 11
-    keys = ("tube.thickness", "preload.pressure", "increment.axial_force")
+    keys = ("tube.skin_thickness", "preload.pressure", "increment.axial_force")
     slopes = check.linearize(wrt=keys)
     return [slopes.factor, *(slopes.gradient[k] for k in keys)]
 

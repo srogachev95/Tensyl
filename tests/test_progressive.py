@@ -11,8 +11,8 @@ from tests.test_stage_capability import fixture
 
 def test_reorder_pending_and_independent_outputs():
     chain, _ = models(contrast=1.2)
-    sweep = chain.designs(
-        {"b": ts.SkinSweep(chain.assembly.parts["b"].section.wall, thickness=[0.02, -0.01, 0.022])}
+    sweep = chain.sweep(
+        {"b": chain.assembly.parts["b"].wall.resize(skin_thickness=[0.02, -0.01, 0.022])}
     )
     probes = dict(rim=ts.Probe("b", "axial", u=1.0), edge=ts.Probe("b", "M22", u=0.5, theta=0.05))
     case = ts.Case(name="pull", axial_force=1.0e4)
@@ -40,9 +40,7 @@ def test_reorder_pending_and_independent_outputs():
 def test_requirement_is_enough_for_mass_but_not_capacity_ranking():
     m, test = fixture(elements=4)
     metal = ts.IsotropicMaterial(70e9, 0.3, density=2700)
-    sweep = m.designs(
-        {"cap": ts.SkinSweep(ts.Skin(thickness=0.002, material=metal), thickness=[0.002, 0.003])}
-    )
+    sweep = m.sweep({"cap": ts.Wall(ts.Sheet(0.002, metal)).resize(skin_thickness=[0.002, 0.003])})
     opts = dict(test=test, levels=[ts.Accuracy(max_order=4)], steps=1)
     result = sweep.progressive(required=-1e4, **opts)
     assert result.history["bound"].to_list() == [-1e4, -1e4]
@@ -67,9 +65,7 @@ def test_requirement_is_enough_for_mass_but_not_capacity_ranking():
 
 def test_repeated_basis_does_not_resolve_a_comparison():
     chain, _ = models(contrast=1.2)
-    sweep = chain.designs(
-        {"b": ts.SkinSweep(chain.assembly.parts["b"].section.wall, thickness=[0.02, 0.022])}
-    )
+    sweep = chain.sweep({"b": chain.assembly.parts["b"].wall.resize(skin_thickness=[0.02, 0.022])})
     # Increasing the limit on pairs cannot help at the same governing cutoff.
     levels = [
         ts.Accuracy(max_order=12, max_pairs=k, motion=0.2, work=0.1, output=0.02) for k in (4, 6)
@@ -87,9 +83,7 @@ def test_repeated_basis_does_not_resolve_a_comparison():
 
 def test_stage_without_distance_to_instability_keeps_a_provisional_best():
     _, stage = models(contrast=1.25)
-    sweep = stage.designs(
-        {"b": ts.SkinSweep(stage.assembly.parts["b"].section.wall, thickness=[0.02])}
-    )
+    sweep = stage.sweep({"b": stage.assembly.parts["b"].wall.resize(skin_thickness=[0.02])})
     result = sweep.progressive(
         test=ts.Action("b.end", axial=-1e6),
         required=-1e5,
@@ -137,9 +131,7 @@ def test_comparison_rejects_a_tie_and_a_common_shift():
 
 def test_an_exact_mass_tie_does_not_spend_a_third_level():
     model, _ = models()
-    sweep = model.designs(
-        {"b": ts.SkinSweep(model.assembly.parts["b"].section.wall, thickness=[0.02, 0.02])}
-    )
+    sweep = model.sweep({"b": model.assembly.parts["b"].wall.resize(skin_thickness=[0.02, 0.02])})
     check = sweep.progressive(
         ts.Case(name="pull", axial_force=1.0e4),
         probes={"rim": ts.Probe("b", "axial", u=1.0)},

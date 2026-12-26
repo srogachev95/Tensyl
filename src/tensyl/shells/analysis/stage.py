@@ -180,7 +180,7 @@ def _parts(self, parts):
     )
 
 
-def with_sections(self, sections):
+def with_walls(self, sections):
     if not sections or not sections.keys() <= self.assembly.parts.keys():
         raise ValueError("Replace sections of existing parts.")
     if self.restraint is not None:
@@ -189,7 +189,7 @@ def with_sections(self, sections):
     other.assembly = replace(
         self.assembly,
         parts={
-            p: replace(s, section=sections[p]) if p in sections else s
+            p: replace(s, wall=sections[p]) if p in sections else s
             for p, s in self.assembly.parts.items()
         },
     )

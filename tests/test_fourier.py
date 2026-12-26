@@ -11,8 +11,8 @@ pytest.importorskip("numba")
 
 def sphere(n=48):
     metal = ts.IsotropicMaterial(10.6e6, 0.33)
-    s = ts.prepare(ts.Skin(thickness=0.2, material=metal))
-    return ts.Assembly({"s": ts.Shell(surface=ts.Sphere(165.0), section=s, elements=n)}).prepare()
+    s = ts.Wall(ts.Sheet(0.2, metal))
+    return ts.Assembly({"s": ts.Shell(surface=ts.Sphere(165.0), wall=s, elements=n)}).prepare()
 
 
 def test_modal_polynomial_matches_physical_angular_quadrature():
@@ -20,9 +20,9 @@ def test_modal_polynomial_matches_physical_angular_quadrature():
     from tensyl.shells.system.fourier import FourierTangent
 
     ply = ts.OrthotropicPlyMaterial(130.0e9, 9.0e9, 4.0e9, 0.25, 5.0e9, 4.0e9)
-    law = ts.laminate_plate([ts.Ply(ply, 0.005, 0.39), ts.Ply(ply, 0.003, -0.7)])
-    section = ts.prepare(law)
-    shell = ts.Shell(surface=ts.Cylinder(1.2, 2.0), section=section, elements=8)
+    law = ts.Wall(*[ts.Sheet(0.005, ply, angle=0.39), ts.Sheet(0.003, ply, angle=-0.7)])
+    section = law
+    shell = ts.Shell(surface=ts.Cylinder(1.2, 2.0), wall=section, elements=8)
     model = ts.Assembly({"c": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     case = ts.Case(name="torsion coupling", pressure=1.0e4, caps=True)
     s = model.solve(case)
@@ -121,8 +121,8 @@ def test_pressure_preload_and_no_crossing_report():
 
 
 def test_free_tilt_is_not_silently_suppressed_under_dead_load():
-    s = ts.prepare(ts.Skin(thickness=0.005, material=ts.IsotropicMaterial(70.0e9, 0.3)))
-    m = ts.Assembly({"b": ts.Shell(surface=ts.Cylinder(0.5, 1.0), section=s, elements=8)})
+    s = ts.Wall(ts.Sheet(0.005, ts.IsotropicMaterial(70000000000.0, 0.3)))
+    m = ts.Assembly({"b": ts.Shell(surface=ts.Cylinder(0.5, 1.0), wall=s, elements=8)})
     state = m.prepare(start=ts.Edge(), end=ts.Edge()).solve(
         ts.Case(name="axial", axial_force=-1000.0)
     )
@@ -136,7 +136,7 @@ def test_axial_compression_with_and_without_a_held_pressure():
     thickness = 0.003
     shell = ts.Shell(
         surface=ts.Cylinder(0.5, 1.0),
-        section=ts.prepare(ts.Skin(thickness=thickness, material=material)),
+        wall=ts.Wall(ts.Sheet(thickness, material)),
         elements=64,
     )
     model = ts.Assembly({"shell": shell}).prepare(
@@ -167,15 +167,15 @@ def test_real_rephasing_preserves_full_complex_work_and_rejects_arbitrary_coupli
     from tensyl.shells.system.fourier import FourierTangent, positive, real_band, real_coefficients
 
     metal = ts.IsotropicMaterial(E=70e9, nu=0.33)
-    wall = ts.Orthogrid(
-        skin_thickness=0.002,
+    wall = ts.orthogrid(
+        skin=0.002,
         total_height=0.027,
         side="inward",
         material=metal,
-        stringers=ts.Ribs(width=0.002, pitch=0.1),
-        rings=ts.Ribs(width=0.002, pitch=0.15),
+        stringers=ts.Rib(width=0.002, pitch=0.1),
+        rings=ts.Rib(width=0.002, pitch=0.15),
     )
-    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=ts.prepare(wall), elements=32)
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=wall, elements=32)
     model = ts.Assembly({"c": part}).prepare(
         start=ts.Edge(axial=True, radial=True, circumferential=True),
         end=ts.Edge(radial=True, circumferential=True),

@@ -14,8 +14,8 @@ from tensyl.core._validation import finite_number, positive_number
 from tensyl.core.typing import FloatArray
 from tensyl.geometry.meridian import CircularArc, ProfileSlice, meridian
 from tensyl.shells.drawing.quadrature import POINTS, WEIGHTS
-from tensyl.walls.section import PreparedSection
-from tensyl.walls.state import _real
+from tensyl.wall import Section
+from tensyl.wall.state import _real
 
 if TYPE_CHECKING:
     from tensyl.shells.drawing.assembly import Shell
@@ -83,7 +83,7 @@ class Pattern:
     def region(
         self,
         name: str,
-        section: PreparedSection,
+        wall: Section,
         *,
         start: float = 0.0,
         end: float = 1.0,
@@ -92,7 +92,7 @@ class Pattern:
         """Replace the complete wall on these arcs between two part coordinates."""
         return Land(
             name=name,
-            section=section,
+            wall=wall,
             width=self.width,
             span=self.span,
             angle=self.angle,
@@ -154,9 +154,9 @@ class Pattern:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Land(Pattern):
-    """A named replacement section on the common datum, active on [start, end]."""
+    """A named replacement wall on the common datum, active on [start, end]."""
 
-    section: PreparedSection
+    wall: Section
     name: str = "land"
     start: float = 0.0
     end: float = 1.0
@@ -164,8 +164,8 @@ class Land(Pattern):
 
     def __post_init__(self) -> None:
         Pattern.__post_init__(self)
-        if not isinstance(self.section, PreparedSection):
-            raise TypeError("Use a prepared section on the shell datum.")
+        if not isinstance(self.wall, Section) or self.wall.shape:
+            raise TypeError("Use a scalar Wall or Section on the shell datum.")
         if (
             not isinstance(self.name, str)
             or not self.name.strip()
@@ -178,7 +178,7 @@ class Land(Pattern):
         if type(self.quadrature) is not int or self.quadrature < 0:
             raise ValueError("Specify a nonnegative integer quadrature order.")
         try:
-            np.linalg.cholesky(self.section.abd)
+            np.linalg.cholesky(self.wall.abd)
         except np.linalg.LinAlgError as exc:
             raise ValueError("A land requires a positive definite elastic ABD.") from exc
 
@@ -190,15 +190,15 @@ class Land(Pattern):
         else:
             assert self.span is not None
             extent = {"span": self.span}
-        return {**extent, "angle": self.angle, **self.section.dimensions}
+        return {**extent, "angle": self.angle, **self.wall.dimensions}
 
     def resize(self, **dimensions: float) -> Land:
         """Update the strip on the same datum, preserving count and extent convention."""
         if not dimensions or not dimensions.keys() <= self.dimensions.keys():
             raise ValueError(f"Choose at least one dimension from {tuple(self.dimensions)}.")
-        drawing = {k: dimensions.pop(k) for k in self.section.dimensions if k in dimensions}
-        section = self.section.resize(**drawing) if drawing else self.section
-        return replace(self, section=section, **dimensions)
+        drawing = {k: dimensions.pop(k) for k in self.wall.dimensions if k in dimensions}
+        wall = self.wall.resize(**drawing) if drawing else self.wall
+        return replace(self, wall=wall, **dimensions)
 
     def clipped(self, a: float, b: float) -> Land | None:
         if self.start >= b or self.end <= a:
@@ -220,7 +220,7 @@ class Land(Pattern):
     def mass(self, shell: Shell) -> float | None:
         """Total mass of the zoned part on the common reference surface."""
         area = self.area(shell)
-        left, right = shell.section.areal_mass, self.section.areal_mass
+        left, right = shell.wall.areal_mass, self.wall.areal_mass
         if left is None or right is None:
             return None
         return left * (shell.area - area) + right * area
@@ -300,11 +300,11 @@ def section_at(
     radius: np.ndarray | float,
     theta: np.ndarray | float,
     region: Region | None,
-) -> tuple[PreparedSection, Region | None]:
+) -> tuple[Section, Region | None]:
     if not bands:
         if region is not None:
             raise ValueError("Choose a region only on a part with longitudinal lands.")
-        return shell.section, None
+        return shell.wall, None
     inside = np.zeros(np.shape(radius), bool)
     chosen = None
     for band in bands:
@@ -326,12 +326,12 @@ def section_at(
                 )
             chosen = band
     if chosen is not None:
-        return chosen.section, chosen.name
+        return chosen.wall, chosen.name
     if region not in (None, "acreage") or np.any(inside):
         raise ValueError(
             "Station outside the requested acreage region. Choose land or acreage or a region."
         )
-    return shell.section, "acreage"
+    return shell.wall, "acreage"
 
 
 def arcs(bands: Sequence[Land], repeat: int, radius: np.ndarray | float):

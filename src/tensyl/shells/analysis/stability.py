@@ -14,7 +14,6 @@ from scipy.sparse.linalg import ArpackNoConvergence, eigsh
 
 from tensyl.core._validation import positive_number
 from tensyl.core.typing import FloatArray
-from tensyl.core.validity import ValidityThresholds
 from tensyl.shells.analysis._modal_gradient import element_work
 from tensyl.shells.analysis.accuracy import Convergence
 from tensyl.shells.analysis.capability import verdict
@@ -23,10 +22,15 @@ from tensyl.shells.analysis.loss import bracket, combine
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.element.mesh import Mesh
 from tensyl.shells.results.evidence import Status
-from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, Resolution, mode_resolution
+from tensyl.shells.results.resolution import (
+    DEFAULT_THRESHOLDS,
+    Resolution,
+    SpacingLimits,
+    mode_resolution,
+)
 from tensyl.shells.system.band import multiply
 from tensyl.shells.system.fourier import FourierTangent, orders_tuple
-from tensyl.walls.state import _real
+from tensyl.wall.state import _real
 
 if TYPE_CHECKING:
     from tensyl.shells.analysis.critical import CriticalSensitivity
@@ -78,7 +82,7 @@ class Mode:
         return shape
 
     def resolution(
-        self, *, thresholds: ValidityThresholds = DEFAULT_THRESHOLDS
+        self, *, thresholds: SpacingLimits = DEFAULT_THRESHOLDS
     ) -> tuple[Resolution, ...]:
         """Measure both half waves against the drawing and mesh on each part."""
         return mode_resolution(

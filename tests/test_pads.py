@@ -31,10 +31,10 @@ def test_narrow_pad_gram_and_applied_work():
 
 def sleeve(angle):
     mat = ts.IsotropicMaterial(70e9, 0.25, density=2700)
-    sec = ts.prepare(ts.Skin(thickness=0.02, material=mat))
+    sec = ts.Wall(ts.Sheet(0.02, mat))
 
     def tube(r):
-        return ts.Shell(surface=ts.Cylinder(r, 1.5), section=sec, elements=3)
+        return ts.Shell(surface=ts.Cylinder(r, 1.5), wall=sec, elements=3)
 
     pads = ts.Pattern(count=4, span=0.32, angle=angle)
     K = np.diag([5.0, 2.0, 3.0, 0.7]) * 1e8

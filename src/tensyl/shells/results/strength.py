@@ -7,66 +7,62 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from tensyl.core.validity import ValidityThresholds
 from tensyl.materials import IsotropicMaterial
-from tensyl.shells.results.resolution import _transition, strain_resolution
+from tensyl.shells.results.resolution import SpacingLimits, _transition, strain_resolution
 from tensyl.shells.results.sizing import compare, in_transition
-from tensyl.walls.state import principal_stresses, von_mises
+from tensyl.wall import Rib, Sheet, Wall
+from tensyl.wall.state import principal_stresses, von_mises
 
 if TYPE_CHECKING:
     import polars as pl
 
     from tensyl.shells.results.sampling import FieldQueries
     from tensyl.shells.results.solution import ShellState
-    from tensyl.walls.state import SectionState
+    from tensyl.wall.state import SectionState
 
-_DEFAULT = ValidityThresholds()
+_DEFAULT = SpacingLimits()
 
 
 def feature_metrics(state: SectionState, axes: Literal["wall", "material"], missing: list[str]):
     """Yield component fields one feature at a time so samples can be released."""
-    section = state.section
+    section = state.wall
     for k, name in enumerate(("11", "22", "12")):
         yield ("section", None, None, None, None, "wall", "N" + name), state.membrane_force[..., k]
         yield ("section", None, None, None, None, "wall", "M" + name), state.moment[..., k]
-    if not section.layers:
+    if not isinstance(section, Wall):
         missing.append("skin_stress_unavailable")
-    elif (
-        section._stress is not None
-        and section._stress.thermal is None
-        and np.any(state.delta_temperature != 0)
-    ):
-        missing.append("skin_expansion_unknown")
-    else:
-        stress = state.ply_stress(axes=axes)
-        for i, layer in enumerate(section.layers):
+        return
+    sheets = [s for s in section.strips if isinstance(s.part, Sheet)]
+    if sheets:
+        stress = state.sheet_stress(axes=axes)
+        for i, strip in enumerate(sheets):
             for j, side in enumerate(("inward", "outward")):
-                info = ("layer", i, layer.ply.label or None, side, getattr(layer, side), axes)
+                info = ("layer", i, strip.part.name, side, float((strip.lo, strip.hi)[j]), axes)
                 value = stress[..., i, j, :]
                 for k, name in enumerate(("sigma11", "sigma22", "tau12")):
                     yield (*info, name), value[..., k]
                 principal = principal_stresses(value)
                 yield (*info, "principal_max"), principal[..., 0]
                 yield (*info, "principal_min"), principal[..., 1]
-                if isinstance(layer.ply.material, IsotropicMaterial):
+                if isinstance(strip.part, Sheet) and isinstance(
+                    strip.part.material, IsotropicMaterial
+                ):
                     yield (*info, "von_mises"), von_mises(value)
-    if section.cell is None:
+    else:
+        missing.append("skin_stress_unavailable")
+    ribs = [s for s in section.strips if isinstance(s.part, Rib)]
+    if not ribs:
         return
-    ribs = state.recover()
-    for i, member in enumerate(section.cell.members):
-        label = ribs.labels[i] or None
-        z = member.axial_eccentricity
-        for name in ("axial_force", "bending_moment", "torque"):
-            yield ("member", i, label, "centroid", z, "member", name), getattr(ribs, name)[..., i]
-        profile = ribs.profiles[i]
-        if profile is None:
-            missing.append(f"member_{i}_stress_unavailable")
-            continue
-        for fiber, dz in (("inward", profile.z_min), ("outward", profile.z_max)):
-            yield (
-                ("member", i, label, fiber, z + dz, "member", "axial_stress"),
-                ribs.axial_stress(member=i, fiber=fiber),
-            )
+    forces = state.rib_forces()
+    stress = state.rib_stress()
+    for i, strip in enumerate(ribs):
+        label = strip.part.name
+        z = float((strip.lo + strip.hi) / 2)
+        for name, field in zip(("axial_force", "bending_moment", "torque"), forces, strict=True):
+            yield ("member", i, label, "centroid", z, "member", name), field[..., i]
+        for j, side in enumerate(("inward", "outward")):
+            depth = float((strip.lo, strip.hi)[j])
+            yield ("member", i, label, side, depth, "member", "axial_stress"), stress[..., i, j]
 
 
 def _rows(
@@ -195,7 +191,7 @@ def strength(
     samples_per_element: int = 4,
     angles: int | None = None,
     axes: Literal["wall", "material"] = "wall",
-    thresholds: ValidityThresholds = _DEFAULT,
+    thresholds: SpacingLimits = _DEFAULT,
 ) -> pl.DataFrame:
     """Sample the extremes of every available feature, part and load case.
 

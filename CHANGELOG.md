@@ -8,6 +8,12 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Pass a scalar `Wall` or `Section` as `wall=` on a shell or land.
+  Use `model.with_walls` to keep the meridian and replace its walls.
+  `model.sweep` accepts a drawing with dimension arrays or a sequence
+  of sections per part. Stress probes follow the chosen sheet or rib
+  even when resizing moves its face.
+
 - Supply dimension arrays to evaluate a population. Pick flat row indices
   with `wall.take(ids)` before requesting large matrices. Invalid rows have
   a diagnostic and NaN results. Scalar slopes hold all other layer dimensions

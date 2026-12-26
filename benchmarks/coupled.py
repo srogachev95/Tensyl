@@ -9,7 +9,7 @@ import tensyl as ts
 
 
 def main():
-    section = ts.prepare(ts.Skin(thickness=0.010, material=ts.IsotropicMaterial(70e9, 0.33)))
+    section = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70000000000.0, 0.33)))
     case = ts.Case(name="cantilever")
     load = ts.BendingMoment(moment=3e6)
     print("elements max_order angles min_N11 ovalization cold_s warm_s")
@@ -22,7 +22,7 @@ def main():
         (80, 4, 33),
         (80, 6, 25),
     ]:
-        part = ts.Shell(surface=ts.Cylinder(2.0, 16.0), section=section, elements=elements)
+        part = ts.Shell(surface=ts.Cylinder(2.0, 16.0), wall=section, elements=elements)
         base = ts.Assembly({"barrel": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
         model = base.fourier(orders=range(n + 1), angles=angles)
         times = []
@@ -38,7 +38,7 @@ def main():
         )
 
     print("equilibrium_order perturbation_order ratio imbalance eigen_residual dominant_order")
-    part = ts.Shell(surface=ts.Cylinder(2.0, 16.0), section=section, elements=40)
+    part = ts.Shell(surface=ts.Cylinder(2.0, 16.0), wall=section, elements=40)
     base = ts.Assembly({"barrel": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
     for n in (3, 4, 6, 8, 10):
         result = base.fourier(orders=range(n + 1)).solve(case, loads=[load], tolerance=1e-10)

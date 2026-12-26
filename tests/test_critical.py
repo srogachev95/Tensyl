@@ -30,7 +30,12 @@ def test_preload_and_compression_multipliers_against_perturbed_searches():
         return m.buckling(step, preload=p, orders=range(35), intervals=4, rtol=1.0e-7)
 
     scan = solve()
-    keys = ("tube.thickness", "preload.pressure", "increment.axial_force", "preload.axial_force")
+    keys = (
+        "tube.skin_thickness",
+        "preload.pressure",
+        "increment.axial_force",
+        "preload.axial_force",
+    )
     result = scan.linearize(wrt=keys)
     assert scan.order == result.order == 11
     assert result.bracket[0] < result.factor < result.bracket[1]
@@ -87,16 +92,16 @@ def test_pressure_gradient_slope_at_uniform_preload():
 
 def test_actual_smeared_orthogrid_under_vacuum_and_thermal_preload():
     setup = runpy.run_path(str(EXAMPLE))
-    grid = ts.Orthogrid(
-        skin_thickness=0.002,
+    grid = ts.orthogrid(
+        skin=0.002,
         total_height=0.017,
-        stringers=ts.Ribs(width=0.0016, pitch=0.075),
-        rings=ts.Ribs(width=0.0012, pitch=0.12),
+        stringers=ts.Rib(width=0.0016, pitch=0.075),
+        rings=ts.Rib(width=0.0012, pitch=0.12),
         side="inward",
-        material=ts.IsotropicMaterial(70e9, 0.3, density=2700.0, alpha=23e-6),
+        material=ts.IsotropicMaterial(70000000000.0, 0.3, density=2700.0, alpha=2.3e-05),
     )
     m = setup["model"]
-    parts = {"b": ts.Shell(surface=ts.Cylinder(1.5, 3.0), section=ts.prepare(grid), elements=48)}
+    parts = {"b": ts.Shell(surface=ts.Cylinder(1.5, 3.0), wall=grid, elements=48)}
     model = ts.Assembly(parts).prepare(start=m.start, end=m.end)
     step = ts.Case(name="vacuum", pressure=-1e5, caps=True)
 
@@ -115,7 +120,7 @@ def test_actual_smeared_orthogrid_under_vacuum_and_thermal_preload():
     assert result.gradient["increment.pressure"] == pytest.approx(-result.factor / step.pressure)
     for k in keys[:-1]:
         x = result.inputs[k]
-        h = abs(x) * 1e-3
+        h = (abs(x) or 0.002) * 1e-3
         perturbed = []
         for sign in (-1, 1):
             s = (

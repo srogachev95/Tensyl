@@ -11,16 +11,16 @@ import scipy
 
 import tensyl as ts
 
-wall = ts.Orthogrid(
-    skin_thickness=0.002,
+wall = ts.orthogrid(
+    skin=0.002,
     total_height=0.027,
     side="inward",
-    stringers=ts.Ribs(width=0.002, pitch=0.100),
-    rings=ts.Ribs(width=0.002, pitch=0.150),
-    material=ts.IsotropicMaterial(E=70e9, nu=0.33, density=2700, alpha=23e-6),
+    stringers=ts.Rib(width=0.002, pitch=0.1),
+    rings=ts.Rib(width=0.002, pitch=0.15),
+    material=ts.IsotropicMaterial(E=70000000000.0, nu=0.33, density=2700, alpha=2.3e-05),
 )
 
-skin = ts.Skin(thickness=0.003, material=wall.material)
+skin = ts.Wall(ts.Sheet(0.003, wall.layers[0].material))
 
 
 def tank(n=8):
@@ -28,15 +28,13 @@ def tank(n=8):
         {
             "aft": ts.Shell(
                 surface=ts.EllipsoidalHead(radius=1.5, depth=0.75, end="start"),
-                section=ts.prepare(skin),
+                wall=skin,
                 elements=n,
             ),
-            "barrel": ts.Shell(
-                surface=ts.Cylinder(1.5, 4), section=ts.prepare(wall), elements=2 * n
-            ),
+            "barrel": ts.Shell(surface=ts.Cylinder(1.5, 4), wall=wall, elements=2 * n),
             "forward": ts.Shell(
                 surface=ts.EllipsoidalHead(radius=1.5, depth=0.75, end="end"),
-                section=ts.prepare(skin),
+                wall=skin,
                 elements=n,
             ),
         }
@@ -53,13 +51,13 @@ probes = {
 
 def population(n, count):
     m = tank(n)
-    heads = ts.SkinSweep(skin, thickness=np.linspace(0.002, 0.003, count))
-    grids = ts.OrthogridSweep(
-        wall,
+    heads = skin.resize(skin_thickness=np.linspace(0.002, 0.003, count))
+    grids = wall.resize(
         skin_thickness=np.linspace(0.0015, 0.0025, count),
         stringer_width=np.linspace(0.002, 0.003, count),
+        web_height=np.asarray(wall.height) - np.asarray(np.linspace(0.0015, 0.0025, count)),
     )
-    return m.designs({"aft": heads, "forward": heads, "barrel": grids})
+    return m.sweep({"aft": heads, "forward": heads, "barrel": grids})
 
 
 def run(n, count, size):

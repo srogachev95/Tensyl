@@ -10,11 +10,11 @@ import tensyl as ts
 pytest.importorskip("numba")
 pl = pytest.importorskip("polars")
 AL = ts.IsotropicMaterial(E=70e9, nu=0.0, density=2700, alpha=23e-6)
-GRID = ts.Orthogrid(
-    skin_thickness=0.002,
+GRID = ts.orthogrid(
+    skin=0.002,
     total_height=0.018,
-    stringers=ts.Ribs(width=0.002, pitch=0.08),
-    rings=ts.Ribs(width=0.002, pitch=0.14),
+    stringers=ts.Rib(width=0.002, pitch=0.08),
+    rings=ts.Rib(width=0.002, pitch=0.14),
     side="inward",
     material=AL,
 )
@@ -23,8 +23,8 @@ PRESSURE = ts.Case(name="sealed", caps=True, pressure=20000.0)
 
 
 def barrel(wall, *, clamp=False, elements=20):
-    section = ts.prepare(wall)
-    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), section=section, elements=elements)
+    section = wall
+    part = ts.Shell(surface=ts.Cylinder(2.0, 4.0), wall=section, elements=elements)
     return ts.Assembly({"wall": part}).prepare(
         start=ts.Edge.clamped() if clamp else ts.Edge(axial=True, circumferential=True),
         end=ts.Edge(),
@@ -32,7 +32,7 @@ def barrel(wall, *, clamp=False, elements=20):
 
 
 def test_pressure_and_axial_tension_and_zero_variation():
-    model = barrel(ts.Skin(thickness=T, material=AL))
+    model = barrel(ts.Wall(ts.Sheet(T, AL)))
     cases = model.solve_many([PRESSURE, ts.Case(name="pull", axial_force=4e5)], geometry="linear")
     table = ts.strength(cases)
     assert isinstance(table, pl.DataFrame)
@@ -75,19 +75,22 @@ def test_coupled_replay_from_one_sided_samples_and_rib_fibers():
         expected = r.at(row["part"], u=row["u"], theta=row["theta"], side=row["side"])
         quantity = row["quantity"]
         if quantity == "axial_stress":
-            value = expected.recover().axial_stress(member=row["label"], fiber=row["fiber"])
+            value = expected.rib_stress()[row["index"], int(row["fiber"] == "outward")]
             z = row["z"]
             axis = row["index"]
             assert value == pytest.approx(AL.E * expected.strain_at(z)[axis], rel=1e-11)
         elif quantity == "von_mises":
-            value = ts.von_mises(expected.skin_stress(face=row["fiber"]))
+            value = ts.von_mises(expected.sheet_stress()[0, int(row["fiber"] == "outward")])
         elif quantity[0] in "NM":
             kind = expected.membrane_force if quantity[0] == "N" else expected.moment
             value = kind[("11", "22", "12").index(quantity[1:])]
         elif quantity in ("axial_force", "bending_moment", "torque"):
-            value = getattr(expected.recover(), quantity)[row["index"]]
+            value = getattr(
+                expected.rib_forces(),
+                {"axial_force": "axial", "bending_moment": "moment"}.get(quantity, quantity),
+            )[row["index"]]
         else:
-            stress = expected.skin_stress(face=row["fiber"])
+            stress = expected.sheet_stress()[0, int(row["fiber"] == "outward")]
             if quantity.startswith("principal"):
                 value = ts.principal_stresses(stress)[int(quantity.endswith("min"))]
             else:
@@ -107,7 +110,7 @@ def test_coupled_replay_from_one_sided_samples_and_rib_fibers():
 
 
 def test_partial_strength_and_unloaded_field():
-    imported = ts.ABDStiffness.from_tangent(ts.isotropic_plate(AL, T).C8)
+    imported = ts.Section(ts.Wall(ts.Sheet(T, AL)).abd)
     model = barrel(imported)
     unloaded = model.solve(ts.Case(name="empty"))
     (report,) = unloaded.resolution()
@@ -120,9 +123,7 @@ def test_partial_strength_and_unloaded_field():
 
 
 def test_coupled_samples_at_a_sphere_and_continuous_pole_limit():
-    part = ts.Shell(
-        surface=ts.Sphere(2.0), section=ts.prepare(ts.Skin(thickness=T, material=AL)), elements=32
-    )
+    part = ts.Shell(surface=ts.Sphere(2.0), wall=ts.Wall(ts.Sheet(T, AL)), elements=32)
     model = ts.Assembly({"sphere": part}).prepare()
     case = replace(PRESSURE, caps=False)
     axis = model.solve(case)
@@ -176,9 +177,9 @@ def test_probe_identity_and_feature_requirements():
     ):
         assert ts.Probe("wall", name, u=0.37, theta=0.5)(solution) == pytest.approx(float(value))
     for name, member, value in (
-        ("sigma22", None, result.skin_stress(face="outward")[1]),
-        ("von_mises", None, ts.von_mises(result.skin_stress(face="outward"))),
-        ("axial_stress", "ring", result.recover().axial_stress(member=1, fiber="outward")),
+        ("sigma22", None, result.sheet_stress()[..., -1, -1, :][1]),
+        ("von_mises", None, ts.von_mises(result.sheet_stress()[..., -1, -1, :])),
+        ("axial_stress", "ring", result.rib_stress()[1, 1]),
     ):
         probe = ts.Probe("wall", name, u=0.37, theta=0.5, member=member, fiber="outward")
         assert probe(solution) == pytest.approx(float(value))
@@ -193,7 +194,7 @@ def test_probe_identity_and_feature_requirements():
 
 
 def test_peak_signed_linear_limit_and_angular_sector_replay():
-    plate = barrel(ts.Skin(thickness=T, material=AL))
+    plate = barrel(ts.Wall(ts.Sheet(T, AL)))
     solution = plate.solve(PRESSURE, geometry="linear")
     # A constant radial motion w gives e=w/R and k=w/R². Minimize
     # (A*e² + D*k²)/2 - p*w, then read the outer-fiber stress at z=t/2.
@@ -202,7 +203,7 @@ def test_peak_signed_linear_limit_and_angular_sector_replay():
         PRESSURE.pressure * radius / T * (1 + T / (2 * radius)) / (1 + T**2 / (12 * radius**2))
     )
     assert ts.Peak("wall", "sigma22")(solution) == pytest.approx(expected, rel=1.0e-10)
-    land = ts.Land(section=ts.prepare(ts.Skin(thickness=1.5 * T, material=AL)), count=4, width=0.4)
+    land = ts.Land(wall=ts.Wall(ts.Sheet(1.5 * T, AL)), count=4, width=0.4)
     model = barrel(GRID, clamp=True).with_regions({"wall": (land,)}).fourier(orders=[0, 2, 4, 6, 8])
     state = model.solve(
         ts.Case(name="oval"), loads=[ts.RingLoad(at="end", order=2, cosine=(0.0, 200.0, 0.0))]

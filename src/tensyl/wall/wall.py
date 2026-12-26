@@ -1,7 +1,6 @@
 """Integrate the same strips for stiffness, expansion and stress recovery."""
 
 from collections import Counter
-from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -142,20 +141,19 @@ class Wall(Section):
         elif datum not in ("inner", "middle", "outer"):
             raise ValueError("Choose skin, inner, middle or outer.")
         self.__dict__.update(layers=layers, datum=datum, offset=dimension(offset))
-        dims = {"offset": self.offset}
+        dims = {}
         for p, fields in _names(layers):
             for field, key in fields.items():
                 if key in dims:
                     raise ValueError(f"Duplicate dimension {key}. Rename one layer or rib.")
                 dims[key] = getattr(p, field)
+        dims["offset"] = self.offset
         shape = np.broadcast_shapes(*(np.shape(v) for v in dims.values()))
-        self.__dict__.update(shape=shape, dimensions=MappingProxyType(dims))
+        self.__dict__.update(shape=shape, _dimensions=MappingProxyType(dims))
         if not shape:
             for reason, bad in self._issues():
                 if bad:
                     raise ValueError(reason)
-
-    dimensions: Mapping[str, Dimension]
 
     def _issues(self):
         for key, value in self.dimensions.items():
@@ -255,7 +253,10 @@ class Wall(Section):
         )
 
         def slope(value, i):
-            return None if value is None else np.imag(value[i]) / step
+            if value is None:
+                return None
+            result = np.imag(value[i]) / step
+            return readonly(result) if isinstance(result, np.ndarray) else float(result)
 
         return {
             key: WallDerivative(

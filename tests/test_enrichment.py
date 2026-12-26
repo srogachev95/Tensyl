@@ -47,12 +47,12 @@ def test_do_not_consume_the_harmonics_reserved_for_verification():
     metal = ts.IsotropicMaterial(70.0e9, 0.30, density=2700.0)
     shell = ts.Shell(
         surface=ts.Cylinder(1.5, 4),
-        section=ts.prepare(ts.Skin(material=metal, thickness=0.002)),
+        wall=ts.Wall(ts.Sheet(0.002, metal)),
         elements=12,
     )
     base = ts.Assembly({"tube": shell}).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
     land = ts.Land(
-        section=ts.prepare(ts.Skin(material=metal, thickness=0.004, offset=-0.001)),
+        wall=ts.Wall(ts.Sheet(0.004, metal), offset=-0.001),
         count=10,
         width=0.075,
     )

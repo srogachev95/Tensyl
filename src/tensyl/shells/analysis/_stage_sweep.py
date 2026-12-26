@@ -9,10 +9,10 @@ import numpy as np
 from tensyl.shells.analysis.capability import path_evidence, search_reading
 from tensyl.shells.analysis.coupled import AngularCache
 from tensyl.shells.analysis.matrix_free import CoupledTangent
+from tensyl.shells.analysis.population import _check_index
 from tensyl.shells.analysis.prestress import predict
 from tensyl.shells.drawing.loads import Case
 from tensyl.shells.results.probe import readings
-from tensyl.walls.population import _check_index
 
 
 def frozen(gauges, prepare, case, orders, read):

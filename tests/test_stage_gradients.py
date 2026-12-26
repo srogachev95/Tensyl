@@ -17,7 +17,7 @@ def test_stage_gradients_match_independent_resolves(geometry):
     opts = dict(geometry=geometry, loads=[ts.Action("wall.end", axial=2e5)])
     state = base.solve(**opts)
     p = ts.Probe("wall", "N11", theta=0.5, u=0.34, region="doubler")
-    variables = ("wall.doubler.span", "wall.doubler.thickness", "wall.thickness")
+    variables = ("wall.doubler.span", "wall.doubler.skin_thickness", "wall.skin_thickness")
     report = state.linearize({"n": p}, wrt=variables)
     assert report.residual < 1e-8
     assert report.method == "adjoint"
@@ -45,7 +45,7 @@ def test_closed_barrel_doubler_gradient_matches_independent_resolves(geometry):
         name="proof", walls={"wall": 1e5}, ends={"wall.start": "closed", "wall.end": "closed"}
     )
     probe = ts.Probe("wall", "N11", theta=0.5, u=0.34, region="doubler")
-    key = "wall.doubler.thickness"
+    key = "wall.doubler.skin_thickness"
     report = model.solve(case, geometry=geometry).linearize({"n": probe}, wrt=key)
     x = model.dimensions[key]
     h = x * 1e-4
@@ -111,7 +111,7 @@ def test_adjoint_uses_transposed_wall_pressure_tangent():
     from tests.test_stage_fluids import tank
 
     shell = ts.Shell(
-        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), section=tank().parts["first"].section, elements=6
+        surface=ts.ConicalFrustum(1.0, 0.7, 2.0), wall=tank().parts["first"].wall, elements=6
     )
     model = ts.Assembly({"cone": shell}, rings={}).prepare(
         supports={"cone.start": ts.Edge.clamped(), "cone.end": ts.Edge()}

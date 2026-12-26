@@ -10,20 +10,18 @@ pytest.importorskip("numba")
 
 def stepped(*, coupled=False):
     steel = ts.IsotropicMaterial(70e9, 0.0, density=2700)
-    thick = ts.prepare(ts.Skin(thickness=0.006, material=steel))
-    thin = ts.prepare(ts.Skin(thickness=0.002, material=steel))
+    thick = ts.Wall(ts.Sheet(0.006, steel))
+    thin = ts.Wall(ts.Sheet(0.002, steel))
     parts = {
-        "thick": ts.Shell(surface=ts.Cylinder(1.0, 1.0), section=thick, elements=5),
-        "thin": ts.Shell(surface=ts.Cylinder(1.0, 1.0), section=thin, elements=6),
+        "thick": ts.Shell(surface=ts.Cylinder(1.0, 1.0), wall=thick, elements=5),
+        "thin": ts.Shell(surface=ts.Cylinder(1.0, 1.0), wall=thin, elements=6),
     }
     if coupled:
         ply = ts.OrthotropicPlyMaterial(130.0e9, 9.0e9, 4.0e9, 0.25, 5.0e9, 4.0e9)
-        law = ts.laminate_plate([ts.Ply(ply, 0.003, 0.39), ts.Ply(ply, 0.002, -0.7)])
+        law = ts.Wall(*[ts.Sheet(0.003, ply, angle=0.39), ts.Sheet(0.002, ply, angle=-0.7)])
         # Both ends of the last thin element may participate in a joint.
-        parts["thin"] = ts.Shell(surface=ts.Cylinder(1.0, 0.1), section=thin, elements=1)
-        parts["laminate"] = ts.Shell(
-            surface=ts.Cylinder(1.0, 0.5), section=ts.prepare(law), elements=4
-        )
+        parts["thin"] = ts.Shell(surface=ts.Cylinder(1.0, 0.1), wall=thin, elements=1)
+        parts["laminate"] = ts.Shell(surface=ts.Cylinder(1.0, 0.5), wall=law, elements=4)
     return ts.Assembly(parts).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 
 

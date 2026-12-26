@@ -2,8 +2,8 @@
 
 import tensyl as ts
 
-sheet = ts.Skin(thickness=0.01, material=ts.IsotropicMaterial(E=70e9, nu=0.33))
-wall = ts.Shell(surface=ts.Cylinder(2.0, 16.0), section=ts.prepare(sheet), elements=20)
+sheet = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(E=70000000000.0, nu=0.33)))
+wall = ts.Shell(surface=ts.Cylinder(2.0, 16.0), wall=sheet, elements=20)
 beam = ts.Assembly({"wall": wall}).prepare(start=ts.Edge.clamped(), end=ts.Edge())
 initial = beam.fourier(orders=(0, 1)).solve(
     ts.Case(name="bend"), loads=[ts.BendingMoment(moment=3e6)]
