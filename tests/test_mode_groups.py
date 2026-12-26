@@ -165,10 +165,11 @@ def test_speed_comparison_rejects_failed_force_and_incomplete_trials(study):
 
 
 @pytest.mark.parametrize("drawing", ["single", "altered", "inward", "outward"])
-def test_assembly_speed_requires_a_complete_group_and_force_record(study, drawing):
+@pytest.mark.parametrize("suite", ["assembly", "mirror"])
+def test_assembly_speed_requires_a_complete_group_and_force_record(study, drawing, suite):
     score = import_module("benchmarks.wavelet.assembly_score")
-    data = [r for r in score.rows("assembly/timing")[1:] if r["drawing"] == drawing]
-    groups = [r for r in score.rows("assembly/groups") if r["drawing"] == drawing]
+    data = [r for r in score.rows(f"{suite}/timing")[1:] if r["drawing"] == drawing]
+    groups = [r for r in score.rows(f"{suite}/groups") if r["drawing"] == drawing]
     stats = score.summary(drawing, data, groups)
     assert stats["common"]["passed"]
     assert len(stats["common"]["warm"]) == 20
@@ -334,3 +335,89 @@ def test_length_sweep_checks_both_directions_and_retains_failed_meshes(study):
             steps = [t for t in r["history"] if t["level"] == level["level"]]
             assert len(steps) >= 3 and all(t["angular"]["passed"] for t in steps[-2:])
             assert all(not t["fit"]["details"] for t in steps)
+
+
+def test_length_first_archive_retains_six_comparisons_and_all_drawings(study, monkeypatch):
+    sweep = import_module("benchmarks.wavelet.length")
+    summary = sweep.audit()
+    assert summary["drawings"] == 70
+    assert summary["previous"] == 666 and summary["automatic"] == 510
+    assert summary["max_load_change_kip"] < 1e-6
+    assert summary["max_reading_change"] < 1e-10
+    assert summary["max_force_error"] <= 1e-6
+    rows = sweep.rows
+    data = rows("mirror/length")
+    monkeypatch.setattr(sweep, "rows", lambda name: data if name == "mirror/length" else rows(name))
+    # The last solve is a lower cutoff. A missing guard there matters
+    # just as much as one on the highest-order accepted row.
+    data[0]["history"][-1]["angular"]["passed"] = False
+    with pytest.raises(ValueError, match="angular comparison"):
+        sweep.audit()
+    data.pop()
+    with pytest.raises(ValueError, match="per development drawing"):
+        sweep.audit()
+
+
+def test_group_archive_checks_both_meridians_and_the_witness(study):
+    meridian = import_module("benchmarks.wavelet.meridian")
+    expected = {case: (fine, order) for case, fine, order in meridian.accepted_meshes()}
+    groups = meridian.rows("mirror/modes")
+    loads = {meridian.key(r): r for r in meridian.rows("mirror/length")}
+    assert len(groups) == len(expected) == len(loads) == 70
+    for row in groups:
+        key = meridian.key(row)
+        case = study.Case(*key, elements=row["elements"])
+        assert expected.pop(case) == (row["finer"], row["order"])
+        assert 0.99 <= row["min_squared_cosine"] <= 1 + 1e-12
+        shift = row["shifts_kip"][-1]
+        for side, elements in (("coarse", case.elements), ("refined", row["finer"])):
+            found = row[side]
+            first = min(g["kip"][0] for g in found)
+            (record,) = [
+                t
+                for t in loads[key]["history"]
+                if t["order"] == row["order"] and t["elements"] == elements
+            ]
+            assert first == pytest.approx(1000 * record["factor"], rel=1e-7)
+            for group in found:
+                copies = 2 if group["phase"] in (1, 2) else 1
+                n = len(group["kip"]) - 1
+                assert 0 < n * copies == group["real"]
+                assert group["kip"][-2] < shift < group["kip"][-1]
+                assert (
+                    len(group["elastic"])
+                    == len(group["bending"])
+                    == len(group["half_wave_in"])
+                    == n
+                )
+                np.testing.assert_allclose(group["elastic"], 1.0, atol=2e-6, rtol=0)
+                assert min(group["bending"]) > 0 and min(group["half_wave_in"]) > 0
+
+        coarse = [(g["phase"], g["real"]) for g in row["coarse"]]
+        assert coarse == [(g["phase"], g["real"]) for g in row["refined"]]
+
+
+def test_sector_comparison_and_sizing_count_after_assembly_changes(study):
+    from benchmarks.wavelet.review import key, rows
+
+    trials = rows("mirror/sector")
+    assert len(trials) == len(set(map(key, trials))) == 70
+    assert set(map(key, trials)) == set(map(key, rows("mirror/length")))
+    for row in trials:
+        assert row["elements"] == 24 and row["degrees"] == [10, 28]
+        assert 0.99 <= row["min_squared_cosine"] <= 1 + 1e-12
+        assert len(row["phases"]) == len(row["split_counts"]) == 4
+        for k, count in enumerate(row["split_counts"]):
+            phase = row["phases"][k]
+            assert phase["phase"] == k and phase["real"] == (1, 2, 2, 1)[k] * count
+            assert sum(v < row["gap_kip"] for v in row["split_kip"][k]) == count
+            assert len(phase["kip"]) == count + 1 and phase["kip"][-1] > row["gap_kip"]
+            assert not count or phase["kip"][-2] < row["gap_kip"]
+    gauges = rows("mirror/gauges")
+    assert len(gauges) == 4
+    assert {(r["elements"], r["thickness"]) for r in gauges} == {
+        (e, t) for e in (24, 96) for t in (0.300, 0.325)
+    }
+    for row in gauges:
+        assert row["kip"] == 2680 and sorted(row["real_counts"]) == ["0", "1", "2", "3"]
+        assert sum(row["real_counts"].values()) == (2 if row["thickness"] == 0.3 else 0)

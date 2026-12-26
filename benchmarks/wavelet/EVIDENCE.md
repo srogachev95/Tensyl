@@ -305,6 +305,38 @@ angular sample points before comparing radial subspaces. The
 [handbook](../../docs/validation/wavelet-lands.md#which-buckles-travel-together-along-the-cylinder)
 defines the half-wave and the bending term.
 
+### Did the last doubling preserve the mode on all 70 drawings?
+
+A pair of first loads can agree while two different shapes trade
+places. I reran the [24-element comparison](results/mirror/sector.jsonl)
+after the assembly changes. All 70 drawings matched the split counts
+by phase. The least squared radial cosine was 0.99999576. The separate
+[2,680 kip test](results/mirror/gauges.jsonl) found two negative
+directions with the 0.300 in gauge and none with 0.325 in, both on
+24 and on 96 elements.
+
+I then took each drawing's final order and last two meridians from
+the [length calculation](results/mirror/length.jsonl). The [new group
+check](results/mirror/modes.jsonl) starts again from the drawing on both
+meshes. It finds all neighboring loads with overlapping windows,
+checks the count in each phase and retains a mode above the group.
+The radial comparison uses the common integration rule described above.
+None of these searches enters the 510 solves for load and section checks.
+
+| Lengthwise change | Drawings | Real modes per group | Least squared radial cosine |
+| --- | ---: | --- | ---: |
+| 48 to 96 | 64 | 1, 2, 3, 4, 6, 11, 12 | 0.99999149 |
+| 96 to 192 | 4 | 12 | 0.99999969 |
+| 192 to 384 | 2 | 12 | 0.99999969 |
+
+The phase counts agreed on all 70 pairs. The closest approach to the
+0.99 shape threshold came on outward Design 3 with a 2.5 in strip.
+The RMS half-waves on the final meshes ranged from 5.92 to 50.78 in.
+The second integration recovered unit elastic work within 3.61 × 10⁻¹⁰.
+These are comparisons of the final lengthwise change at the accepted
+angular order. They do not test a still higher angular order on the
+finest mesh or establish agreement with another shell theory.
+
 ## Which changes survived refinement?
 
 The two gauge comparisons in `checks.jsonl` give 2,671.858 and
@@ -1021,6 +1053,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.condition
 uv run --locked --extra solver python -m benchmarks.wavelet.exchange
 uv run --locked --extra solver python -m benchmarks.wavelet.mark
 uv run --locked --extra solver python -m benchmarks.wavelet.meridian
+uv run --locked --extra solver python -m benchmarks.wavelet.meridian automatic
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
 for suite in gauges sweep wide

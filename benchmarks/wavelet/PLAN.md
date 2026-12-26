@@ -69,6 +69,9 @@ settled the load, two axial force probes, pickup and force balance on
 All 70 met the comparison targets by 384 elements.
 [Testing the length first](EVIDENCE.md#which-angular-trials-can-wait)
 reproduced all 70 final choices in 510 solves, down from 666.
+The [separate mode checks](EVIDENCE.md#did-the-last-doubling-preserve-the-mode-on-all-70-drawings)
+matched every phase count on the last two meshes. The least squared
+radial cosine was 0.99999149.
 The [outward
 difference](EVIDENCE.md#how-much-of-the-outward-shortfall-comes-from-the-mesh)
 remains 4.25% on the refined Design 1. [Sharing the in-plane slopes](EVIDENCE.md#could-a-common-in-plane-slope-account-for-the-gap)

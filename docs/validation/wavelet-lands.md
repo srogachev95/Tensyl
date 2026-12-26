@@ -714,6 +714,14 @@ I compared the radial subspaces with four Gauss points on every
 common meridian interval and a separate angular rule. The least
 squared cosines were 0.99998359 and 0.99999993, respectively.
 
+I repeated the full group comparison on the last two lengthwise
+meshes of all 70 development drawings. I kept the accepted angular
+order on both meshes, including order 42 on four Design 3 drawings.
+Every phase count agreed. The least squared radial cosine was
+0.99999149. These separate searches check the last lengthwise change.
+The faster first-load test alone gives no information about a
+neighboring mode.
+
 For displacement \(u\), the axial half-wave is
 \(\pi\sqrt{\int |u|^2\,dA/\int |u_{,s}|^2\,dA}\).
 It was 7.794 to 7.798 in on the finest wide strip, against 31.86 to

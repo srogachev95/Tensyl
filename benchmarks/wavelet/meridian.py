@@ -1,5 +1,6 @@
 """Track the same real buckling group as the lengthwise mesh changes."""
 
+import sys
 from dataclasses import asdict, replace
 
 import numpy as np
@@ -12,6 +13,8 @@ from .cluster import overlap
 from .groups import PAIRED
 from .integration import INCREMENT, drawing
 from .peer import SAMPLES, WIDE
+from .peer import cases as drawings
+from .review import key, rows
 from .space import quadrature
 from .study import Barrel, Case, emit
 
@@ -91,15 +94,19 @@ def inspect(bar, groups, theta, weights, stations):
     return phases, radial
 
 
-def compare(case, finer):
+def compare(case, finer, *, order=36):
+    if type(order) is not int or order < 6 or order % 6:
+        raise ValueError("Choose a positive multiple of six for the angular cutoff.")
     if not case.elements < finer:
         raise ValueError("Increase the number of meridian elements.")
     cases = (case, replace(case, elements=finer))
     states = [
-        drawing(c).fourier(range(0, 37, 6), enrichment=PAIRED).solve(INCREMENT, geometry="linear")
+        drawing(c)
+        .fourier(range(0, order + 1, 6), enrichment=PAIRED)
+        .solve(INCREMENT, geometry="linear")
         for c in cases
     ]
-    cluster = first_group(*((state, range(37)) for state in states))
+    cluster = first_group(*((state, range(order + 1)) for state in states))
     if cluster.counts[0] != cluster.counts[1]:
         raise ArithmeticError(f"The group changed dimension or phase at {cluster.counts}.")
     bars = list(map(Barrel, cases))
@@ -124,8 +131,45 @@ def compare(case, finer):
     )
 
 
+def accepted_meshes():
+    """The last two lengthwise meshes, even when a lower order ran last."""
+    histories = rows("mirror/length")
+    expected = {key(asdict(c)) for c in drawings("holdout") + drawings("matrix")}
+    if len(histories) != len(expected) or set(map(key, histories)) != expected:
+        raise ValueError("Missing or duplicate development drawing.")
+    for run in histories:
+        mesh = max(run["history"], key=lambda r: (r["level"], r["order"]))
+        if run["reason"] != "compared" or run["factor"] != mesh["factor"]:
+            raise ValueError("A missing first-load comparison leaves its shape unresolved.")
+        fine, order = mesh["elements"], mesh["order"]
+        pair = [
+            t for t in run["history"] if t["elements"] in (fine // 2, fine) and t["order"] == order
+        ]
+        if sorted(t["elements"] for t in pair) != [fine // 2, fine] or not all(
+            t["fit"] == dict(asdict(PAIRED), details=[])
+            and t["basis"]["orders"] == list(range(0, order + 1, 6))
+            for t in pair
+        ):
+            raise ValueError("Use both accepted meridians with the recorded angular field.")
+        yield Case(*key(run), elements=fine // 2), fine, order
+
+
+def report(trials):
+    for case, finer, order in trials:
+        data = dict(**asdict(case), finer=finer, order=order)
+        try:
+            emit(**data, **compare(case, finer, order=order))
+        except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
+            emit(**data, status="unresolved", diagnostic=str(exc))
+
+
 if __name__ == "__main__":
-    for case, finer in (
+    if sys.argv[1:] == ["automatic"]:
+        report(accepted_meshes())
+        sys.exit()
+    if sys.argv[1:]:
+        raise SystemExit("Run without arguments for the original study or use automatic.")
+    examples = (
         (Case("outward", 2), 48),
         (Case(), 48),
         (WIDE, 48),
@@ -133,8 +177,5 @@ if __name__ == "__main__":
         (replace(WIDE, elements=96), 192),
         (replace(WIDE, elements=192), 256),
         (replace(WIDE, elements=192), 384),
-    ):
-        try:
-            emit(**asdict(case), finer=finer, **compare(case, finer))
-        except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
-            emit(**asdict(case), finer=finer, status="unresolved", diagnostic=str(exc))
+    )
+    report((case, finer, 36) for case, finer in examples)
