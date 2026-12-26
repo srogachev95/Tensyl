@@ -412,6 +412,17 @@ The [70 group checks](results/separated/groups.jsonl) retained the
 The [wide strip](results/separated/wide.jsonl) again passed through
 384 elements at 3,795.231 kip.
 
+### What does the reference metric cost?
+
+The uniform unloaded reference has the same meridian stiffness at
+every angle. For the sharp cylinder I integrate it once, project the
+angular products and scatter a chunk of elements directly into the
+band. This avoids forming all dense reference blocks at once when six
+different named strips require the full circle. The random displacement
+checks in `test_unloaded_metric_matches_pointwise_elastic_work` compare
+the squared scaled norm with pointwise integration for one and six
+strips, including both normal restrictions and the inverse map.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order

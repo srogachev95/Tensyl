@@ -490,3 +490,24 @@ def test_touching_strips_own_one_relative_slope(study, angle):
         point("acreage")
     mode = state.linear_buckling(orders=range(13))
     assert mode.factor_interval is not None
+
+
+@pytest.mark.parametrize("repeat", [1, 6])
+def test_unloaded_metric_matches_pointwise_elastic_work(study, repeat):
+    from tensyl.shells.element import harmonics
+    from tensyl.shells.solve.metric import Metric
+
+    base = study.drawing(study.Case(elements=4), count=repeat)
+    model = base.fourier((0, repeat), enrichment=study.Fit())
+    space = model.space
+    metric = Metric(base, study.INCREMENT, space.orders, space=space)
+    x = np.random.default_rng(319).normal(size=metric.size)
+    q = metric.expand(x)
+    # Include harmonics, every detail and both constrained slope traces.
+    local = q[base._mesh.indices].reshape(4, -1)
+    _, K = harmonics.derivatives(
+        np.zeros_like(local), *space.args(base._args(study.INCREMENT, 0.0)), phi=space.phi
+    )
+    work = np.einsum("ei,eij,ej->", local, K, local)
+    assert work == pytest.approx(x @ x, rel=2e-9)
+    np.testing.assert_allclose(metric.reduce(q), x, atol=1e-9)

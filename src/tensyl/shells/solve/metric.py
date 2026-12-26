@@ -5,6 +5,7 @@ from scipy.linalg import cholesky_banded, get_blas_funcs
 
 from tensyl.core.compiled import jit
 from tensyl.shells.element import harmonics
+from tensyl.shells.system import families
 from tensyl.shells.system.band import Band
 from tensyl.shells.system.fourier import evaluate, polynomial, restriction
 
@@ -88,13 +89,26 @@ class Metric:
             free[restriction(base, case, 3).fixed, self.core :] = False
             space.restrain_normal(free, False)
             count = space.width - self.core
-            ids = (m.indices[:, :, None] * count + np.arange(count)).reshape(len(m.indices), -1)
             blocked = np.flatnonzero(~free[:, self.core :].ravel())
-            band = Band(ids, m.size * count, blocked)
-            zeros = np.zeros_like(ids, dtype=float)
-            args = space.args(base._args(case, 0.0))
-            _, K = harmonics.derivatives(zeros, *args, phi=space.phi[:, :, self.core :])
-            self.extra = np.asfortranarray(cholesky_banded(band.assemble(K), lower=True))
+            args = base._args(case, 0.0)
+            phi = space.phi[:, :, self.core :]
+            if space.released:
+                # The reference is the uniform unloaded acreage. Share
+                # its meridian integral across all angular quadrature
+                # points and scatter one chunk of elements at a time.
+                ne = len(m.indices)
+                H = harmonics.meridian_blocks(np.zeros((ne, 12)), *args, phi=np.ones((1, 3, 1)))
+                phases = (phi * np.sqrt(space.weights[:, None, None]))[None]
+                terms = [(slice(None), H, phases)]
+                K = families.assemble(terms, m.indices, count, blocked, diagonal=1.0)
+            else:
+                ids = (m.indices[:, :, None] * count + np.arange(count)).reshape(len(m.indices), -1)
+                band = Band(ids, m.size * count, blocked)
+                _, local = harmonics.derivatives(
+                    np.zeros_like(ids, dtype=float), *space.args(args), phi=phi
+                )
+                K = band.assemble(local)
+            self.extra = np.asfortranarray(cholesky_banded(K, lower=True, overwrite_ab=True))
         if omit_constant:
             free[:, 0] = False
         self.free = free
