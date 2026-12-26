@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A new PR commit supersedes its predecessor. Check every push to main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: Verify
@@ -37,14 +42,21 @@ jobs:
       - name: Type check
         run: uv run --locked --extra solver --group reference ty check
 
-      - name: Test
-        run: uv run --locked --extra solver --group reference pytest
-
       - name: Build docs
         run: uv run mkdocs build --strict
 
       - name: Check documentation links and public anchors
         run: uv run python scripts/check_docs_links.py site
+
+      - name: Test
+        # Share compiled kernels within a file. Keep each worker's math libraries
+        # on one thread. The thread-count tests set their own subprocess limits.
+        env: &solver-test-env
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+          NUMBA_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: "-n 4 --dist=loadfile --durations=15"
+        run: uv run --locked --extra solver --group reference pytest
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -69,6 +81,7 @@ jobs:
         run: uv sync --dev --extra solver --group reference --locked --python ${{ matrix.python-version }}
 
       - name: Test
+        env: *solver-test-env
         run: uv run --locked --extra solver --group reference --python ${{ matrix.python-version }} pytest
 
   package:
