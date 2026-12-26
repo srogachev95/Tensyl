@@ -108,7 +108,7 @@ point is density times acceleration times (level − x).
 case = ts.Case(
     name="ascent", acceleration=12, ambient_pressure=90000,
     cavities={
-        "aft": ts.Fill(density=900, fraction=0.5, ullage_pressure=180000),
+        "aft": ts.Fill(density=900, level=7/6, ullage_pressure=180000),
         "forward": ts.Pressure(pressure=160000, gradient=-12000),
     },
 )
@@ -118,20 +118,32 @@ print(wet.pressure("dome", u=0.5))
 print(wet.connection("mount").reaction[:, 0] * 2*np.pi)
 ```
 
-The aft inventory starts at π m³. Give exactly one of mass, volume or
-fraction. The default `fill_control="fixed_mass"` updates the level as the
-shell deforms. With `"fixed_level"` the reference level stays fixed in
-space and the liquid mass can change. At zero acceleration only gas pressure
-acts. A completely full tank requires prescribed pressure. There is no
-sealed-liquid constraint, slosh, lateral acceleration or gas law. To include
-shell inertia set `dry_inertia=True`. Supply additional ring masses in
-`masses`. The solver does not apply liquid inertia twice.
+Set `level` before the solve, in the same axial coordinates and length
+units as the stage. In this drawing the aft head holds π/3 m³. Another
+2π/3 m³ in the cylindrical section puts the plane at x = 0.5 + 2/3 m.
+The plane stays there during Newton iterations, load steps and stability
+checks. The wall can move through it, so the reported volume and mass
+can change. For the same reason, use the **current** liquid mass when
+checking the support reaction.
+
+For negative acceleration the liquid lies on the larger-x side. At zero
+acceleration only gas pressure acts. The reported volume then uses the
+smaller-x side by convention. Use `Pressure` for gas alone or a full
+cavity. A partial fill must intersect the cavity. A capability test that
+loses this intersection reports `invalid_inventory`.
+
+Use the same `level` field in YAML and JSON. Remove `fill_control` and
+replace the former `mass`, `volume` or `fraction` with the station for
+that case. There is no mass-conserving level search, sealed-liquid
+constraint, slosh, lateral acceleration or gas law. To include shell
+inertia set `dry_inertia=True`. Supply additional ring masses in
+`masses`. The pressure head already accounts for liquid weight.
 
 Use `Pressure(pressure=p, head=...)` for ullage plus direct head. A gradient
 acts at current x. A `Profile` uses reference x with a value at every station
 for linear interpolation or one per interval for steps. A shared wall sees
 the signed sum of the two face contributions. An omitted cavity is at
-ambient pressure. A named `walls` entry replaces the net pressure while preserving the displaced liquid volume, while
+ambient pressure. A named `walls` entry replaces the net pressure and leaves the wet volume calculation intact. The field
 `increments` adds a uniform differential. A ring seal bridges the two
 moving surfaces across a gap. Name the required seals on the cavity.
 
@@ -225,7 +237,7 @@ installed geometry, supports or sections. When the requested orders
 add waves to a coupled equilibrium, Tensyl repeats the installed solve
 at the original loads before condensing the wider tangent. A partial fill
 that crosses the selection requires a separate prescribed pressure
-preload. Tensyl refuses to redistribute its inventory.
+preload because the retained faces no longer enclose the cavity.
 
 ## Compare drawings
 
@@ -398,7 +410,7 @@ tested bound says nothing about higher loads or excluded waves. Explicit
 For a cut, widening the basis repeats the reduction from the installed
 drawing at the original reference loads. Its affine law stays fixed along
 the test. The stiffness includes coupling between all retained cut rings
-and harmonics. A liquid inventory spanning a cut still requires prescribed
+and harmonics. A partial fill spanning a cut still requires prescribed
 preload pressures.
 
 On a chain, omit orders in `linear_buckling()`, `stability()` or

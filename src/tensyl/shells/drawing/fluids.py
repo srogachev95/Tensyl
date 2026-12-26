@@ -79,7 +79,10 @@ class Pressure:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Fill:
-    """Partly filled cavity with constant density and controlled gas pressure.
+    """Partial fill with a prescribed free plane in the stage axial datum.
+
+    Supply level in length units before the solve. The plane stays
+    fixed in space as the wall deforms. Volume and mass are outputs.
 
     MIT 2.016 Hydrodynamics, Reading 2 (2005), hydrostatics. Positive
     effective axial acceleration settles liquid toward smaller x.
@@ -87,27 +90,13 @@ class Fill:
 
     density: float
     ullage_pressure: float
-    mass: float | None = None
-    volume: float | None = None
-    fraction: float | None = None
+    level: float
 
     def __post_init__(self) -> None:
         positive_number(self.density, name="density")
         finite_number(self.ullage_pressure, name="ullage_pressure")
-        entries = [v for v in (self.mass, self.volume, self.fraction) if v is not None]
-        if len(entries) != 1:
-            raise ValueError("Specify exactly one of mass, volume or fraction.")
-        nonnegative_number(entries[0], name="propellant quantity")
-        if self.fraction is not None and self.fraction >= 1:
-            raise ValueError("For a full tank prescribe Pressure instead of Fill.")
-
-    def inventory(self, capacity: float):
-        if self.fraction is not None:
-            return self.fraction * capacity
-        if self.mass is not None:
-            return self.mass / self.density
-        return self.volume
+        finite_number(self.level, name="level")
 
 
 class InventoryError(ValueError):
-    """The specified inventory no longer admits a free surface."""
+    """The prescribed plane does not intersect a valid cavity."""

@@ -508,8 +508,8 @@ class Model:
     def _applied(self, case, loads):
         return stage._applied(self, case, loads)
 
-    def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
-        return stage._evaluate(self, q, case, applied, linear, fill=fill, scale=scale)
+    def _evaluate(self, q, case, applied, linear=False, *, scale=1.0):
+        return stage._evaluate(self, q, case, applied, linear, scale=scale)
 
     def force_scale(self, evaluation, case, fraction, metric):
         return stage.force_scale(self, evaluation, case, fraction, metric)

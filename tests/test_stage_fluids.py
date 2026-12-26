@@ -1,4 +1,4 @@
-"""Independent closed-surface resultants and moving wet-boundary checks."""
+"""Independent closed-surface resultants and fixed liquid levels."""
 
 from dataclasses import replace
 
@@ -60,38 +60,44 @@ def test_two_faces_and_gradients():
 
 
 @pytest.mark.parametrize("a", [9.81, -9.81, 0.0])
-def test_inventory_and_dry_inertia(a):
+def test_prescribed_level_and_dry_inertia(a):
     m = tank().prepare(supports={"base": ts.Edge.clamped()})
-    fuel = ts.Fill(fraction=0.5, density=900.0, ullage_pressure=150000.0)
+    fuel = ts.Fill(level=7 / 6, density=900.0, ullage_pressure=150000.0)
     case = ts.Case(name="wet", acceleration=a, cavities={"a": fuel})
     s = m.solve(case)
-    assert s.liquids["a"].volume == pytest.approx(np.pi, rel=1e-10)
-    expected = 900 * np.pi * a
+    # The undeformed plane encloses half the tank, independently
+    # of which end is wet. Its station stays fixed as the tank expands.
+    raw = np.zeros((m._mesh.size, 1))
+    direction = -1 if a < 0 else 1
+    assert m.boundary.volume("a", raw, 7 / 6, direction) == pytest.approx(np.pi, rel=1e-10)
+    assert s.liquids["a"].level == 7 / 6
+    assert abs(s.liquids["a"].volume - np.pi) > 1e-6
+    for part in ["aft", "first", "dome"]:
+        pt = s.at(part, u=0.2)
+        head = 900 * max(0, a * (7 / 6 - pt.x - pt.axial))
+        assert s.pressure(part, u=0.2)["faces"]["a"] == pytest.approx(150000 + head, rel=1e-12)
+    expected = 900 * s.liquids["a"].volume * a
     assert 2 * np.pi * s.connection("base").reaction[0, 0] == pytest.approx(
         expected, rel=1e-8, abs=1.0e-5
     )
     dry = m.solve(replace(case, dry_inertia=True, masses={"upper": 50.0}))
     mass = m.assembly.mass
     assert mass is not None
+    assert dry.liquids["a"].level == 7 / 6
+    expected = 900 * dry.liquids["a"].volume * a
     assert 2 * np.pi * dry.connection("base").reaction[0, 0] == pytest.approx(
         expected + (mass + 50) * a, rel=1e-8, abs=1e-5
     )
-    if a:
-        fixed = m.solve(replace(case, fill_control="fixed_level"))
-        assert fixed.liquids["a"].level == pytest.approx(7 / 6, rel=1e-10)
-        assert abs(fixed.liquids["a"].volume - np.pi) > 1.0e-6
-    else:
-        assert s.liquids["a"].level is None
 
 
 @pytest.mark.parametrize("orders", [(0,), (0, 1, 3)])
 @pytest.mark.parametrize("override", [False, True])
-def test_force_derivative_with_moving_liquid_surface(override, orders):
+def test_force_derivative_at_fixed_liquid_level(override, orders):
     m = tank().prepare(supports={"base": ts.Edge.clamped()}).fourier(orders)
     case = ts.Case(
         name="wet",
         acceleration=10.0,
-        cavities={"a": ts.Fill(volume=2.0, density=800.0, ullage_pressure=1.0e5)},
+        cavities={"a": ts.Fill(level=1 / 6 + 2 / np.pi, density=800.0, ullage_pressure=1.0e5)},
     )
     if override:
         case = replace(case, walls={"aft": 3000.0})
@@ -107,7 +113,7 @@ def test_force_derivative_with_moving_liquid_surface(override, orders):
 
     def force(t):
         raw = work.raw + t * v.reshape(work.raw.shape)
-        return PressureWork(m.boundary, case, raw, m.boundary.prepare(case)[1]).force.ravel()
+        return PressureWork(m.boundary, case, raw).force.ravel()
 
     approx = (force(1.0e-6) - force(-1.0e-6)) / (2.0e-6)
     exact = work.derivative() @ v
@@ -130,8 +136,8 @@ def test_explicit_cap_thrust_and_profile():
         )
         x = s.at("first", u=0.5)
         assert x.membrane_force[0] == pytest.approx(500.0 if v == "closed" else 0.0, abs=1e-6)
-    with pytest.raises(ValueError, match="full tank"):
-        ts.Fill(fraction=1, density=1.0, ullage_pressure=0.0)
+    with pytest.raises(ValueError, match="level"):
+        ts.Fill(level=np.nan, density=1.0, ullage_pressure=0.0)
     profile = ts.Profile(stations=(0.0, 1.0, 2.0), values=(1000.0, 2000.0))
     s = m.solve(replace(case, ends=dict(base="closed", common="closed"), walls={"first": profile}))
     np.testing.assert_allclose(s.at("first", u=[0.25, 0.5, 0.75]).pressure, [1000, 2000, 2000])
@@ -210,21 +216,21 @@ def test_closed_head_and_inventory_failures():
             ts.Case(name="dry", dry_inertia=True, acceleration=10.0)
         )
     case = ts.Case(
-        name="too much", cavities={"a": ts.Fill(volume=10.0, density=900.0, ullage_pressure=1.0e5)}
+        name="too much", cavities={"a": ts.Fill(level=10.0, density=900.0, ullage_pressure=1.0e5)}
     )
     bad = m.capability(ts.Action("upper", axial=-100), preload=case, orders=[0])
     assert bad.status == "invalid_inventory" and bad.critical is None and bad.bound is None
     empty = ts.Case(
         name="gas",
         acceleration=9.8,
-        cavities={"a": ts.Fill(mass=0.0, density=900.0, ullage_pressure=2.0e5)},
+        cavities={"a": ts.Pressure(pressure=2.0e5)},
     )
     solution = m.solve(empty)
-    assert solution.liquids["a"].mass == 0
+    assert "a" not in solution.liquids
     assert solution.at("aft", u=0.2).pressure == pytest.approx(2.0e5)
 
 
-def test_moving_level_at_an_element_boundary():
+def test_fixed_plane_at_an_element_boundary():
     from tensyl.shells.system.pressure import PressureWork
 
     m = tank().prepare(supports={"base": ts.Edge.clamped()})
@@ -232,11 +238,10 @@ def test_moving_level_at_an_element_boundary():
     case = ts.Case(
         name="node",
         acceleration=10.0,
-        cavities={"a": ts.Fill(volume=np.pi * (1 / 3 + 0.8), density=820.0, ullage_pressure=0.0)},
+        cavities={"a": ts.Fill(level=1.3, density=820.0, ullage_pressure=0.0)},
     )
-    fill = m.boundary.prepare(case)[1]
     q = np.zeros((m._mesh.size, 1))
-    work = PressureWork(m.boundary, case, q, fill)
+    work = PressureWork(m.boundary, case, q)
     assert work.liquids["a"].level == pytest.approx(1.3, abs=1e-10)
     T, _ = m.coordinates.restriction([0])
     d = (
@@ -246,6 +251,6 @@ def test_moving_level_at_an_element_boundary():
     )
     analytic = work.derivative() @ d
     for h in [1.0e-7, -1.0e-7]:
-        y = PressureWork(m.boundary, case, q + h * d[:, None], fill)
+        y = PressureWork(m.boundary, case, q + h * d[:, None])
         slope = (y.force - work.force).ravel() / h
         assert np.linalg.norm(slope - analytic) / np.linalg.norm(analytic) < 1e-5

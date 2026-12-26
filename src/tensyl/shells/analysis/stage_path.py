@@ -30,7 +30,7 @@ class Branch:
         self.path = path
         model = path.model
         case, _ = path.at(0.0)
-        planar, self.fill = model.boundary.prepare(case)
+        planar = model.boundary.check(case)
         self.T, _ = model.coordinates.restriction(model.space.constraints, planar)
         self.size = None
 
@@ -54,7 +54,7 @@ class Branch:
         def evaluate(z, plane, i):
             q = (T @ z[:-1]).reshape(-1, model.width)
             case, loads = self.path.at(z[-1])
-            e = model._evaluate(q, case, model._applied(case, loads), fill=self.fill)
+            e = model._evaluate(q, case, model._applied(case, loads))
             r = T.T @ e.residual
             err = np.linalg.norm(r) / max(
                 np.linalg.norm(e.work.force), np.linalg.norm(e.applied), 1e-8
@@ -67,7 +67,7 @@ class Branch:
                     ),
                 ), None
             c, other = self.path.at(z[-1] + 1.0)
-            f = model._evaluate(q, c, model._applied(c, other), fill=self.fill)
+            f = model._evaluate(q, c, model._applied(c, other))
             column = T.T @ (f.residual - e.residual)
             delta = sparse_border(T.T @ e.tangent @ T, column, normal, np.r_[-r, plane])
             return None, delta

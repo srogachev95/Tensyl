@@ -61,10 +61,11 @@ calculations share the element energy.
 
 For the current surface X the per-radian pressure work uses the oriented
 area vector ∂θ X × ∂s X. The derivative includes changes of both tangents
-and the pressure gradient. For an inventory V with level h, implicit
-differentiation gives dh = −(∂V/∂q)dq / (∂V/∂h). The head vanishes at
-the wet boundary. Its moving limit contributes no additional line force.
-The spatially uniform level adds one outer product per filled cavity.
+and the pressure gradient. With a prescribed spatial plane at \(h\),
+the pressure head is \(\rho\max(0,a(h-x))\). See MIT 2.016 Hydrodynamics,
+Reading 2 (2005), p. 6. Hold \(h\) fixed in the variation. On the wet side
+\(\delta p=-\rho a\,\delta x\), and on the dry side it is zero. The head
+vanishes at the intersection so its moving limit adds no line force.
 The area and pressure remain attached to the chosen shell datum.
 
 At a free edge the derivative can be nonsymmetric. See the

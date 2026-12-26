@@ -96,7 +96,7 @@ def test_linear_stage_checks_left_and_right_modes_in_a_larger_basis():
     assert run.prediction < 0 and run.critical is None
 
 
-def test_enriched_pressure_on_common_dome_with_fixed_inventory():
+def test_enriched_pressure_on_common_dome_with_fixed_level():
     from dataclasses import replace
 
     from tests.test_stage_fluids import tank
@@ -109,12 +109,12 @@ def test_enriched_pressure_on_common_dome_with_fixed_inventory():
         supports={"base": ts.Edge.clamped()}
     )
     m = model.fourier((0, 1, 2), enrichment="fixed")
-    fuel = ts.Fill(fraction=0.5, density=900, ullage_pressure=150000)
+    fuel = ts.Fill(level=7 / 6, density=900, ullage_pressure=150000)
     case = ts.Case(name="wet", acceleration=9.81, cavities={"a": fuel, "b": 150000})
     s = m.solve(case)
-    assert s.liquids["a"].volume == pytest.approx(np.pi, rel=2e-9)
+    assert s.liquids["a"].level == 7 / 6
     assert 2 * np.pi * s.connection("base").reaction[0, 0] == pytest.approx(
-        900 * np.pi * 9.81, rel=1e-7
+        900 * s.liquids["a"].volume * 9.81, rel=1e-7
     )
     p = s.pressure("dome", u=0.4, theta=0.4)
     assert p["total"] == pytest.approx(p["faces"]["b"] - p["faces"]["a"], abs=1e-7)

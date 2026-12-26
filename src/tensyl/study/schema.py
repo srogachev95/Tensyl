@@ -270,7 +270,6 @@ Case = _record(
         "dry_inertia",
         "masses",
         "increments",
-        "fill_control",
     ),
 )
 

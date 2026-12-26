@@ -164,7 +164,7 @@ def bind(study, sections, model):
                     raise ValueError("Choose stage.orders or service accuracy.")
                 if j.case not in cases or not j.angles:
                     raise ValueError("Choose an existing stage case and inspection angles.")
-                model.boundary.prepare(cases[j.case])
+                model.boundary.check(cases[j.case])
                 if model.width > 1 or not any(a.order for a in loads[j.case]):
                     model._actions(loads[j.case])
                 else:

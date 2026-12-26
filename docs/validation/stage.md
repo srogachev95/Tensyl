@@ -65,8 +65,8 @@ uv run --locked --extra solver python benchmarks/pressurized_cylinder.py --refin
 |---|---|---|
 | Is the junction reduction safe? | Direct matrix assembly, back substitution and a zero crossing confined to the interior. | A positive ring matrix alone cannot exclude interior loss. |
 | Are pressure surfaces closed? | The aft volume is 2π m³. Equal face pressures cancel on the common dome. The cone test measures the axial projection of its wall. | Inspect the actual seal path and any unassigned gap. |
-| Does the inventory follow deformation? | Opposite accelerations reverse the support load. Central differences check the free-level derivative. One-sided tests place the level on a mesh node. | Single free plane, uniform density and monotone wet meridians. |
-| Can a cut support be reused? | A preloaded dome repeats the installed state. A small added load changes its displacement by the full-model increment within 10⁻⁵ relative. A parallel barrel supplies the analytic cross-cut stiffness. | Omitted hardware stays tangent-linear. A crossing liquid inventory needs a prescribed pressure reference. |
+| Does pressure follow the wall at a fixed level? | Opposite accelerations reverse the support load. Central differences check the pressure tangent. One-sided tests place the plane on a mesh node. | Single free plane, uniform density and monotone wet meridians. |
+| Can a cut support be reused? | A preloaded dome repeats the installed state. A small added load changes its displacement by the full-model increment within 10⁻⁵ relative. A parallel barrel supplies the analytic cross-cut stiffness. | Omitted hardware stays tangent-linear. A crossing partial fill needs a prescribed pressure reference. |
 | Is the local load split consistent? | Integrate the two skin stresses and add the centroid forces, moments and eccentricities of both grid families at u = 0.32. | Nominal section stresses exclude fillets, contact and local crippling. |
 | Are the shell results independent of this implementation? | [Full-circumference CalculiX fixtures](../theory/branched-shells.md#independent-shell-comparison) compare displacement, thrust, branch transfer and a buckling eigenpair. | The independent check covers linear response and an unloaded buckling prediction. |
 
@@ -99,14 +99,14 @@ before estimating an optimization campaign.
 
 Run `uv run --locked --extra solver python benchmarks/patterned_stage.py single --capability`.
 Repeat in fresh processes with `uniform` and `seams`. The three drawings
-share 60 meridional elements, propellant inventories, acceleration and
+share 60 meridional elements, liquid levels at 1.9666667 and 3.8 m, acceleration and
 1,500 N of axial compression. The first has uniform acreage. The second
 adds six weld lands. The last also connects the skirt on four finite
 pads and places the compression on one arc. The test applies an extra
 −50 kPa across the common dome in two intervals after the service preload.
 The support at the base of the skirt reacts the thrust.
 
-These measurements used Python on an arm64 Mac with JAX on the CPU.
+The historical moving-level measurements below used Python on an arm64 Mac with JAX on the CPU.
 Preparation excludes parsing. The first solve includes compilation.
 The warm measurement is the median of two repeats. The pressure path
 includes the preload and uses every perturbation order through six.
@@ -129,7 +129,7 @@ summing the face terms cost 17.08 s warm, 81.73 s for the path and
 before projection gave the times above. The base reaction and mid-barrel
 hoop force agreed between the two calculations to within 10⁻¹⁰ relative.
 A separate central difference of the pressure force checks the tangent
-with moving liquid, both with and without an overridden wall pressure.
+at fixed liquid level, both with and without an overridden wall pressure.
 
 The following earlier run used ordinary Fourier. Set `enrichment: off` in the accuracy mapping of the [automatic service example](../user-guide/studies.md#control-angular-accuracy)
 with at most eight positive orders. The guard and force normalization have since changed. The first check tests the fourth

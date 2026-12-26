@@ -105,9 +105,8 @@ def test_patterned_wet_stage_roundtrip_and_reaction():
     p = s.pressure("dome", u=0.6)
     assert p["total"] == pytest.approx(p["faces"]["oxidizer"] - p["faces"]["fuel"], abs=1e-8)
     for key, fill in s.case.cavities.items():
-        assert s.liquids[key].mass == pytest.approx(
-            fill.density * fill.fraction * s.model.layout.volumes[key], rel=1e-8
-        )
+        assert s.liquids[key].level == fill.level
+        assert s.liquids[key].mass == pytest.approx(fill.density * s.liquids[key].volume, rel=1e-12)
     # Both cavities are closed so ullage pressure cancels. Add the
     # equipment, all dry stock, the two liquid inventories and the arc load.
     mass = s.model.assembly.mass + 150 + sum(v.mass for v in s.liquids.values())

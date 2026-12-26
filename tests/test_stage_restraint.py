@@ -40,7 +40,7 @@ def test_shared_head_keeps_preload():
     fuel = ts.Case(
         name="fuel",
         acceleration=10.0,
-        cavities={"a": ts.Fill(density=750, volume=1, ullage_pressure=1.0e5)},
+        cavities={"a": ts.Fill(density=750, level=0.5, ullage_pressure=1.0e5)},
     )
     with pytest.raises(ValueError, match="explicit pressure"):
         m.extract("dome", state=m.solve(fuel))

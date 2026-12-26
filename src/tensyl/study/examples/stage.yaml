@@ -36,8 +36,8 @@ stage:
       dry_inertia: true
       masses: {top: 150}
       cavities:
-        fuel: {density: 800, fraction: 0.75, ullage_pressure: 200000}
-        oxidizer: {density: 1000, fraction: 0.5, ullage_pressure: 180000}
+        fuel: {density: 800, level: 1.9666666666666666, ullage_pressure: 200000}
+        oxidizer: {density: 1000, level: 3.8, ullage_pressure: 180000}
     proof:
       cavities: {fuel: 120000, oxidizer: 140000}
 probes:

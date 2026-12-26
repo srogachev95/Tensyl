@@ -8,6 +8,13 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Set a partial stage fill with `Fill(level=..., density=..., ullage_pressure=...)`.
+  The level is an axial station fixed throughout the analysis. Remove
+  `fill_control` from Python and study cases and replace `mass`, `volume`
+  or `fraction` on each fill with the chosen station. The reported
+  liquid mass can change with deformation. Use prescribed pressure for
+  gas alone or for a completely full cavity.
+
 - Solve each design and load case through its stability check on one
   Numba worker. The plain shell sweep now returns up to 1,024 rows per
   chunk by default, up from 32. Use `size` to limit table memory.

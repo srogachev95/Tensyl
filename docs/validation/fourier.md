@@ -64,5 +64,5 @@ ways, warms each operation once and reports median times in milliseconds
 for 25 solves, nine sweeps of 16 candidates and seven short searches.
 Use `--chain-only` to time the ordered assembly alone. Both rows use
 banded equations. The second checks the cost of a drawing whose explicit
-rigid rings can share nodes. A slipping joint or moving liquid surface
+rigid rings can share nodes. A slipping joint or partial fill
 requires a separate [installed calculation](stage.md#timing-and-replay).

@@ -1,7 +1,7 @@
-"""Consistent pressure force, moving free surface and dry body loading.
+"""Consistent pressure force, prescribed liquid level and dry body loading.
 
-Per-radian integrals use the actual face normal and current area. The moving
-surface follows implicit differentiation of constant clipped volume. See the
+Per-radian integrals use the actual face normal and current area. The liquid
+head follows the current wall position relative to a fixed plane. See the
 stage handbook for sign conventions, data and independent force checks.
 """
 
@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from itertools import combinations
 
 import numpy as np
-from scipy.optimize import brentq
 from scipy.sparse import csc_matrix
 
 from tensyl.shells.drawing.fluids import Fill, InventoryError, Pressure, Profile
@@ -38,7 +37,7 @@ def cuts(model, parts):
 
 @dataclass(frozen=True)
 class Liquid:
-    level: float | None
+    level: float
     volume: float
     capacity: float
     density: float
@@ -119,27 +118,6 @@ class Boundary:
             raise ValueError(f"Missing dry areal mass on {missing}.")
         return tuple(n for n, v in case.ends.items() if v == "closed")
 
-    def prepare(self, case):
-        planar = self.check(case)
-        fill = {}
-        for name, fluid in case.cavities.items():
-            if not isinstance(fluid, Fill):
-                continue
-            volume = fluid.inventory(self.model.layout.volumes[name])
-            capacity = self.model.layout.volumes[name]
-            if volume >= capacity:
-                raise InventoryError(f"{name}: inventory reaches capacity. Prescribe pressure.")
-            h = None
-            if volume and case.acceleration and case.fill_control == "fixed_level":
-                h = self.level(
-                    name,
-                    np.zeros((self.model._mesh.size, self.model.width)),
-                    volume,
-                    np.sign(case.acceleration),
-                )
-            fill[name] = (volume, h)
-        return planar, fill
-
     def volume(self, name, raw, level=None, direction=1):
         total = 0.0
         for surface, sign in self.faces[name]:
@@ -149,24 +127,11 @@ class Boundary:
                     total += weight * sign * rule.volume(raw, phi)
         return total * 2 * np.pi
 
-    def level(self, name, raw, volume, direction):
-        coords = np.concatenate(
-            [s.stations(raw, p) for s, _ in self.faces[name] for p in self.model.phi]
-        )
-
-        def f(x):
-            return self.volume(name, raw, x, direction) - volume
-
-        a, b = float(coords.min()), float(coords.max())
-        if f(a) * f(b) > 0:
-            raise InventoryError(f"{name}: liquid inventory exceeds current capacity.")
-        return brentq(f, a, b, xtol=max(1.0e-15, 1.0e-13 * (b - a)))
-
 
 class PressureWork:
     """Linearization of one face load state in physical nodal coordinates."""
 
-    def __init__(self, boundary, case, raw, fill, scale=1.0):
+    def __init__(self, boundary, case, raw, *, scale=1.0):
         self.boundary = boundary
         model = boundary.model
         self.case = case
@@ -182,7 +147,6 @@ class PressureWork:
         self._blocks = []
         self._angular = []
         self._samples = []
-        self.updates = []
         for name, fluid in case.cavities.items():
             if isinstance(fluid, Fill):
                 base = Pressure(pressure=fluid.ullage_pressure - case.ambient_pressure)
@@ -198,7 +162,7 @@ class PressureWork:
                         ambient=0 if isinstance(fluid, Fill) else case.ambient_pressure,
                     )
             if isinstance(fluid, Fill):
-                self._fill(name, fluid, *fill[name])
+                self._fill(name, fluid)
             self.axial[name] = (self.total - before) * 2 * np.pi
         for key in sorted(case.walls.keys() | case.increments.keys()):
             before = self.total
@@ -235,79 +199,46 @@ class PressureWork:
     def total(self):
         return float(self.force[::6, 0].sum())
 
-    def _fill(self, name, fluid, target, h):
+    def _fill(self, name, fluid):
+        h = fluid.level
         a = self.case.acceleration
+        direction = -1 if a < 0 else 1
         capacity = self.boundary.volume(name, self.raw)
-        if capacity <= 0:
-            raise InventoryError(f"{name}: nonpositive deformed volume.")
-        if target >= capacity and (not a or self.case.fill_control == "fixed_mass"):
-            raise InventoryError(f"{name}: lost ullage space.")
-        if target and a:
-            if h is None:
-                h = self.boundary.level(name, self.raw, target, np.sign(a))
-            wet = self.boundary.volume(name, self.raw, h, np.sign(a))
-            if wet >= capacity * (1 - 1e-13) or wet <= 0:
-                raise InventoryError(f"{name}: free surface outside cavity.")
-            # p = rho*a*(h-x) over the wet region. It vanishes at the
-            # moving waterline, so the boundary term in d(force) is zero.
-            row = np.zeros_like(self.raw)
-            excluded = np.zeros_like(self.raw)
-            area = 0.0
-            pressure = Pressure(pressure=0.0, reference=h, gradient=-a * fluid.density)
-            for surface, sign in self.boundary.faces[name]:
-                # An overridden wall continues to displace liquid. It receives
-                # only the specified differential, including in the tangent.
-                skip = surface.name in self.case.walls
-                area += self._add(
-                    surface,
-                    sign,
-                    pressure,
-                    level=h,
-                    direction=np.sign(a),
-                    row=excluded if skip else row,
-                    skip=skip,
-                )
-            if self.case.fill_control == "fixed_mass":
-                if abs(area) <= 1e-14:
-                    raise InventoryError(f"{name}: vanishing free surface.")
-                # Divergence theorem: wetted axial area = -dV/dh.
-                self.updates.append(
-                    (fluid.density * a / area, row.ravel(), (row + excluded).ravel())
-                )
-        else:
-            wet = target
+        wet = self.boundary.volume(name, self.raw, h, direction)
+        if not 0.0 < wet < capacity * (1 - 1e-13):
+            raise InventoryError(
+                f"{name}: level {h:g} must cut the cavity. Use Pressure for gas or a full tank."
+            )
         self.liquids[name] = Liquid(h, wet, capacity, fluid.density)
+        if a:
+            # At the fixed plane the head vanishes, so the wet limit
+            # contributes no line force as the wall moves through it.
+            head = Pressure(reference=h, gradient=-a * fluid.density)
+            for surface, sign in self.boundary.faces[name]:
+                if surface.name not in self.case.walls:
+                    self._add(surface, sign, head, level=h, direction=direction)
 
-    def _add(self, s, sign, p, *, ambient=0.0, level=None, direction=1, row=None, skip=False):
+    def _add(self, s, sign, p, *, ambient=0.0, level=None, direction=1):
         model = self.boundary.model
-        w = model.width
         profile = p.profile or p.head
         breaks = profile.stations if isinstance(profile, Profile) else ()
 
         def load(x, x0):
             pressure = p.at(x, x0) - ambient
-            if not skip:
-                self.peak = max(self.peak, float(np.max(np.abs(pressure), initial=0.0)))
+            self.peak = max(self.peak, float(np.max(np.abs(pressure), initial=0.0)))
             return pressure, p.gradient
 
-        area = 0.0
         for i, phi in enumerate(model.phi):
             strip = s.split(self.raw, phi, level=level, direction=direction, breaks=breaks)
             if strip is None:
                 continue
-            f, k, g, u, aa = strip.integrate(self.raw, phi, load, sign * model.space.weights[i])
-            area += aa
-            if row is not None:
-                np.add.at(row, strip.ids, u[..., None] * phi[0])
-            if skip:
-                continue
+            f, k, g = strip.integrate(self.raw, phi, load, sign * model.space.weights[i])
             np.add.at(self.force, strip.ids, f[..., None] * phi[0])
             self._ids.append(strip.ids)
             self._blocks.append(k)
             self._angular.append(g)
-            if w > 1:
+            if model.width > 1:
                 self._samples.append(np.full(len(k), i))
-        return area
 
     def _project(self, ids, k):
         """Sum physical face terms before expanding the Fourier test and trial bases.
@@ -347,12 +278,7 @@ class PressureWork:
             ids, k = self._project(ids, k)
         elif n:
             k = k + 1j * n * np.concatenate(self._angular)
-        A = scatter(ids, k, size)
-        if not n:
-            for factor, row, volume in self.updates:
-                g = csc_matrix(row[None, :])
-                A = A + factor * (g.T @ csc_matrix(volume[None, :]))
-        return self.scale * A
+        return self.scale * scatter(ids, k, size)
 
     def at(self, part, x0, x):
         """Face pressures in the case datum and signed net pressure on the shell."""
@@ -366,12 +292,10 @@ class PressureWork:
                 continue
             if isinstance(fluid, Fill):
                 h = self.liquids[name].level
-                head = (
-                    0 if h is None else fluid.density * np.maximum(0.0, case.acceleration * (h - x))
-                )
+                head = fluid.density * np.maximum(0.0, case.acceleration * (h - x))
                 p = fluid.ullage_pressure + head
                 sources[name] = dict(
-                    sign=sign, ullage=fluid.ullage_pressure, head=head, source="inventory"
+                    sign=sign, ullage=fluid.ullage_pressure, head=head, source="fixed_level"
                 )
             else:
                 data = prescribed(fluid)

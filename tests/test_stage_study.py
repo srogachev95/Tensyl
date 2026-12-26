@@ -45,7 +45,9 @@ def test_full_stage_round_trip(tmp_path, capsys):
     moment = 0.008**2 * (b - a) / 12 + (ribs.bending_moment - 0.0125 * ribs.axial_force) / pitch
     np.testing.assert_allclose(force, state.membrane_force[:2], rtol=1.0e-10)
     np.testing.assert_allclose(moment, state.moment[:2], rtol=1.0e-10)
-    assert jobs["service"]["liquids"]["fuel"]["mass"] == pytest.approx(800 * 1.5 * np.pi)
+    liquid = jobs["service"]["liquids"]["fuel"]
+    assert liquid["level"] == pytest.approx(1.9666666666666666)
+    assert liquid["mass"] == pytest.approx(800 * liquid["volume"], rel=1e-12)
     # In this coarse demonstration the first upper trial only loses
     # orders 0 and 1, but order 2 crosses earlier on the connected path.
     entry = jobs["isolated"]
@@ -97,3 +99,19 @@ def test_sleeve_and_invalid_inputs():
     invalid["jobs"]["installed"]["test"]["reaction"] = None
     with pytest.raises(ValueError, match="reaction"):
         study.prepare(study.parse(invalid))
+
+
+@pytest.mark.parametrize("key", ["fraction", "volume", "mass"])
+def test_replace_old_inventory_with_a_prescribed_plane(key):
+    raw = study.parse(study.example("stage")).model_dump()
+    case = raw["stage"]["cases"]["ascent"]
+    fuel = case["cavities"]["fuel"]
+    level = fuel.pop("level")
+    fuel[key] = 0.75
+    with pytest.raises(ValueError, match="level"):
+        study.parse(raw)
+    del fuel[key]
+    fuel["level"] = level
+    case["fill_control"] = "fixed_mass"
+    with pytest.raises(ValueError, match="fill_control"):
+        study.parse(raw)

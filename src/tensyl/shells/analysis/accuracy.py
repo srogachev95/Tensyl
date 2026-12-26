@@ -465,7 +465,7 @@ def _initial(start, fixed, options):
     if not set(start.model.orders) <= set(fixed.orders):
         return None
     if fixed.is_graph:
-        # Reuse motion only. Recompute all forces, liquid levels and stiffnesses.
+        # Reuse motion only. Recompute all forces, wet areas and stiffnesses.
         return replace(start, model=fixed, q=_lift(start, fixed.space))
     return start
 

@@ -24,7 +24,7 @@ from tensyl.shells.system.fourier import orders_tuple
 from tensyl.shells.system.junction import Coordinates
 from tensyl.shells.system.pressure import Boundary, PressureWork, cuts
 from tensyl.shells.system.projection import Projection
-from tensyl.shells.system.spans import Partition, full_solve, reduce_field, scatter, symmetric
+from tensyl.shells.system.spans import full_solve, reduce_field, scatter, symmetric
 
 
 def pressure_test(
@@ -240,7 +240,7 @@ def _applied(self, case, loads):
     return applied
 
 
-def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
+def _evaluate(self, q, case, applied, linear=False, *, scale=1.0):
     m = self._mesh
     w = self.width
     c = self.coordinates
@@ -261,9 +261,7 @@ def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
     size = m.size * w
     raw = np.bincount(self.indices.ravel(), F.ravel(), minlength=size).reshape(-1, w)
     stiffness = scatter(self.indices, K, size)
-    if fill is None:
-        _, fill = self.boundary.prepare(case)
-    work = PressureWork(self.boundary, case, mapping.raw, fill, scale)
+    work = PressureWork(self.boundary, case, mapping.raw, scale=scale)
     raw -= work.force
     if not linear:
         stiffness = stiffness - work.derivative()
@@ -280,7 +278,7 @@ def _evaluate(self, q, case, applied, linear=False, *, fill=None, scale=1.0):
             increments={p: delta for p in parts},
             ends={k: case.ends[k] for k in cuts(self, set(parts))},
         )
-        increment = PressureWork(self.boundary, fixture, mapping.raw, {}, scale)
+        increment = PressureWork(self.boundary, fixture, mapping.raw, scale=scale)
         j = c.rings[ring][0]
         applied = applied.copy()
         applied[j, 0] -= increment.total
@@ -488,14 +486,11 @@ def _check_gauges(self, case, e, planar, T, metric):
 
 def _equilibrate(self, case, loads, initial, geometry, steps, max_iterations, tolerance):
     loads = tuple(loads)
-    planar, fill = self.boundary.prepare(case)
+    planar = self.boundary.check(case)
     if 1 in self.orders:
         self.coordinates.check_tilt(planar, loads)
     applied = self._applied(case, loads)
     T, partition = self.coordinates.restriction(self.space.constraints, planar)
-    if fill and case.fill_control == "fixed_mass":
-        # The free level couples distant shell interiors.
-        partition = Partition((np.arange(T.shape[1]),), np.array([], int))
     if not T.shape[1]:
         raise ValueError("No free coordinates.")
     x = np.zeros(T.shape[1])
@@ -511,7 +506,6 @@ def _equilibrate(self, case, loads, initial, geometry, steps, max_iterations, to
             replace(case, delta_temperature=scale * case.delta_temperature),
             applied * scale,
             geometry == "linear",
-            fill=fill,
             scale=scale,
         )
         return e, T.T @ e.residual

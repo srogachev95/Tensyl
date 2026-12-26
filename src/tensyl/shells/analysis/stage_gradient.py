@@ -104,7 +104,7 @@ def linearize(state, probes, wrt, step, method):
 
     Center the partial derivatives of the full assembled residual and
     scalar readings. This includes motion of the pad edges and the
-    inventory constraint without differentiating a nonlinear iteration.
+    wet boundary at fixed level without differentiating a nonlinear iteration.
     A discrete change in section at a fixed probe invalidates its derivative.
     """
     model = state.model

@@ -92,21 +92,17 @@ def main():
         ("dome", cap, alone, {}),
         ("estimate", cap, alone, dict(method="linear")),
         ("installed", m, test, {}),
-        *(
-            (
-                control,
-                m,
-                test,
-                dict(
-                    preload=ts.Case(
-                        name="wet",
-                        acceleration=10,
-                        fill_control=control,
-                        cavities={"aft": ts.Fill(density=900, ullage_pressure=1e5, fraction=0.5)},
-                    )
-                ),
-            )
-            for control in ("fixed_mass", "fixed_level")
+        (
+            "fixed_level",
+            m,
+            test,
+            dict(
+                preload=ts.Case(
+                    name="wet",
+                    acceleration=10,
+                    cavities={"aft": ts.Fill(density=900, ullage_pressure=1e5, level=7 / 6)},
+                )
+            ),
         ),
     ]:
         elapsed, result = measure(

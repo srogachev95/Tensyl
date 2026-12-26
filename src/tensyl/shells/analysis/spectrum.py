@@ -16,7 +16,7 @@ from scipy.sparse.linalg import eigsh, splu
 
 from tensyl.shells.element import kernel
 from tensyl.shells.results.resolution import DEFAULT_THRESHOLDS, mode_resolution
-from tensyl.shells.system.spans import Partition, scatter, symmetric
+from tensyl.shells.system.spans import scatter, symmetric
 
 
 @dataclass(frozen=True)
@@ -279,8 +279,6 @@ class Spectrum:
             J = e.mapping.derivative()
             orders = model.orders
             T, partition = c.restriction(model.space.constraints, self.planar)
-            if e.work.updates:
-                partition = Partition((np.arange(T.shape[1]),), np.array([], int))
         return Block(
             (T.getH() @ K @ T).tocsc(), partition, T, J, orders, m, c, None if n else model.space
         )

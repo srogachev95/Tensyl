@@ -360,6 +360,6 @@ dimensionless multiplier on the first resolved action, `delta_temperature`
 when thermal properties are available, and `cavities.a.pressure` for the
 prescribed base pressure in cavity `a`. The pressure gradient stays fixed.
 For one prescribed cavity, `pressure` varies its differential at fixed
-ambient pressure. A liquid inventory or tabulated pressure profile has
+ambient pressure. A partial fill or tabulated pressure profile has
 no independent base-pressure variable here. Check `state.loads` for
 the resolved order of actions before selecting a multiplier.

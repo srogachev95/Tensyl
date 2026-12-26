@@ -18,7 +18,7 @@ from tensyl import study
 
 
 def specimen(variant, order, enrichment):
-    """The same two fluid inventories and integrated axial load in every variant."""
+    """The same two prescribed liquid levels and integrated axial load in every variant."""
     spec = study.parse(study.example("patterned"))
     stage = spec.stage
     stage.enrichment = enrichment

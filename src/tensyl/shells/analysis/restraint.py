@@ -27,6 +27,8 @@ def _transfer(full, model, state):
     offset = full.layout.origins[first] - model.layout.origins[first]
 
     def move(v):
+        if isinstance(v, Fill):
+            return replace(v, level=v.level - offset)
         if isinstance(v, Profile):
             return replace(v, stations=tuple(np.asarray(v.stations) - offset))
         if isinstance(v, Pressure):

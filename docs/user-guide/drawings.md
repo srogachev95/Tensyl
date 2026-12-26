@@ -10,7 +10,7 @@ The experimental `tensyl.study/v2` format uses SI, radians and absolute
 kelvin unless the temperature input specifies a conversion. It uses the
 existing equivalent sections and shell strain measures on a full-circle
 mesh with local angular interpolation. Keep using [v1](studies.md) for the
-Fourier, fixed-inventory fluid, design sweep, sensitivity and arc-length
+Fourier, fixed-level fluid, design sweep, sensitivity and arc-length
 continuation workflows. Loading a v1 file preserves its original units and
 force conventions.
 

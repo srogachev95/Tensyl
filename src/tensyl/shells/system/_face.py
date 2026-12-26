@@ -57,7 +57,7 @@ class Strip:
         return 0.5 * np.sum(self.weight * np.sum(pos[..., 1:] * A[..., 1:], axis=-1))
 
     def integrate(self, raw, phi, load, sign):
-        """Force, displacement derivative, angular derivative and wet volume row."""
+        """Force and its displacement and angular derivatives."""
         x, t, h, area = self.fields(raw, phi)
         p, slope = load(x[..., 0], self.x[..., 0])
         w = self.weight * sign
@@ -69,8 +69,7 @@ class Strip:
         K = np.einsum("eqij,eq->eij", B @ derivative, w * p)
         K += np.einsum("eqi,eqj,eq->eij", unit, self.N[..., 0, :], w * slope)
         H = np.einsum("eqij,eq->eij", B @ angular, w * p)
-        row = np.einsum("eqi,eq->ei", unit, w)
-        return force, K, H, row, float(np.sum(area[..., 0] * w))
+        return force, K, H
 
 
 class Surface:

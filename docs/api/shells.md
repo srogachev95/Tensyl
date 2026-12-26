@@ -72,7 +72,7 @@ successful test to a prescribed load.
 | `bracketed` | A loss lies between the reported stable and unstable samples. |
 | `no_loss_sampled` | No loss was detected up to the last accepted sample. |
 | `tested_bound` | The requested signed hardware test limit was reached without a detected loss. |
-| `invalid_inventory` | The prescribed liquid inventory is infeasible. |
+| `invalid_inventory` | The prescribed liquid level does not cut a valid cavity. |
 | `unstable_preload` | The starting preload failed the tangent check. |
 | `instability` | A loss was detected along the nonlinear test path. |
 | `static_divergence` | A static singularity was detected with a nonsymmetric tangent. |

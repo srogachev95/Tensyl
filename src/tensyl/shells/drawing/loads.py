@@ -117,7 +117,6 @@ class Case:
     ends: Mapping[str, str] = field(default_factory=dict)
     acceleration: float = 0.0
     ambient_pressure: float = 0.0
-    fill_control: Literal["fixed_mass", "fixed_level"] = "fixed_mass"
     dry_inertia: bool = False
     masses: Mapping[str, float] = field(default_factory=dict)
     increments: Mapping[str, float] = field(default_factory=dict)
@@ -150,8 +149,6 @@ class Case:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "loads", tuple(self.loads))
-        if self.fill_control not in ("fixed_mass", "fixed_level"):
-            raise ValueError("Choose fixed_mass or fixed_level.")
         if self.masses and not self.dry_inertia:
             raise ValueError("Set dry_inertia=True for attached masses.")
         for key in ("acceleration", "ambient_pressure"):
