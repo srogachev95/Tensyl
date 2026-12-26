@@ -240,6 +240,7 @@ class FieldQueries:
         region: Region | None,
         *,
         replay: tuple[Angular, np.ndarray] | None = None,
+        bisect: bool = False,
     ) -> ShellState:
         """Recover either field on the current physical grid, including one-sided cuts."""
         shell, local, theta = sampling_grid(self, part, samples_per_element, angles)
@@ -255,9 +256,13 @@ class FieldQueries:
                 )
             section = sections[region]
             if tiled(shell):
-                e, local, theta = tiles(shell, model.repeats, region, local, len(theta))
+                e, local, theta = tiles(
+                    shell, model.repeats, region, local, len(theta), bisect=bisect
+                )
         elif region is not None:
             raise ValueError("Choose a region only on a part with longitudinal lands.")
+        elif bisect and len(theta) > 1:
+            theta = np.arange(2 * len(theta)) * (np.pi / (model.repeats * len(theta)))
         u = shell._parameter(e, local)
         profile = base.assembly.at(part, u=u)
         ref, shape, _ = interpolate(shell, e, local)
@@ -272,7 +277,9 @@ class FieldQueries:
                 local_q = local_q[e]
             else:
                 tag = "acreage" if region == "acreage" else "land"
-                theta = shell.regions[0]._grid(profile.radius, model.repeats, tag, len(theta))
+                theta = shell.regions[0]._grid(
+                    profile.radius, model.repeats, tag, len(theta), bisect=bisect
+                )
         dims = (*u.shape, theta.shape[-1])
 
         def grid(array: np.ndarray):

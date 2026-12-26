@@ -443,6 +443,9 @@ $$
   for requested outputs and a separate enlargement in each relevant
   direction. Record tested sets, last changes, guard results, costs and
   next rejected or untested group. A budget stop leaves that reading open.
+  The [moving peak comparison](EVIDENCE.md#where-is-the-largest-compression)
+  now tests both fields at each competing station on two reporting
+  grids. The nominal end forces still require a separate check.
 
 Give the analyst control through `Accuracy` and the requested probes.
 Keep the existing meaning of a fixed mesh and fixed orders. Add separate

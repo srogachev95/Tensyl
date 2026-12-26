@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import asdict
 from time import perf_counter
 
-from tensyl import Accuracy, Probe
+from tensyl import Accuracy, Peak, Probe
 from tensyl.shells.analysis.linear_selection import select
 
 from .integration import INCREMENT, Case, Fit, drawing, emit
@@ -14,8 +14,15 @@ from .review import key, rows
 from .symmetry import PAIRED
 
 
-def trial(case, fit=PAIRED):
+def trial(case, fit=PAIRED, *, peaks=False):
     start = perf_counter()
+    probes = {
+        "land": Probe("wall", "N11", u=0.5, theta=0.0, region="land"),
+        "panel": Probe("wall", "N11", u=0.5, theta=0.4, region="acreage"),
+    }
+    if peaks:
+        for region in ("land", "acreage"):
+            probes[f"minimum_{region}"] = Peak("wall", "N11", region=region, criterion="min")
     choice = select(
         drawing(case),
         INCREMENT,
@@ -26,10 +33,7 @@ def trial(case, fit=PAIRED):
         max_solves=48,
         accuracy=Accuracy(max_order=48, stability=0.001, output=0.005, force=1e-6, guard=1),
         section=("wall", 0.5),
-        probes={
-            "land": Probe("wall", "N11", u=0.5, theta=0.0, region="land"),
-            "panel": Probe("wall", "N11", u=0.5, theta=0.4, region="acreage"),
-        },
+        probes=probes,
     )
     selected = choice.accepted
     return dict(
@@ -114,6 +118,9 @@ def audit(records):
 if __name__ == "__main__":
     if sys.argv[1:] == ["audit"]:
         emit(**audit(rows("fold/polynomials")))
+    elif sys.argv[1:] == ["peaks"]:
+        for case in (Case("outward"), Case("inward"), Case("outward", 2, 8.0, 0.18, 1)):
+            emit(**trial(case, peaks=True))
     elif sys.argv[1:] == ["cubic"]:
         for case in (
             Case("outward"),

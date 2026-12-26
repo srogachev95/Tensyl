@@ -6,24 +6,45 @@ family bound it from below. Re-solving the preload can move either bound.
 """
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from itertools import pairwise
 from math import gcd
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from tensyl.shells.analysis.accuracy import Accuracy
 from tensyl.shells.drawing.loads import ConvergenceError
-from tensyl.shells.results.probe import readings
+from tensyl.shells.results.probe import Probe, readings
+from tensyl.shells.results.sizing import compare
 from tensyl.shells.system import families, reflection
 from tensyl.shells.system.compact import Fit
+
+if TYPE_CHECKING:
+    from tensyl.shells.solution import Solution
+
+
+@dataclass(frozen=True, slots=True)
+class _PeakField:
+    """Replay nodal motion without retaining factors or a hierarchy of meshes."""
+
+    base: object
+    level: int
+    orders: tuple
+    fit: Fit
+    motion: "Solution"
+
+    def recover(self):
+        model = _refined(self.base, self.level).fourier(self.orders, enrichment=self.fit)
+        return replace(self.motion, model=model)
 
 
 @dataclass(frozen=True, slots=True)
 class _Evidence:
-    factor_interval: tuple[float, float]
+    factor_interval: tuple[float, float] | None
     families: tuple
+    field: _PeakField | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,12 +66,18 @@ class _Trials:
             if saved["band_bytes"] > limit:
                 raise MemoryError("The recorded trial exceeds the new band limit.")
             return evidence, dict(deepcopy(saved), reused=True, seconds=0.0)
-        mode, row = _sample(base, self.case, orders, self.fit, self.probes, limit, self.section)
+        mode, row, state = _sample(
+            base, self.case, orders, self.fit, self.probes, limit, self.section
+        )
         row.update(reused=False, level=level, fit=asdict(self.fit))
+        motion = None
+        if row["peaks"]:
+            saved = replace(state, model=None, _tangent=None, _reactions=None)
+            motion = _PeakField(self.base, level, orders, self.fit, saved)
+        evidence = _Evidence(mode.factor_interval, mode.families, motion)
         if mode.factor_interval is not None:
-            evidence = _Evidence(mode.factor_interval, mode.families)
             self.samples[key] = evidence, deepcopy(row)
-        return mode, row
+        return evidence, row
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +146,9 @@ def replay(base, case, row, *, probes=None, band_limit=families.DIRECT_LIMIT):
     orders = tuple(row["basis"]["orders"])
     section = row.get("section")
     station = (section["part"], section["u"]) if section else None
-    mode, sample = _sample(base, case, orders, Fit(**settings), probes or {}, band_limit, station)
+    mode, sample, _ = _sample(
+        base, case, orders, Fit(**settings), probes or {}, band_limit, station
+    )
     if sample["basis"] != row["basis"] or sample["order"] != row["order"]:
         raise ValueError("The angular field differs from the recorded trial.")
     return mode, sample
@@ -196,17 +225,58 @@ def _sample(base, case, orders, fit, probes, limit, section):
         band_bytes=cost,
         values=values,
         peaks={k: asdict(v) for k, v in locations.items()},
-        seconds=perf_counter() - start,
     )
     if report is not None:
         row["section"] = report
-    return mode, row
+    if locations:
+        row["refined_peaks"] = {}
+        for name in locations:
+            value, where = probes[name].refined(state)
+            row["refined_peaks"][name] = dict(value=value, site=asdict(where))
+    row["seconds"] = perf_counter() - start
+    return mode, row, state
 
 
-def _compare(old, new, mode, repeat, control, absolute):
-    result = guard(old["factor"], mode, repeat, control.stability)
+def _peak_changes(old, new, prior, current, control, absolute):
+    """Compare signed readings on both grids at all four governing sites."""
+    if not new["peaks"]:
+        return {}
+    before, after = prior.field.recover(), current.field.recover()
     outputs = {}
+    for name in new["peaks"]:
+        sites = []
+        sampling = 0.0
+        for row in (old, new):
+            dense = row["refined_peaks"][name]
+            sites.extend((Probe(**row["peaks"][name]), Probe(**dense["site"])))
+            sampling = max(sampling, abs(row["values"][name] - dense["value"]))
+        stations = []
+        cross = 0.0
+        for site in dict.fromkeys(sites):
+            a, b = site(before), site(after)
+            stations.append(dict(site=asdict(site), before=a, after=b))
+            change = abs(b - a)
+            cross = max(cross, change) if np.isfinite(change) else np.inf
+        item = compare(
+            new["values"][name],
+            old["values"][name],
+            control.output,
+            absolute.get(name, 0),
+            "settled",
+            sampling=sampling,
+            switched=len({(site.member, site.fiber) for site in sites}) > 1,
+            cross_change=cross,
+        )
+        outputs[name] = dict(**item, stations=stations, passed=item["status"] == "resolved")
+    return outputs
+
+
+def _compare(old, new, mode, repeat, control, absolute, previous):
+    result = guard(old["factor"], mode, repeat, control.stability)
+    outputs = _peak_changes(old, new, previous, mode, control, absolute)
     for k, v in new["values"].items():
+        if k in outputs:
+            continue
         prior = old["values"][k]
         delta = abs(prior - v)
         outputs[k] = dict(
@@ -294,6 +364,9 @@ def check(
     before solving the two lower orders on the last two meshes. If
     their angular checks fail, raise the cutoff on the same three
     meshes within accuracy.max_order and accuracy.max_pairs.
+    For peaks, bisect the reporting grid on both solutions. Compare
+    both signed fields at every winning station and fiber. A switch
+    of member or fiber leaves the comparison unresolved.
     """
     repeat = gcd(*(b.count for b in base.assembly.region_map.values()))
     if (
@@ -358,17 +431,18 @@ def _compare_meshes(windows, history, repeat, trials, control, absolute, max_sol
         history.append(row)
         if mode.factor_interval is None:
             return Comparison(tuple(history), mesh, "missing_bound", trials)
-        # Keep the complete bracket and each phase certificate, never
-        # the mode or its mesh. The wider solve may have run first.
-        tested[level, n] = row, _Evidence(mode.factor_interval, mode.families)
+        # The wider solve may have run first.
+        tested[level, n] = row, mode
         if (level - 1, n) in tested:
-            prior, _ = tested[level - 1, n]
-            row["meridian"] = _compare(prior, row, mode, repeat, control, absolute)
+            prior, previous = tested[level - 1, n]
+            row["meridian"] = _compare(prior, row, mode, repeat, control, absolute, previous)
         for lo, hi in pairwise(orders):
             if n in (lo, hi) and (level, lo) in tested and (level, hi) in tested:
-                prior, _ = tested[level, lo]
+                prior, previous = tested[level, lo]
                 wider, evidence = tested[level, hi]
-                wider["angular"] = _compare(prior, wider, evidence, repeat, control, absolute)
+                wider["angular"] = _compare(
+                    prior, wider, evidence, repeat, control, absolute, previous
+                )
         end = orders[-1]
         if not _length_settled(history, end):
             continue

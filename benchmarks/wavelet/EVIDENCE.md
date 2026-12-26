@@ -476,6 +476,32 @@ The largest final force error was 5.21 × 10⁻⁹ of applied thrust.
 These checks still use full meridian doublings. They do not select
 individual elements or polynomial reach.
 
+### Where is the largest compression?
+
+The two midspan readings miss the largest axial force. I added
+the minimum signed N11 on the land and on the adjacent panel to
+[three searches](results/fold/peaks.jsonl). Each comparison checks
+both fields at the stations selected by either mesh. I halved the
+reporting intervals within each region and along each element and
+included those stations too. A change of controlling member or
+fiber leaves the peak unresolved.
+
+On inward Design 1 the panel minima at 24 and 48 elements were
+−1,434.87 and −1,431.88 lbf/in. Their difference was only 0.21%.
+The first was one element from a cut. The second was at the cut
+beside the strip. At the latter station the coarse mesh gave
+−1,372.63 lbf/in. The **4.13%** difference at the same station
+fails the 0.5% comparison. The first search stopped at 384 elements
+when the solver could not certify the lowest mode.
+
+On outward Design 1 the last doubling to 384 elements changed the
+land and panel peaks by 1.34% and 1.49%. Keep those readings open.
+On outward Design 2 with the reversed 8 × 0.180 in strip, the
+same checks passed at 384 elements and order 36. The last changes
+at competing sites were 0.0084% and 0.0863%. The sampled minima
+were −1,476.99 and −1,810.85 lbf/in. A converged finite grid cannot
+settle whether the continuum has a singularity at the end of a seam.
+
 ### Do the local degree and reach change the answer?
 
 On each selected meridian and Fourier order I [repeated the
@@ -1707,6 +1733,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.length audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials audit
 uv run --locked --extra solver python -m benchmarks.wavelet.polynomials cubic
+uv run --locked --extra solver python -m benchmarks.wavelet.polynomials peaks
 uv run --locked --extra solver python -m benchmarks.wavelet.finite_check
 uv run --locked --extra solver python -m benchmarks.wavelet.seam
 for load in heated twist bend

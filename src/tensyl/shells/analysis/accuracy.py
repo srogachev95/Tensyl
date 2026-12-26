@@ -365,10 +365,7 @@ def _peak_pair(probe, state, previous):
     common = replace(probe, angles=len(theta))
     value, where = common.find(state)
     old, before = common.find(previous)
-    dense = replace(
-        common, angles=2 * len(theta), samples_per_element=2 * probe.samples_per_element - 1
-    )
-    finer, fine_site = dense.find(state)
+    finer, fine_site = common.refined(state)
     switched = any(
         (site.member, site.fiber) != (where.member, where.fiber) for site in (before, fine_site)
     )

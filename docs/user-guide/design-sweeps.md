@@ -336,8 +336,16 @@ For one solved field, `value, station = targets["skin"].find(solution)`
 gives a signed value and a fixed `Probe` that replays it. In the coupled
 model the probe also retains the angle. On a part with lands, request
 each region separately with `region="land"` or `region="acreage"`.
-A tie selects the first sample. Check mesh and sample convergence. A
-derivative evaluated with `station` holds that station fixed. Check for
+A tie selects the first sample.
+
+Use `value_fine, station_fine = targets["skin"].refined(solution)`
+to halve the reporting intervals on the same solution. Across a narrow
+land the first grid can have only four intervals even at a high sector
+count. The finer search uses eight there. Compare both stations on the
+next mesh as well. A similar peak value can hide a large change at one
+end of a weld.
+
+A derivative evaluated with `station` holds that station fixed. Check for
 near ties and switch of the controlling location before using it to size
 the structure.
 

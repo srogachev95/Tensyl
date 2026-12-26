@@ -88,6 +88,7 @@ class _Search:
         base = _refined(self.initial.base, level)
         orders = tuple(candidate["basis"]["orders"])
         repeat = orders[1]
+        reference, _ = self.records[fit].samples[level, orders]
         previous = {}
         failed = set()
         for axis, wider in _challenges(fit):
@@ -108,16 +109,19 @@ class _Search:
             self.history.append(row)
             if mode.factor_interval is None:
                 return self.finish("missing_bound", next_trial=trial)
-            row["candidate"] = _compare(candidate, row, mode, repeat, self.accuracy, self.absolute)
+            row["candidate"] = _compare(
+                candidate, row, mode, repeat, self.accuracy, self.absolute, reference
+            )
             if not row["candidate"]["passed"]:
                 failed.add(axis)
             if axis in previous:
+                prior, evidence = previous[axis]
                 row["previous"] = _compare(
-                    previous[axis], row, mode, repeat, self.accuracy, self.absolute
+                    prior, row, mode, repeat, self.accuracy, self.absolute, evidence
                 )
                 if not row["previous"]["passed"]:
                     failed.add(axis)
-            previous[axis] = row
+            previous[axis] = row, mode
         if not failed:
             return self.finish("compared", accepted=candidate)
         return replace(

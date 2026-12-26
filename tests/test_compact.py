@@ -714,6 +714,52 @@ def test_length_first_keeps_two_independent_angular_checks_per_final_mesh(study)
     mode, row = replay(base, case, result.accepted, probes=probes)
     assert mode.factor == pytest.approx(result.factor)
     assert row["peaks"] == result.accepted["peaks"]
+    assert row["refined_peaks"] == result.accepted["refined_peaks"]
+    assert result.accepted["angular"]["outputs"]["land"]["stations"]
+
+
+def test_compare_competing_panel_peaks_at_the_same_stations(study):
+    from tensyl import Accuracy, Peak
+    from tensyl.shells.analysis.linear_check import check
+
+    base = study.drawing(study.Case("inward"))
+    result = check(
+        base,
+        study.INCREMENT,
+        fit=study.Fit(reflect=True),
+        start=24,
+        max_splits=1,
+        max_solves=2,
+        auto_order=True,
+        accuracy=Accuracy(max_order=36, guard=1, stability=0.001, output=0.005),
+        probes={"panel": Peak("wall", "N11", region="acreage", criterion="min")},
+    )
+    coarse, fine = result.history
+    reading = fine["meridian"]["outputs"]["panel"]
+    assert reading["change"] < reading["tolerance"] < reading["cross_change"]
+    assert reading["cross_change"] / reading["scale"] == pytest.approx(0.041295, abs=1e-5)
+    assert reading["reason"] == "changing" and not reading["passed"]
+    assert not fine["meridian"]["passed"] and result.factor is None
+    assert 0 < coarse["peaks"]["panel"]["u"] < 1
+    assert fine["peaks"]["panel"]["u"] in (0, 1)
+    assert max(abs(r["before"] - r["after"]) for r in reading["stations"]) == pytest.approx(
+        reading["cross_change"]
+    )
+
+
+def test_refine_reporting_grid_inside_a_narrow_strip(study):
+    from tensyl import Peak
+
+    base = study.drawing(study.Case(elements=2))
+    state = base.fourier((0, 6), enrichment=study.Fit()).solve(study.INCREMENT, geometry="linear")
+    peak = Peak("wall", "N11", samples_per_element=3, angles=16, criterion="min", region="land")
+    normal = state.sample("wall", samples_per_element=3, angles=16, region="land")
+    fine = state._sample("wall", 5, 16, "land", bisect=True)
+    assert normal.u.shape == (2, 3, 5) and fine.u.shape == (2, 5, 9)
+    np.testing.assert_allclose(fine.theta[:, ::2, ::2], normal.theta)
+    value, where = peak.refined(state)
+    assert value == pytest.approx(fine.membrane_force[..., 0].min())
+    assert value == pytest.approx(where(state))
 
 
 def test_separate_polynomial_and_reach_checks(study):
