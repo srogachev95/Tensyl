@@ -1520,6 +1520,42 @@ include both ends, modal work, failed corrections and the peak
 location. The five-element comparisons show why a small angular
 change alone cannot certify this load.
 
+## Which v2 cases can we compare directly?
+
+The [internal comparison](../../src/tensyl/study/drawing/common.py)
+builds an explicit ring assembly from a resolved drawing. Use the
+same material at the reference temperature, wall datum, cut restraint,
+cavity and ring radius. An action per unit length times its loaded arc
+length gives the amplitude in the common solver. For a harmonic action
+per radian multiply by 2π and keep its order and phase. Reactions here
+are integrated around the ring.
+
+On the packaged interstage I compared the 1 kN payload with and without
+its order-one eccentric load. Both calculations returned +1 kN at the
+skirt. With 150 kPa in the aft cavity, changing forward pressure from
+145 to 155 kPa reversed the common dome differential from −5 to +5 kPa.
+The skirt lip displacement difference fell from 2.1% at eight angular
+intervals in v2 to 0.31% at sixteen. The axial reaction under the sealed
+pressures alone was below 1 µN.
+
+A second drawing has two 1 m long cylinders. On the first cylinder
+three 15 mm thick strips replace 10 mm stock. Each spans 0.20 rad and
+the first is centered at 0.05 rad across the angular origin. Under a
+1 kN pull, radial motion of the free end at zero angle went from
+186.806 to 199.646, 200.677 and 200.694 nm as I increased the v2
+angular count from 16 to 32, 64 and 96. The common solution with
+degrees 6/6 gave 200.685 nm at order 12 and 200.676 nm at orders
+24 and 36. A comparison at the coarsest v2 setting would have missed
+by more than 5%. I also checked an offset spring between cylinders of
+radii 1 and 0.97 m. Both cuts carried the same total pull after the
+per-length conversion on the smaller circle.
+
+These [regressions](../../tests/test_drawing.py) cover independent
+mechanical cases. A variable wall, full circumferential band, internal
+attachment station, branch restart, temperature or stability request
+needs more work before it can change solvers. Keep the v2 reports,
+histories and installed routing intact.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`

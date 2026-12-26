@@ -585,6 +585,10 @@ quantity cannot win a sizing search by default.
   owner test. Keep `prepare(wall)` and base imports independent of solver
   extras. Keep the typed drawing and history inputs in `study`.
 - [ ] Translate intact v2 studies into the common analysis in this order.
+  The [first comparisons](EVIDENCE.md#which-v2-cases-can-we-compare-directly)
+  translate the packaged interstage at reference temperature, two
+  pressure reversals, one offset spring and three angular inserts.
+  No study changes its default route.
 
 | Promotion | Comparison required before changing the default |
 | --- | --- |

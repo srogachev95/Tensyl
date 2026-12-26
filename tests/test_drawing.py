@@ -592,3 +592,83 @@ def test_cubic_knots_share_geometry_load_and_end_work_with_the_common_shell():
     assert q.reactions[0, 0] - applied == pytest.approx(reaction)
     end = legacy.nodes["tube", len(legacy.bounds["tube"]) - 1, 0]
     np.testing.assert_allclose(q.displacements[-1, :2], other.displacement[end, :2], rtol=3e-5)
+
+
+def test_common_interstage_preserves_signed_pressure_and_eccentric_payload():
+    from tensyl import study
+    from tensyl.study.drawing import common
+
+    spec = study.parse(study.example("interstage")).model_dump()
+    spec["angles"] = 16
+    for delta in (-5000, 5000):
+        spec["cases"][str(delta)] = dict(
+            geometry="linear", pressures={"aft": 150000, "forward": 150000 + delta}
+        )
+    m = Drawing.model_validate(spec).prepare()
+    for name, pressure in (("test", 0), ("biased", 0), ("-5000", -5000), ("5000", 5000)):
+        orders = (0, 1) if name == "biased" else None
+        result = common.solve(m, name, orders=orders)
+        expected = m.solve(name).report
+        assert expected["status"] == "computed"
+        assert result.pressure("common", u=0.4)["total"] == pressure
+        reaction = 2 * np.pi * result.connection("skirt.start").reaction[0, 0]
+        assert reaction == pytest.approx(expected["reactions"]["skirt.start"][0], abs=1e-6)
+        for probe, part, u in (("skirtLip", "skirt", 1), ("lowerLip", "lower", 0)):
+            actual = result.at(part, u=u, theta=0).displacement
+            reference = np.array(expected["probes"][probe][0]["displacement"])
+            assert np.linalg.norm(actual - reference) < 0.004 * np.linalg.norm(reference)
+    for name in ("chill", "both"):
+        with pytest.raises(ValueError, match="independent"):
+            common.solve(m, name)
+
+
+def test_common_spring_keeps_the_offset_and_reference_radius():
+    from tensyl.study.drawing import common
+
+    data = joint(n=16, elements=4).model_dump()
+    data["parts"]["b"]["surface"]["radius"] = 0.97
+    data["rings"]["rim"]["attachments"]["b.start"] = {
+        "flex": dict(kind="elastic", stiffness=[1e9, 2e9, 3e9, 1e6]),
+    }
+    data["probes"] = {"tip": "b.end"}
+    data["actions"]["pull"].update(
+        measure="per_length", components=[1000 / (2 * np.pi * 0.97), 0, 0, 0]
+    )
+    m = Drawing.model_validate(data).prepare()
+    result = common.solve(m, "pull")
+    other = m.solve("pull").report
+    assert result.model.layout.rings["rim"].radius == 1.0
+    reaction = result.connection("a.start").reaction[0, 0] * 2 * np.pi
+    assert reaction == pytest.approx(-1000)
+    assert reaction == pytest.approx(other["reactions"]["a.start"][0])
+    np.testing.assert_allclose(
+        result.at("b", u=1, theta=0).displacement,
+        other["probes"]["tip"][0]["displacement"],
+        rtol=5e-4,
+        atol=1e-15,
+    )
+
+
+def test_common_land_across_the_origin_checks_both_angular_discretizations():
+    from tensyl.shells.system.compact import Fit
+    from tensyl.study.drawing import common
+
+    spec = joint(n=16, elements=4).model_dump()
+    spec["walls"]["insert"] = dict(layers=[dict(kind="sheet", material="alloy", thickness=0.015)])
+    spec["parts"]["a"]["bands"] = dict(strip=dict(wall="insert", count=3, span=0.20, angle=0.05))
+    spec["probes"] = {"tip": "b.end"}
+    model = Drawing.model_validate(spec).prepare()
+    fit = Fit(stock=6, panel=6, sharp=False)
+    result = common.solve(model, "pull", orders=range(0, 13, 3), enrichment=fit)
+    assert result.at("a", u=0.5, theta=0).region == "strip"
+    q = result.at("b", u=1, theta=0).displacement
+
+    def tip(m):
+        return np.asarray(m.solve("pull").report["probes"]["tip"][0]["displacement"])
+
+    assert abs(tip(model)[1] / q[1] - 1) > 0.05
+    spec["angles"] = 64
+    np.testing.assert_allclose(q, tip(Drawing.model_validate(spec).prepare()), rtol=3e-4)
+    spec["walls"]["insert"]["layers"][0]["thickness"] = [[0, 0.015], [1, 0.018]]
+    with pytest.raises(ValueError, match="constant section"):
+        common.solve(Drawing.model_validate(spec).prepare(), "pull")

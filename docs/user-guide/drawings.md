@@ -153,6 +153,14 @@ fits at both ends can overlap the next one between them. The Fourier
 comparison on a cubic uses the datum as the pressure face. An offset
 face still needs a check of the interior curvature extrema.
 
+When comparing a v2 study with a Fourier calculation, refine both
+angular fields. On a pair of cylinders with three 0.20 rad lands,
+the radial tip motion under a 1 kN pull changed from 186.81 to
+200.68 nm as the v2 angular count rose from 16 to 64. Fourier
+through order 24 with degree six on each interval gave 200.68 nm.
+The comparison in `tests/test_drawing.py` uses the same reference radius and ring load. Study histories
+continue to use the original v2 calculation.
+
 Use a full replacement `band` for a step in construction. For a gradual
 change, give a dimension as ascending pairs of \([u,\text{value}]\).
 The grid on the taper uses 48 stringers and recomputes the pitch as
