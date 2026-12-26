@@ -572,8 +572,10 @@ where the numerical answer has settled.
   chunks, then independently recheck finalists and close margins from
   cold starts. The [first compression sweep](EVIDENCE.md#can-the-same-drawing-carry-several-compression-cases)
   reproduced 16 fresh searches with 56 solves against 224. It covers
-  proportional pairs on the same drawing. Other loads need their own
-  equilibrium checks.
+  proportional pairs on the same drawing. Across [20 timed pairs](results/fold/batch_time.jsonl)
+  all 80 warm decisions agreed. Shared searches gave 3.99 times
+  the throughput with slightly higher peak memory. Other loads
+  need their own equilibrium checks.
 
 **Exit.** Preserve the signs, reactions, order changes, rejected solves,
 strength recovery and sizing decisions of the existing paths. A skipped

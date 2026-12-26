@@ -1082,6 +1082,23 @@ resamples whole pairs. The target is twice the throughput on this
 mix. Five measurements on any one drawing cannot establish its own
 timing margin.
 
+At `93bd5ba` the [twenty warm pairs](results/fold/batch_time.jsonl)
+gave the same decisions and matched readings within the comparison
+tolerances on all 80 cases. The shared searches took 171.79 s in total
+against 686.19 s. With 14 solves per group against 56 separately,
+the median time ratio was 0.25038, with paired 95% interval
+0.24972–0.25276. That is **3.99 times the throughput** on this mix.
+
+| Method, four loads | Cold, s | Fresh peak, GiB | Warm median, s | Warm 95th percentile, s |
+| --- | ---: | ---: | ---: | ---: |
+| Shared | 10.23 | 1.61 | 8.34 | 9.34 |
+| Separate | 33.47 | 1.55 | 33.31 | 37.38 |
+
+Both processes retained the Numba disk cache. The peak is for the
+whole process, including the larger degree checks and meridian
+refinements. I ran one solver process at a time with one thread.
+These timings exclude the separate mode group study.
+
 The [internal sweep](../../src/tensyl/shells/analysis/linear_sweep.py)
 takes the first case as the reference increment. For a positive load
 ratio α, the linear displacement, resultants and geometric stiffness
@@ -1681,6 +1698,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.pressure
 uv run --locked --extra solver python -m benchmarks.wavelet.cap_path
 uv run --locked --extra solver python -m benchmarks.wavelet.batch
 uv run --locked --extra solver python -m benchmarks.wavelet.batch_time
+uv run --locked --extra solver python -m benchmarks.wavelet.batch_time score
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

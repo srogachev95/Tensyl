@@ -1099,6 +1099,22 @@ mesh. All seven with poor section balance passed on 48 elements. These
 are comparisons on the indicated meshes. A separate check along the
 length still matters, especially on the wide strip.
 
+### When can four compression cases share one search?
+
+If the drawing, supports and material stay fixed, scaling the axial
+pair by a positive number scales the linear preload and its geometric
+stiffness by the same number. Divide both bounds of the load multiplier
+by that number. Use the same relative tests on forces and motion.
+
+For 1,000, 2,000, 2,680 and 3,000 kip on each of four inward Design 1
+drawings, the shared calculation gave the same decisions as independent
+searches. Twenty warm groups of four took a median of **8.34 s against
+33.31 s** on one thread, including the mesh, order, degree and reach
+checks. Peak process memory on fresh starts was 1.61 GiB against
+1.55 GiB. A change of gauge, pressure, thermal load or restraint needs
+its own equilibrium. This speedup applies to proportional linear
+compression only.
+
 ## Reproduce the comparison
 
 Run from a checkout with the shell solver. The original sector experiment
