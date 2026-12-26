@@ -714,3 +714,141 @@ def test_length_first_keeps_two_independent_angular_checks_per_final_mesh(study)
     mode, row = replay(base, case, result.accepted, probes=probes)
     assert mode.factor == pytest.approx(result.factor)
     assert row["peaks"] == result.accepted["peaks"]
+
+
+def test_separate_polynomial_and_reach_checks(study):
+    import json
+    from dataclasses import replace
+
+    from tensyl import Accuracy, Probe
+    from tensyl.shells.analysis.linear_check import replay
+    from tensyl.shells.analysis.linear_selection import select
+
+    base = study.drawing(study.Case(elements=2))
+    fit = study.Fit(stock=4, panel=4, reflect=True)
+    probes = {"panel": Probe("wall", "N11", u=0.5, theta=0.4, region="acreage")}
+    control = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5, force=0.1)
+    opts = dict(start=6, max_splits=2, max_degree=6, max_solves=14)
+
+    def initial(trial, **limits):
+        return select(
+            base,
+            study.INCREMENT,
+            fit=trial,
+            accuracy=control,
+            probes=probes,
+            section=("wall", 0.5),
+            **limits,
+        )
+
+    stopped = initial(fit, **dict(opts, max_solves=13))
+    assert stopped.reason == "solve_limit" and stopped.factor is None
+    assert stopped.next_trial["axis"] == "longer" and stopped.next_trial["order"] == 18
+    assert all(r["axis"] == "mesh" for r in stopped.history[:7])
+    assert [r["axis"] for r in stopped.history[7:]] == [
+        "stock",
+        "stock",
+        "panel",
+        "panel",
+        "both",
+        "shorter",
+    ]
+    degree = stopped.restart(accuracy=control, **dict(opts, max_degree=5))
+    assert degree.reason == "degree_limit" and degree.next_trial["fit"]["stock"] == 6
+    assert len(degree.history) == 8 and degree.accepted is None
+    stopped.history[2]["factor"] = -1
+    complete = stopped.restart(accuracy=control, **opts)
+    assert complete.factor > 0 and complete.accepted is complete.history[2]
+    assert [r["reused"] for r in complete.history] == [True] * 13 + [False]
+    assert complete.history[8]["previous"]["passed"] and complete.history[10]["previous"]["passed"]
+    for row in complete.history[-7:]:
+        assert row["candidate"]["passed"] and row["candidate"]["section"]["force_pass"]
+        assert row["candidate"]["outputs"]["panel"]["passed"]
+        assert row["elements"] == 8 and row["order"] == 18
+    saved = json.loads(json.dumps(complete.history[-1]))
+    mode, repeated = replay(base, study.INCREMENT, saved, probes=probes)
+    assert mode.factor == pytest.approx(saved["factor"], rel=1e-9)
+    assert repeated["values"] == pytest.approx(saved["values"])
+    strict = complete.restart(accuracy=replace(control, stability=1e-8), **opts)
+    assert strict.accepted is None and strict.reason == "refinement_limit"
+    assert complete.restart(accuracy=control, **opts, band_limit=1).factor is None
+    with pytest.raises(ValueError, match="supports"):
+        initial(replace(fit, reach=0), **opts)
+    with pytest.raises(ValueError, match="starting"):
+        initial(fit, **dict(opts, max_degree=3))
+
+
+@pytest.mark.parametrize("axis", ["stock", "panel", "both", "shorter"])
+def test_local_failure_rechecks_the_new_mesh_before_acceptance(study, monkeypatch, axis):
+    from tensyl import Accuracy
+    from tensyl.shells.analysis import linear_selection
+
+    original = linear_selection._compare
+
+    def miss(old, new, *args):
+        result = original(old, new, *args)
+        if new["axis"] == axis and old["fit"]["stock"] == old["fit"]["panel"] == 4:
+            result["passed"] = False
+        return result
+
+    monkeypatch.setattr(linear_selection, "_compare", miss)
+    control = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5)
+    opts = dict(
+        start=6,
+        max_splits=2,
+        max_degree=8,
+        max_solves=15,
+    )
+    stopped = linear_selection.select(
+        study.drawing(study.Case(elements=2)),
+        study.INCREMENT,
+        fit=study.Fit(stock=4, panel=4, reflect=True),
+        accuracy=control,
+        **opts,
+    )
+    assert stopped.factor is None and stopped.reason == "solve_limit"
+    assert stopped.history[-1]["axis"] == "mesh" and stopped.history[-1]["level"] == 0
+    fit = stopped.next_trial["fit"]
+    assert fit["stock"] == (6 if axis in ("stock", "both") else 4)
+    assert fit["panel"] == (4 if axis == "stock" else 6)
+    completed = stopped.restart(accuracy=control, **dict(opts, max_solves=28))
+    assert completed.factor and completed.accepted["fit"] == fit
+    assert completed.history[16]["reused"]
+
+
+def test_angular_limit_keeps_the_rejected_field_before_local_retry(study, monkeypatch):
+    from dataclasses import replace
+
+    from tensyl import Accuracy
+    from tensyl.shells.analysis import linear_selection
+
+    original = linear_selection.check
+
+    def incomplete(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if kwargs["fit"].stock == 3 and result.reason == "compared":
+            return replace(result, reason="angular_limit", next_mesh=(2, 24))
+        return result
+
+    monkeypatch.setattr(linear_selection, "check", incomplete)
+    accuracy = Accuracy(max_order=18, guard=1, stability=0.5, output=0.5)
+    initial = linear_selection.select(
+        study.drawing(study.Case(elements=2)),
+        study.INCREMENT,
+        fit=study.Fit(stock=3, panel=3, reflect=True),
+        accuracy=accuracy,
+        start=6,
+        max_splits=2,
+        max_solves=7,
+        max_degree=9,
+    )
+    assert initial.reason == "solve_limit" and initial.factor is None
+    assert initial.next_trial["fit"]["stock"] == 6 and initial.next_trial["fit"]["panel"] == 7
+    assert initial.history[-1]["retry"]["reason"] == "angular_limit"
+    assert initial.history[-1]["fit"]["stock"] == 3
+    limited = initial.restart(accuracy=accuracy, start=6, max_splits=2, max_solves=21, max_degree=8)
+    assert limited.reason == "angular_limit" and limited.accepted is None
+    new = limited.restart(accuracy=accuracy, start=6, max_splits=2, max_solves=21, max_degree=9)
+    assert new.factor and new.accepted["fit"] == initial.next_trial["fit"]
+    assert max(r["order"] for r in new.history) == 18
+    assert sum(r["reused"] for r in new.history) == 7

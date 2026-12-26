@@ -103,10 +103,15 @@ class Comparison:
         )
 
 
+def _refined(base, level):
+    for _ in range(level):
+        base = base.refine()
+    return base
+
+
 def replay(base, case, row, *, probes=None, band_limit=families.DIRECT_LIMIT):
     """Re-solve a saved level directly, without running any selection or stopping tests."""
-    for _ in range(row["level"]):
-        base = base.refine()
+    base = _refined(base, row["level"])
     if len(base._mesh.indices) != row["elements"]:
         raise ValueError("Use the original meridian mesh for replay.")
     settings = dict(row["fit"])

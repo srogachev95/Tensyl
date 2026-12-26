@@ -476,6 +476,62 @@ The largest final force error was 5.21 × 10⁻⁹ of applied thrust.
 These checks still use full meridian doublings. They do not select
 individual elements or polynomial reach.
 
+### Do the local degree and reach change the answer?
+
+On each selected meridian and Fourier order I [repeated the
+solve](results/fold/polynomials.jsonl) at seven other settings.
+I raised the stock from 6 to 7 to 8 with the panel held at 7,
+then the panel from 7 to 8 to 9 with the stock held at 6. Both
+changes must pass relative to the candidate and the last change
+must also pass relative to the first. Then I raised both together.
+For the last two trials I shortened and lengthened the panel support
+by 25%, changing both the clear-length fraction and the cap.
+
+| Change at fixed order and meridian | Largest load change | Largest change in either axial probe | Largest pickup change |
+| --- | ---: | ---: | ---: |
+| Stock degree | 0.00318% | 0.0000364% | 0.0000472% |
+| Panel degree | 0.00835% | 0.000121% | 0.0000592% |
+| Both degrees | 0.01153% | 0.000128% | 0.000108% |
+| Shorter support | 0.00710% | 0.0000591% | 0.0000370% |
+| Longer support | 0.03180% | 0.000111% | 0.0000570% |
+
+Each entry rounds up. The inward Design 2 strip at 8 × 0.180 in
+and reversed offset gave the largest change in load. Changing both
+degrees together had a larger effect than raising the stock alone.
+The largest effect came from the longer support. All 70 retained
+6/7 with a reach of one eighth
+of the clear panel capped at π/24 rad. Each solve rebalanced the
+load and searched all four phases. The seven checks added 490
+solves to the earlier 510. I ran the drawings in three concurrent
+processes, so use the separate timing runs for speed comparisons.
+The last two meridians and their mode groups remain the ones checked
+above. The extra seven trials check load and readings only.
+
+The [selector](../../src/tensyl/shells/analysis/linear_selection.py)
+raises the failing degree by two, or both after a joint failure. A
+reach failure raises the panel degree. Each new candidate has to pass
+both angular and lengthwise checks again. A stop at the degree,
+solve or memory limit gives the next trial and withholds the factor.
+The tests cover tighter restarts and forced failures on each support.
+The drawings above tested the stopping rule at 6/7.
+
+#### What if both degrees start at three?
+
+The [first attempt](results/fold/cubic.jsonl) passed both nominal
+drawings in 14 trials each. On the wide reversed Design 2 strip,
+the inward trial needed 46 attempts. It advanced through 5/5 and
+7/7 before accepting 4,159.203 kip at 384 elements. On the outward
+drawing the cubic calculation reached order 48 on 192 elements
+and stopped without a load.
+
+The [retry](results/fold/retry.jsonl) keeps those 16 failed trials.
+At the harmonic limit a cheaper start can retry at the tested 6/7
+degrees if two higher degrees fit the budget. The new attempt begins
+on the original mesh. This gave 3,795.231 kip at 384 elements after
+32 total trials. A restart with a smaller budget keeps the stop.
+On these two wide strips the 6/7 start took 16 trials each. Keep it
+for the development sweep.
+
 ## How much of the outward shortfall comes from the mesh?
 
 The [Design 1 calculation](outward.py) follows
@@ -1146,6 +1202,9 @@ uv run --locked --extra solver python -m benchmarks.wavelet.length remaining
 uv run --locked --extra solver python -m benchmarks.wavelet.length retry
 uv run --locked --extra solver python -m benchmarks.wavelet.length automatic
 uv run --locked --extra solver python -m benchmarks.wavelet.length audit
+uv run --locked --extra solver python -m benchmarks.wavelet.polynomials
+uv run --locked --extra solver python -m benchmarks.wavelet.polynomials audit
+uv run --locked --extra solver python -m benchmarks.wavelet.polynomials cubic
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward

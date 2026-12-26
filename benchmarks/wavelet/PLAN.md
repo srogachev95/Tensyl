@@ -74,6 +74,10 @@ settled the load, two axial force probes, pickup and force balance on
 All 70 met the comparison targets by 384 elements.
 [Testing the length first](EVIDENCE.md#which-angular-trials-can-wait)
 reproduced all 70 final choices in 510 solves, down from 666.
+[Seven local checks](EVIDENCE.md#do-the-local-degree-and-reach-change-the-answer)
+per drawing brought the total to 1,000 solves. All 70 kept
+degrees 6/7 and one eighth of the clear panel capped at π/24 rad.
+The largest load change was 0.03180%.
 The [separate mode checks](EVIDENCE.md#did-the-last-doubling-preserve-the-mode-on-all-70-drawings)
 matched every phase count on the last two meshes. The least squared
 radial cosine was 0.99999149.

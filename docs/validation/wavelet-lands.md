@@ -678,6 +678,29 @@ the earlier successful runs. The final meshes, order, pickup and both
 force readings agreed on every drawing. The largest load change was
 less than a millionth of a kip.
 
+### Could the polynomial degrees hide a lower load?
+
+After the length and harmonic checks, keep the final meridian and
+order fixed. Raise the degree twice on the land, twice on the panel,
+then both together. Shorten and lengthen the panel support by one
+quarter. Rebalance each time and bound the first load across all
+four phases. Check the midspan forces, pickup and reaction again.
+
+All 70 drawings passed those seven checks at land degree 6 and panel
+degree 7, with a reach of one eighth of the clear panel capped at
+π/24 rad. The largest load change was 0.0318% on the inward 8 in
+strip of Design 2 with the offset reversed. The longer support
+caused that change. Raising the land degree alone moved the result
+by at most 0.00318%.
+
+These checks cost 490 more solves. They cover the first load and
+the specified readings. A separate comparison of the mode groups
+still has to establish which shapes buckle together. When a local
+change fails, the experimental selector increases the degree and
+repeats the mesh comparisons. The work limits include the rejected
+trials. Read the accepted field from `selection.accepted` because
+the last solve tests a different support.
+
 ### What can explain the outward difference?
 
 On Design 1 the outward load went from 3,905.268 kip at 24 elements to
