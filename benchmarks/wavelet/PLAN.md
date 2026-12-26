@@ -214,7 +214,7 @@ Do not require 27.23504 after changing the trial space.
   reproduces the full child field, energy and loads at higher degree.
 - [x] Recheck conditioning in the actual constrained shell energy.
 
-- [ ] Extend `system/angular.py` with a detail hierarchy and a single
+- [x] Extend `system/angular.py` with a detail hierarchy and a single
   evaluator for values, first and second derivatives, one-sided limits,
   quadrature, loads, transfer and replay. Store edge owner, support, level,
   midpoint, scale, phase and parent. Handle wrapping through zero, unequal
@@ -501,7 +501,7 @@ quantity cannot win a sizing search by default.
 
 ### 8. Route both study formats through the same analysis
 
-- [ ] Inventory the public Python calls, v1 and v2 examples, studies,
+- [x] Inventory the public Python calls, v1 and v2 examples, studies,
   files, inspection, extraction of restraint, restarts and unsupported
   cases. For each record input units, conventions, expected readings and
   owner test. Keep `prepare(wall)` and base imports independent of solver

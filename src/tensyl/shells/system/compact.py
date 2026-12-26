@@ -92,6 +92,7 @@ class Interval:
     degree: int
     cells: tuple[Cell, ...] = ()
     release: bool = False
+    shared_end: bool = False
 
     def __post_init__(self):
         if not self.owner or not np.isfinite([self.start, self.length]).all() or self.length <= 0:
@@ -112,6 +113,10 @@ class Interval:
                 raise ValueError("Include the parent of every detail.")
 
     @property
+    def traces(self):
+        return 2 - int(self.shared_end) if self.release else 0
+
+    @property
     def breaks(self):
         yield self.start
         yield self.start + self.length
@@ -126,10 +131,11 @@ class Interval:
             degree=self.degree,
             cells=[list(cell) for cell in self.cells],
             release=self.release,
+            **({"shared_end": True} if self.shared_end else {}),
         )
 
     def at(self, theta, period, *, side="right"):
-        """Return continuous-slope columns and the two in-plane traces separately."""
+        """Return continuous-slope columns and the owned in-plane traces separately."""
         x = np.asarray(theta)
         d = (x.ravel() - self.start) % period
         # Reduction across the angular origin can miss a boundary by one ulp.
@@ -158,10 +164,10 @@ class Interval:
                 detail(u[inner], self.degree, side=side) * scale[:, None]
             )
             first = last
-        traces = np.zeros((d.size, 3, 2 if self.release else 0))
+        traces = np.zeros((d.size, 3, self.traces))
         if self.release:
             h = np.stack(hermite_basis(t, 0.0), axis=1)
-            traces[active] = h[:, :, 1::2] * (scales * self.length)[:, None]
+            traces[active] = h[:, :, 1::2][:, :, : self.traces] * (scales * self.length)[:, None]
         return (values.reshape(*x.shape, 3, size), traces.reshape(*x.shape, 3, traces.shape[-1]))
 
 
@@ -208,17 +214,23 @@ class Fit:
     def _supports(self, strips, period):
         result = []
 
-        def put(owner, start, length, degree, release=False):
+        def put(owner, start, length, degree, release=False, shared_end=False):
             cells = tuple(sorted((level, i) for s, level, i in self.details if s == owner))
-            result.append(Interval(owner, start, length, degree, cells, release))
+            result.append(Interval(owner, start, length, degree, cells, release, shared_end))
 
         for j, (start, length, owner) in enumerate(strips):
-            put(owner + ":stock", start, length, self.stock, self.sharp)
             end = start + length
             other, _, neighbor = strips[(j + 1) % len(strips)]
             clear = other + (period if j == len(strips) - 1 else 0) - end
-            if clear <= 0:
+            tolerance = 64 * np.finfo(float).eps * 2 * np.pi
+            if clear < -tolerance:
                 raise ValueError("Overlapping compact supports need a common partition.")
+            # At a common edge the following strip owns the single
+            # derivative difference. Both strips keep their own bubbles.
+            shared = clear <= tolerance
+            put(owner + ":stock", start, length, self.stock, self.sharp, shared)
+            if shared:
+                continue
             reach = min(self.cap, self.reach * clear)
             if reach:
                 put(owner + ":right", end, reach, self.panel)

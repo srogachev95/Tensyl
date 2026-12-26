@@ -121,6 +121,16 @@ At one eighth, exchanging prestress leaves almost all the discrepancy
 with the modal approximation. Both methods find phase 3 on the 6 in
 strip. I kept the provisional eighth-panel choice for repeated lands.
 
+### What if two strips share an edge?
+
+In `test_touching_strips_own_one_relative_slope` the 0.325 and 0.275 in
+strips meet at zero, then at 0.217 radians. Each sector has four named
+edge records and three distinct knots. The three independent in-plane
+slope differences survive replay and refinement of the second strip.
+The two limiting axial forces agree with the readings just inside their
+own sections. Asking for acreage at the shared edge fails. These tests
+cover a straight bond on a cylinder.
+
 ## Seventy development drawings
 
 Each row in `common.jsonl` starts from the prepared drawing. The fixed

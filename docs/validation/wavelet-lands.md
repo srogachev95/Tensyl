@@ -433,6 +433,13 @@ and its meridian derivative. This is a small-rotation condition on a
 continuous longitudinal strip. The taper and the short pads in the
 experiment retain continuous slopes.
 
+When two strips meet along the same generator there is room for one
+difference between the two in-plane slopes. The strip that starts at
+the joint carries that difference. Both strips keep their interior
+polynomials. Ask for either strip by name at the joint. There is no
+intervening panel and hence no acreage reading there. A positive
+overlap still needs a drawing that specifies the combined section.
+
 For a compact interval use \(0\le t\le1\) and clamp the value and first
 derivative at both ends. Twice integrating a curvature \(c\) from the
 left gives the right end conditions

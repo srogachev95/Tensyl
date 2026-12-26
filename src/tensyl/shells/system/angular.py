@@ -388,7 +388,7 @@ class Angular:
         self.mixing = mixing
         self.pair = pair
         self.copies = sector.repeat // repeat if sector is not None else 1
-        self.released = 2 * sum(i.release for i in self.intervals)
+        self.released = sum(i.traces for i in self.intervals)
         if pair is not None:
             self.released = self.released // self.copies * pair.shape[1]
 
@@ -476,6 +476,7 @@ class Angular:
                 row["degree"],
                 tuple((level, index) for level, index in row["cells"]),
                 row["release"],
+                row.get("shared_end", False),
             )
             for row in record.get("intervals", ())
         )

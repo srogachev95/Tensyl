@@ -436,3 +436,57 @@ def test_replay_and_restart_retest_every_saved_window(study):
     assert len(stopped.history) == 1 and stopped.factor is None
     limited = b.restart(accuracy=strict, **opts, band_limit=1)
     assert limited.factor is None and not limited.history
+
+
+@pytest.mark.parametrize("angle", [0.0, 0.217])
+def test_touching_strips_own_one_relative_slope(study, angle):
+    import json
+    from dataclasses import replace
+
+    from tensyl.shells.system.angular import Angular
+
+    def strip(t):
+        model = study.drawing(study.Case(elements=4, thickness=t))
+        return next(iter(model.assembly.region_map.values()))
+
+    base = study.drawing(study.Case(elements=4))
+    a, b = strip(0.325), strip(0.275)
+    radius = base._mesh.reference[0, 0, 0]
+    a = replace(a, name="a", angle=angle - a.width / (2 * radius))
+    b = replace(b, name="b", angle=angle + b.width / (2 * radius))
+    model = base.with_regions({"wall": (b, a)}).fourier((0, 6, 12), enrichment=study.Fit())
+    s = model.space
+    assert s.released == len(s.knots) == 3
+    assert len(s.owners) == 4
+    assert len(s.intervals) == 4
+    saved = Angular.from_record(json.loads(json.dumps(s.record())))
+    np.testing.assert_array_equal(s.phi, saved.phi)
+    xyz = np.array(s.knots)
+    left, right = s.at(xyz, side="left"), s.at(xyz)
+    np.testing.assert_allclose(left[:, 0], right[:, 0], atol=2e-7)
+    assert np.linalg.matrix_rank(left[:, 1] - right[:, 1], tol=1e-5) == 3
+    fine = model.base.fourier(
+        (0, 6, 12, 18), enrichment=study.Fit(details=(("wall/b:0:stock", 0, 0),))
+    ).space
+    q = np.random.default_rng(117).normal(size=saved.width)
+    v = fine.transfer(saved, q)
+    for side in ("left", "right"):
+        np.testing.assert_allclose(
+            fine.at(xyz, side=side) @ v, saved.at(xyz, side=side) @ q, rtol=2e-6, atol=2e-7
+        )
+    state = model.solve(study.INCREMENT, geometry="linear")
+
+    def point(name, shift=0):
+        return state.at("wall", u=0.5, theta=angle + shift, region=name)
+
+    for name, sign in (("a", -1), ("b", 1)):
+        np.testing.assert_allclose(
+            point(name).membrane_force,
+            point(name, sign * 1e-10).membrane_force,
+            rtol=1e-6,
+            atol=1e-4,
+        )
+    with pytest.raises(ValueError, match="two strips"):
+        point("acreage")
+    mode = state.linear_buckling(orders=range(13))
+    assert mode.factor_interval is not None
