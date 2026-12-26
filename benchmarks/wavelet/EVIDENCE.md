@@ -1,4 +1,6 @@
-# Can the common solver choose the gauge?
+# Fourier plus local polynomials
+
+## Can the common solver choose the gauge?
 
 On the inward Design 1 drawing, **0.300 in falls below 2,680 kip and
 0.325 in clears it**. The distinction survives two angular changes and
@@ -7,7 +9,7 @@ force probes pass after four doublings. Leave the existing solver defaults in pl
 
 This is the first linear comparison in the [work plan](PLAN.md).
 The [handbook](../../docs/validation/wavelet-lands.md#check-the-common-solver)
-gives the drawing, support work, two-scale construction and acceptance
+gives the drawing, support work, local polynomials and acceptance
 tests. The [NASA source and earlier comparisons](../../docs/validation/orthogrid-cylinders.md)
 explain the datum and equivalent sections. The capacities here refer
 to the fixed-reference elastic pencil. Neither rib failure nor a
@@ -644,6 +646,30 @@ witnesses passed on transfer. The split load enters only after selection.
   including the 8 in reversed strip. Two of these also failed the load
   check. Refine the meridian before using their section readings.
 
+#### How long do both checks take?
+
+The [nominal timings](results/assembly/window_timing.jsonl) on `f7bc78c`
+include preparation, preload, first search, pickup, reaction, shortening
+and both wider tests. Use the same one-thread host and interleaved
+protocol as above. The checks themselves took about 95 and 194 ms each.
+They cover angular load and readings on 24 elements. They exclude shape
+comparison and meridian refinement.
+
+| Ribs | Fresh process, ms | Warm median / p95, ms | Fresh peak, MiB | Accepted warm trials |
+| --- | ---: | ---: | ---: | ---: |
+| Inward | 585 | 377 / 384 | 410 | 20/20 |
+| Outward | 533 | 377 / 383 | 411 | 20/20 |
+
+The [follow-up](fallback.py) takes all 35 rejected drawings from the
+first pass. On the seven that failed section balance it doubles the
+meridian count first. It checks the direct order-36 result against
+orders 42 and 48, with degrees 7/8 and 8/9. All three fields include
+panel support. [All 35](results/assembly/fallback.jsonl) passed both
+checks. Against fresh split 10/28 on the same mesh the largest load
+differences were 0.00654% on 24 elements and 0.00972% on 48. The largest
+midspan force error among the seven fell below 0.000086 kip. None of
+these checks bounds the change on a finer meridian.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -667,6 +693,9 @@ the strip center within 5 × 10⁻⁹ lbf/in. These are calibration solves.
 The dense comparison uses a limit of 2,400 free coordinates per family.
 
 ## What did the angular selector actually choose?
+
+This is the [wavelet experiment](EXPERIMENT.md). The primary calculation
+uses the polynomial trials above.
 
 I started with the six known drawings where the order-24 fitted
 calculation missed the 0.1% load tolerance. The selector in
@@ -787,6 +816,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
 uv run --locked --extra solver python -m benchmarks.wavelet.windows sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.windows timing
+uv run --locked --extra solver python -m benchmarks.wavelet.fallback
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --assembly
 for suite in sweep groups cheaper
 do

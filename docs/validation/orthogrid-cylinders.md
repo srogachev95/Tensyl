@@ -271,7 +271,7 @@ over 0.325 in. The polynomial check favors 0.325 in by 20.49 kip. Test the
 direction of this change alongside the load on the nominal drawing. The
 outward discrepancy in the smeared comparison remains open.
 
-The [adaptive Fourier and wavelet comparison](wavelet-lands.md) repeats
+The [comparison with Fourier plus local polynomials](wavelet-lands.md) repeats
 the six gauges with ribs on either face. It also checks what happens when
 two buckles nearly coincide and the first one changes with refinement.
 

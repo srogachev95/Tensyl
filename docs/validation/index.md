@@ -17,7 +17,7 @@ the separate checks needed for local stress and stability.
 | Metric, curvature and pressure work | [Rigid rotation, exact meridians and volume potential](../theory/shell-energy.md) |
 | Interface force, torque and moment | [One-sided stretch and shear](../theory/shell-energy.md#tangent-plane-at-a-change-of-section) and [ring reactions](../user-guide/coupled.md#apply-a-load-between-the-ends) |
 | Placement and end restraint | [Three orthogrid cylinders with ribs on either face](orthogrid-cylinders.md) |
-| Angular refinement | [Can adaptive Fourier and wavelets rank weld land gauges?](wavelet-lands.md) |
+| Angular refinement | [Fourier plus local polynomials at six weld lands](wavelet-lands.md) |
 | Ideal stability | [Sphere and cylinder limits](../user-guide/stability.md#numerical-checks) and [a four-mesh tank calculation](../getting-started/first-tank.md) |
 | Stress and critical-load derivatives | [Perturbations and independent complete solves](../user-guide/sensitivity.md) |
 | False negative from a coarse mesh | [External pressure refinement](../user-guide/design-sweeps.md#a-converged-equilibrium-can-miss-an-unstable-mode) |

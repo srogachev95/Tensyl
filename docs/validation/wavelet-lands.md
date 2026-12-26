@@ -1,11 +1,19 @@
-# What wavelets buy at six weld lands
+# Fourier plus local polynomials
+
+<a id="what-wavelets-buy-at-six-weld-lands"></a>
 
 Will a thicker weld land raise the first buckling load? Ordinary Fourier
 through order 48 gets the direction wrong on the inward-rib cylinder.
 Tensyl's existing weld functions already get it right. The useful question
 is how much accuracy we can buy with the next few unknowns.
 
-**I would keep enriched Fourier as the core.** The first trial spent
+**Use local polynomials on the land and adjoining panels.** The
+[common calculation](#check-the-common-solver) meets the 0.1% angular
+load target on all 70 development drawings with this field. Seven need
+a finer mesh along the length to balance the section force. The outward
+Design 1 discrepancy with the smeared model remains open.
+
+The early trials below explain how I chose the field. The first trial spent
 four angular functions per cyclic family on the edges of the land.
 On 46 drawings it cut the worst load difference from 0.270% to 0.048%
 at the same number of unknowns. On [24 new drawings](#where-a-fixed-choice-breaks-down)
@@ -342,9 +350,10 @@ order 36 gave 3,795.250 kip and split 12/36 gave 3,794.856 kip.
 The load comparison uses the same energy and related polynomial
 functions. It cannot check shell theory independently.
 
-No child wavelets were active in this trial. To test their value, compare
-the cost of activating selected details against increasing degree and
-refining every interval, including the work required to check the answer.
+The calculation here uses Fourier plus local polynomials. Wavelets remain
+an experiment. I would bring them back only if they beat polynomial
+refinement on a partial land or a local buckle at equal accuracy,
+including the cost of checking the answer.
 The test driver `benchmarks/wavelet/peer.py` and the design review
 `benchmarks/wavelet/REVIEW.md` give the cases and the remaining checks.
 
@@ -719,6 +728,13 @@ pickup, shortening, section force and reaction. Another 28 required a
 direct search at order 36. Seven still needed a finer meridian for
 section force. An angular load check alone cannot clear those seven.
 
+The two checks brought the nominal warm medians to 377 ms each on
+24 elements. For every rejected trial I tested order 36 against orders
+42 and 48 with higher polynomial degrees. All 28 passed on the original
+mesh. All seven with poor section balance passed on 48 elements. These
+are comparisons on the indicated meshes. A separate check along the
+length still matters, especially on the wide strip.
+
 ## Reproduce the comparison
 
 Run from a checkout with the shell solver. The original sector experiment
@@ -739,6 +755,8 @@ uv run --extra solver python -m benchmarks.wavelet.cluster
 uv run --extra solver python -m benchmarks.wavelet.review
 uv run --extra solver python -m benchmarks.wavelet.peer sweep
 uv run --extra solver python -m benchmarks.wavelet.integration sweep
+uv run --extra solver python -m benchmarks.wavelet.windows sweep
+uv run --extra solver python -m benchmarks.wavelet.fallback
 uv run --extra solver python -m benchmarks.wavelet.verification
 uv run --extra solver python -m benchmarks.wavelet.gap
 uv run --extra solver python -m benchmarks.wavelet.groups sweep

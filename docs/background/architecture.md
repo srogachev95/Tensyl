@@ -87,18 +87,22 @@ a base installation must work without Numba, SciPy or Polars.
 Applications should use the [public API](../api/shells.md).
 A separate check limits each shell function to a McCabe complexity of 15.
 
-## Planned Fourier and wavelet refinement
+<a id="planned-fourier-and-wavelet-refinement"></a>
+
+## Fourier plus local polynomials
 
 The aim is to keep the same analysis when a smooth tank acquires a weld
 land, a pad or a change in stiffness. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
 favors a Fourier series with compact polynomials on the land and a
 short distance into each adjoining panel. The experimental
 [cylinder calculation](../validation/wavelet-lands.md#check-the-common-solver)
-uses `system/compact.py` for these intervals and their wavelet details.
+uses `system/compact.py` for these intervals. Wavelets remain a separate
+experiment. Only a faster checked result on a partial land or a local
+buckle would justify reconsidering them.
 `system/angular.py` evaluates and records the field. The equilibrium
 and phase searches share the same slope restrictions in
 `system/families.py`. For the symmetric compression test,
-`system/reflection.py` checks the section, load, details and preload
+`system/reflection.py` checks the section, load, polynomial supports and preload
 before reducing a conjugate pair. The periodic and alternating phases
 retain both parities. Smooth calculations keep the existing harmonics.
 
@@ -128,8 +132,11 @@ new solves. A smaller total budget also counts the reused trials.
 Replay takes the saved level, angular orders and fit and repeats that
 solve directly on the supplied drawing. The caller must supply the
 original case and probes to reproduce the same readings. The intervals
-and details are prescribed for these tests. A separate benchmark
-compares candidate spaces against two wider searches on a fixed mesh.
+and degrees are prescribed for these tests. In `analysis/linear_guard.py`
+a cheaper trial can be checked without extracting a new spectrum. The
+load needs a positive lower shift in every family and an admissible
+upper witness after rebalancing. The benchmark repeats that test in two
+larger polynomial fields on the same meridian.
 Automatic selection in the library, finite rotation of the sharp bond
 and moving releases remain open.
 

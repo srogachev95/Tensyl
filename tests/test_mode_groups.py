@@ -294,3 +294,20 @@ def test_window_sweep_rejects_every_missed_load(study):
         assert abs(chosen["kip"] / ref["split_kip"] - 1) <= 0.001
         assert abs(chosen["pickup"] / ref["split_pickup"] - 1) <= 0.005
     assert missed == 30
+
+
+def test_every_rejected_trial_got_two_wider_polynomial_checks(study):
+    windows = import_module("benchmarks.wavelet.windows")
+    rejected = {windows.key(r): r for r in windows.rows("assembly/windows") if r["selected"] != 18}
+    checked = windows.rows("assembly/fallback")
+    assert len(rejected) == len(checked) == 35
+    assert {windows.key(r) for r in checked} == set(rejected)
+    for r in checked:
+        previous = rejected[windows.key(r)]
+        assert r["elements"] == (48 if previous["selected"] is None else 24)
+        assert r["selected"] == 36 and r["reason"] == "within_window"
+        assert [t["order"] for t in r["history"]] == [36, 42, 48]
+        assert all(t["force_ok"] and not t["fit"]["details"] for t in r["history"])
+        assert all(t["window"]["reason"] == "bounded" for t in r["history"][1:])
+        assert abs(r["history"][0]["kip"] / r["reference"]["kip"] - 1) <= 0.001
+        assert r["pickup_error"] <= 0.005
