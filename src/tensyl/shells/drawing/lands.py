@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike
 
 from tensyl.core._validation import finite_number, positive_number
 from tensyl.core.typing import FloatArray
-from tensyl.geometry.meridian import CircularArc, ProfileSlice, meridian
+from tensyl.geometry.meridian import CircularArc, Cubic, ProfileSlice, meridian
 from tensyl.shells.drawing.quadrature import POINTS, WEIGHTS
 from tensyl.wall import Section
 from tensyl.wall.state import _real
@@ -256,13 +256,15 @@ class Land(Pattern):
 
 
 def min_radius(shell: Shell, a: float, b: float) -> float:
-    # Only a concave arc can have an interior radial minimum.
+    # Work in the original parameter even on a nested slice.
     surface = shell.surface
     while isinstance(surface, ProfileSlice):
         h = surface.end - surface.start
         a, b = surface.start + h * a, surface.start + h * b
         surface = surface.parent
     points = [a, b]
+    if isinstance(surface, Cubic):
+        points.extend(u for u in surface.radial_extrema if a < u < b)
     if isinstance(surface, CircularArc) and surface.angle_start < 0 < surface.angle_end:
         points.append(
             np.clip(-surface.angle_start / (surface.angle_end - surface.angle_start), a, b)

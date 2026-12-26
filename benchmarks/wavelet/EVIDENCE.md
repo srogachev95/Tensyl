@@ -1368,6 +1368,32 @@ both ends independently, including a transverse shift, tilt and
 the first derivative of a transverse extension. No calculation
 here covers an apex or a sharp curved bond.
 
+## Can a v2 meridian carry the same load in the common solver?
+
+The two paths now use the same cubic Bézier geometry. The
+[comparison](../../tests/test_drawing.py) starts with seven control
+points, including a change in curvature at the shared knot. I used
+two shell parts for the common solve. They share a displacement
+and tangent there. Subtract the axial coordinate at the start of
+each piece before positioning the parts in the assembly. Keep the
+radius, datum and signed curvature.
+
+With eight meridian elements, a clamped start and +1,000 N on
+the other cut, the full circle gave 0.870691 µm axial motion.
+The common solve gave 0.870683 µm. The v2 load acts on one end.
+The common axial pair includes −1,000 N at the start. Including
+that applied end load in the reported support balance recovers
+the same −1,000 N reaction. Both areas were 12.721637 m².
+This compares an axisymmetric linear pull. No history changed
+solvers.
+
+The [geometry checks](../../tests/test_geometry.py) include a
+radius minimum between stations, a band that overlaps there, a
+corner and a sharp apex. The [rigid motion checks](../../tests/test_rigid_rotation.py)
+now include a cubic on uniform and clustered nodes. A nonzero
+pressure offset on a cubic still needs a check of curvature extrema
+inside each span. The common solver rejects that combination.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`

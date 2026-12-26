@@ -550,3 +550,45 @@ def test_every_dimension_follows_the_station():
         20 * np.diag([0.010 + 0.020 * 0.004 / (2 * np.pi / 100), 0.010 + 0.020 * 0.002 / 0.16]),
         atol=1e-14,
     )
+
+
+def test_cubic_knots_share_geometry_load_and_end_work_with_the_common_shell():
+    import tensyl as ts
+
+    spec = barrel().model_dump()
+    spec["parts"]["tube"].update(
+        surface=dict(
+            kind="cubic",
+            points=[[0, 1], [0.4, 0.9], [0.75, 0.92], [1, 1], [1.25, 1.08], [1.6, 1.1], [2, 1]],
+        ),
+        elements=8,
+    )
+    legacy = Drawing.model_validate(spec).prepare()
+    profile = legacy.profiles["tube"]
+    wall = ts.Wall(ts.Sheet(0.01, ts.IsotropicMaterial(70e9, 0.3)))
+    with pytest.raises(ValueError, match="per cubic piece"):
+        ts.Shell(surface=profile.surface, wall=wall)
+    parts = {
+        str(i): ts.Shell(surface=v, wall=wall, elements=4)
+        for i, v in enumerate(profile.surface.pieces())
+    }
+    drawing = ts.Assembly(parts)
+    assert drawing.area == pytest.approx(legacy.area["tube"], rel=1e-10)
+    for i in (0, 1):
+        u = np.linspace(0.001, 0.999, 35)
+        actual = drawing.at(str(i), u=u)
+        expected = profile((i + u) / 2)
+        for quantity in ("x", "radius", "tangent", "curvature"):
+            np.testing.assert_allclose(
+                getattr(actual, quantity), getattr(expected, quantity), atol=2e-14
+            )
+    common = drawing.prepare(start=ts.Edge.clamped(), end=ts.Edge())
+    applied = 1e3
+    q = common.solve(ts.Case("pull", axial_force=applied, caps=True), geometry="linear")
+    other = legacy.solve("pull")
+    assert other.report["status"] == "computed"
+    reaction = other.report["reactions"]["tube.start"][0]
+    assert reaction == pytest.approx(-applied)
+    assert q.reactions[0, 0] - applied == pytest.approx(reaction)
+    end = legacy.nodes["tube", len(legacy.bounds["tube"]) - 1, 0]
+    np.testing.assert_allclose(q.displacements[-1, :2], other.displacement[end, :2], rtol=3e-5)

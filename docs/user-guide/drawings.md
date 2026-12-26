@@ -144,6 +144,15 @@ positive except at a smooth end pole. The profile must advance axially.
 Tensyl checks radius extrema inside each piece. Check global clearances
 between branches yourself.
 
+The v2 drawing and the Fourier calculation share the cubic profile
+and its first two derivatives. Place a shell boundary at each internal
+knot when comparing the two calculations. The tangent is continuous,
+but the two curvatures can differ. For a land of prescribed physical
+width, check the smallest radius over its whole length. A land that
+fits at both ends can overlap the next one between them. The Fourier
+comparison on a cubic uses the datum as the pressure face. An offset
+face still needs a check of the interior curvature extrema.
+
 Use a full replacement `band` for a step in construction. For a gradual
 change, give a dimension as ascending pairs of \([u,\text{value}]\).
 The grid on the taper uses 48 stringers and recomputes the pitch as

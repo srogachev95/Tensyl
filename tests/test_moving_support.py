@@ -9,7 +9,7 @@ pytest.importorskip("numba")
 pytest.importorskip("scipy")
 
 import tensyl as ts
-from tensyl.geometry.meridian import CircularArc, EllipsoidalHead, Meridian, meridian
+from tensyl.geometry.meridian import CircularArc, Cubic, EllipsoidalHead, meridian
 from tensyl.shells.system import moving
 
 PERIOD = np.pi / 3
@@ -20,7 +20,7 @@ SHAPES = (
     ts.Sphere(1.5),
     EllipsoidalHead(radius=1.5, depth=0.72, end="start"),
     CircularArc(radius_start=1.0, radius=0.4, angle_start=0.7, angle_end=-0.3),
-    None,
+    Cubic(((0.0, 1.0), (1.0, 4 / 3), (2 + 1 / 12, 5 / 3), (3.25, 2.2))),
 )
 
 
@@ -31,21 +31,8 @@ def benchmark_imports():
         yield
 
 
-def profile(surface, u):
-    if surface is not None:
-        return meridian(surface, u)
-    return Meridian(
-        3 * u + 0.25 * u**2,
-        1 + u + 0.2 * u**3,
-        3 + 0.5 * u,
-        1 + 0.6 * u**2,
-        np.full_like(u, 0.5),
-        1.2 * u,
-    )
-
-
 def basis(surface, u, theta):
-    g = profile(surface, u)
+    g = meridian(surface, u)
     c = moving.arc(g, (-0.05 + 0.12 * u - 0.04 * u**2, 0.12 - 0.08 * u, -0.08))
     w = moving.arc(g, (0.2 + 0.02 * u**2, 0.04 * u, 0.04))
     r = moving.arc(g, (g.radius, g.radius_u, g.radius_uu))
@@ -65,7 +52,7 @@ def test_all_spatial_derivatives_on_the_actual_meridian(surface):
     def field(u, theta):
         c = -0.05 + 0.12 * u - 0.04 * u**2
         dist = (theta - c + PERIOD / 2) % PERIOD - PERIOD / 2
-        t = 0.5 + profile(surface, u).radius * dist / (0.2 + 0.02 * u**2)
+        t = 0.5 + meridian(surface, u).radius * dist / (0.2 + 0.02 * u**2)
         return (u + u**3) * np.sqrt(5) / 2 * t**2 * (1 - t) ** 2
 
     h = 0.00012
@@ -73,7 +60,7 @@ def test_all_spatial_derivatives_on_the_actual_meridian(surface):
     raw = field(u[:, None, None] + h * grid[:, None], theta[:, None, None] + h * grid)
     d = np.array([1, -8, 0, 8, -1]) / (12 * h)
     dd = np.array([-1, 16, -30, 16, -1]) / (12 * h**2)
-    g = profile(surface, u)
+    g = meridian(surface, u)
     speed = g.speed
     rate = (g.x_u * g.x_uu + g.radius_u * g.radius_uu) / speed**2
     old = raw[:, :, 2] @ d

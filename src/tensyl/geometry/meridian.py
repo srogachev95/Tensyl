@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
@@ -87,7 +87,14 @@ class ProfileSlice:
 
 
 type Profile = (
-    ProfileSlice | Cylinder | ConicalFrustum | EllipsoidalHead | CircularArc | Sphere | SphericalCap
+    Cubic
+    | ProfileSlice
+    | Cylinder
+    | ConicalFrustum
+    | EllipsoidalHead
+    | CircularArc
+    | Sphere
+    | SphericalCap
 )
 
 
@@ -136,6 +143,74 @@ class Meridian:
         return np.stack((km, kh), axis=-1)
 
 
+@dataclass(frozen=True, slots=True)
+class Cubic:
+    """Cubic Bézier pieces in the x,r plane, with a common tangent at each knot."""
+
+    points: tuple[tuple[float, float], ...]
+    radial_extrema: tuple[float, ...] = field(init=False, repr=False)
+
+    def __post_init__(self):
+        p = np.asarray(self.points, dtype=float)
+        if p.ndim != 2 or p.shape[1] != 2 or not np.isfinite(p).all():
+            raise ValueError("Supply finite axial and radial coordinates.")
+        object.__setattr__(self, "points", tuple((float(x), float(r)) for x, r in p))
+        extrema = []
+        if len(p) < 4 or (len(p) - 1) % 3 or p[0, 0] != 0:
+            raise ValueError("Start at x=0 and give 3n+1 Bézier control points.")
+        for i in range(0, len(p) - 1, 3):
+            a, b, c, d = p[i : i + 4]
+            if i and (not np.allclose(a - p[i - 1], b - a, rtol=1e-10, atol=0)):
+                raise ValueError("Match the tangent vectors on either side of each knot.")
+            x, r = [
+                np.polynomial.Polynomial(v)
+                for v in np.stack(
+                    [a, 3 * (b - a), 3 * (a - 2 * b + c), d - 3 * c + 3 * b - a], axis=-1
+                )
+            ]
+
+            def interior(poly):
+                return [k.real for k in poly.roots() if k.imag == 0 and 0 < k.real < 1]
+
+            extrema.extend((i + 3 * t) / (len(p) - 1) for t in interior(r.deriv()))
+            dx = x.deriv()
+            if min(dx(np.array([0, 1, *interior(dx.deriv())]))) < 0 or a[0] >= d[0]:
+                raise ValueError("A wet meridian must advance in x.")
+            if min(r(np.array([0, 1, *interior(r.deriv())]))) < 0:
+                raise ValueError("Negative radius on a cubic.")
+            for t in [0, 1, *interior(r.deriv()), *interior(dx)]:
+                pole = (i == 0 and t == 0) or (i == len(p) - 4 and t == 1)
+                if r(t) <= 1e-13 and (not pole or abs(dx(t)) > 1e-12):
+                    raise ValueError("Use positive interior radii and a radial tangent at poles.")
+                if np.hypot(dx(t), r.deriv()(t)) < 1e-13:
+                    raise ValueError("A cubic has zero speed.")
+
+        object.__setattr__(self, "radial_extrema", tuple(extrema))
+
+    def pieces(self):
+        """Put each join at a part boundary, resetting only the axial origin."""
+        return tuple(
+            Cubic(tuple((x - self.points[i][0], r) for x, r in self.points[i : i + 4]))
+            for i in range(0, len(self.points) - 1, 3)
+        )
+
+    @property
+    def knots(self):
+        return np.linspace(0, 1, (len(self.points) - 1) // 3 + 1)
+
+    def __call__(self, u):
+        n = (len(self.points) - 1) // 3
+        k = np.minimum(np.floor(u * n).astype(int), n - 1)
+        t = (u * n - k)[..., None]
+        s = 1 - t
+        points = np.asarray(self.points)
+        a, b, c, d = (points[3 * k + j] for j in range(4))
+        p = s**3 * a + 3 * s * s * t * b + 3 * s * t * t * c + t**3 * d
+        first = 3 * n * (s * s * (b - a) + 2 * s * t * (c - b) + t * t * (d - c))
+        second = 6 * n * n * (s * (c - 2 * b + a) + t * (d - 2 * c + b))
+        return Meridian(*(z[..., j] for z in (p, first, second) for j in (0, 1)))
+
+
 def _sweep_angle(surface: Profile) -> float:
     """Absolute angular range of the generating parameter, zero for a line."""
     if isinstance(surface, ProfileSlice):
@@ -157,7 +232,8 @@ def meridian(surface: Profile, u: ArrayLike) -> Meridian:
     Lines are linear in axial distance. Heads and arcs are linear in
     generating angle. The meridian of a sphere runs from the start pole
     to the end pole. A SphericalCap starts at the first pole. Derivatives
-    use the exact line, circle or ellipse, independent of any analysis mesh.
+    use the exact line, circle, ellipse or cubic Bézier curve. Cubic
+    pieces have equal parameter spans. A knot takes the right curvature.
     """
     raw = np.asarray(u)
     if raw.dtype.kind not in "iuf":
@@ -165,6 +241,8 @@ def meridian(surface: Profile, u: ArrayLike) -> Meridian:
     v = np.asarray(raw, dtype=float)
     if not np.all((v >= 0.0) & (v <= 1.0)):
         raise ValueError("Use a normalized part coordinate u between 0 and 1 inclusive.")
+    if isinstance(surface, Cubic):
+        return surface(v)
     if isinstance(surface, ProfileSlice):
         a = surface.start
         h = surface.end - a

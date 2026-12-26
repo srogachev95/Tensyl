@@ -498,12 +498,13 @@ or a finite-width average, with the point value explicitly unresolved.
 
 ### 6. Follow the drawing along the meridian
 
-- [ ] Exercise a cylinder, both taper directions, sphere, ellipsoid,
+- [x] Exercise a cylinder, both taper directions, sphere, ellipsoid,
   knuckle and a smooth user profile with varying curvature. Evaluate the
   derivatives in the actual parameter and convert to arc length. Preserve
   signed curvature, rigid translations and rotations. Use a physical ring
   or an explicit unsupported result at a corner. Reject a sharp apex until
-  it has its own end condition.
+  it has its own end condition. The [cubic profile](EVIDENCE.md#can-a-v2-meridian-carry-the-same-load-in-the-common-solver)
+  now uses the same radius, derivatives and signed curvature on both paths.
 - [x] At a smooth pole constrain the Cartesian limits before evaluating
   terms containing `1/r`. Test orders 0, 1 and 2 explicitly, including
   transverse translation and tilt. Start with a regular Fourier cap.

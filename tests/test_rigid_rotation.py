@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import tensyl as ts
+from tensyl.geometry.meridian import Cubic
 
 pytest.importorskip("numba")
 
@@ -25,6 +26,7 @@ def _rotation(x, r):
     "surface",
     [
         ts.Cylinder(1.0, 3.0),
+        Cubic(((0, 1), (0.4, 0.9), (0.75, 0.92), (1, 1))),
         ts.ConicalFrustum(1.0, 2.0, 3.0),
         ts.ConicalFrustum(2.0, 1.0, 3.0),
         ts.Sphere(1.2),
