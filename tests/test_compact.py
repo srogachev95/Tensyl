@@ -655,3 +655,16 @@ def test_automatic_order_widens_on_the_same_three_meridians(study):
     assert sum(r["reused"] for r in success.history) == 10
     for r in success.history[-2:]:
         assert r["meridian"]["passed"] and r["angular"]["passed"]
+
+
+@pytest.mark.parametrize("side", ["inward", "outward"])
+def test_bond_sensitivity_separates_preload_from_kinematics(study, side):
+    from benchmarks.wavelet.continuity import compare
+
+    row = compare(study.Case(side, elements=4), (4, 10))
+    split = row["split"]
+    joined = row["joined"]
+    assert split["preload_dofs"] > joined["preload_dofs"]
+    assert split["section_kip"] < 0 and joined["section_kip"] < 0
+    assert row["joined_with_split_stress"]["kip"] >= split["kip"] * (1 - 1e-7)
+    assert row["split_with_joined_stress"]["kip"] <= joined["kip"] * (1 + 1e-7)

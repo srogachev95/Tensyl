@@ -111,7 +111,7 @@ def full_circle():
     return fig
 
 
-def assembly():
+def assembly(suite="assembly"):
     """Compare only trials that passed every reading on their drawing."""
     from .assembly_score import results as trials
 
@@ -119,7 +119,7 @@ def assembly():
     fig, axes = plt.subplots(2, 4, figsize=(12.3, 6.75), sharex=True, sharey="row")
     fig.subplots_adjust(top=0.86, left=0.08, right=0.977, wspace=0.14, hspace=0.17, bottom=0.22)
     titles = ["Six lands, inward", "Six lands, outward", "One narrow strip", "One strip widened"]
-    for j, ((_, stats), title) in enumerate(zip(trials(), titles, strict=True)):
+    for j, ((_, stats), title) in enumerate(zip(trials(suite), titles, strict=True)):
         axes[0, j].set_title(title, loc="left", color=INK, weight="bold", pad=14)
         for axis, key, scale in zip(
             axes[:, j], ("median_s", "cold_bytes"), (1000, 1 / 2**20), strict=True
@@ -190,11 +190,17 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--circle", action="store_true")
     group.add_argument("--assembly", action="store_true")
+    group.add_argument("--mirror", action="store_true")
     args = parser.parse_args()
     path, draw = TARGET, plot
     if args.circle:
         path, draw = TARGET.with_name("circle.svg"), full_circle
     if args.assembly:
         path, draw = TARGET.with_name("assembly.svg"), assembly
-    draw().savefig(path, metadata={"Date": None})
+    if args.mirror:
+        path = TARGET.with_name("mirror.svg")
+        fig = assembly("mirror")
+    else:
+        fig = draw()
+    fig.savefig(path, metadata={"Date": None})
     path.write_text("".join(line.rstrip() + "\n" for line in path.read_text().splitlines()))

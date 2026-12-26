@@ -449,6 +449,36 @@ identify what STAGS did. A comparison needs the axial field, the
 effective section matrices and a common displacement from that model.
 Keep the 3,329 kip detailed model separate.
 
+### Could a common in-plane slope account for the gap?
+
+The [bond comparison](continuity.py) uses the independent cylinder
+variations and 48 elements along the length. Keep two polynomial
+intervals per sector and integrate each at the same points in both
+calculations. In one calculation remove the land-only slope columns.
+This imposes the same in-plane derivatives on either side of the
+edge. Displacement and normal rotation remain continuous in both.
+Repeat the preload, swap the two stress fields and search all four
+phases with each field. With a given prestress, the shared-slope
+space is contained in the other. Its first load in each phase must
+be at least as high.
+
+| Outward degrees | Independent slopes, kip | Shared slopes, kip | Shared slopes with original prestress, kip | Independent slopes with shared-slope prestress, kip |
+| --- | ---: | ---: | ---: | ---: |
+| 4/10 | 3,903.77 | 3,939.83 | 3,939.96 | 3,903.54 |
+| 6/14 | 3,903.67 | 3,919.07 | 3,919.17 | 3,903.55 |
+| 8/20 | 3,903.66 | 3,911.65 | 3,911.71 | 3,903.59 |
+| 10/28 | 3,903.65 | 3,908.30 | 3,908.34 | 3,903.61 |
+| 12/36 | 3,903.63 | 3,906.65 | 3,906.68 | 3,903.61 |
+
+On the [ten comparisons](results/mirror/continuity.jsonl)
+the added constraint raised the inward load by 9.52 to 0.88 kip as
+degree rose. Outward, the largest increase was 36.06 kip against a
+shortfall of about 173 kip. At 12/36 the increase was 3.02 kip.
+Exchanging the outward prestresses moved either result by less than
+0.24 kip. Most of this sensitivity comes from the allowed motion
+during buckling. These tests neither establish the STAGS interpolation
+nor close the difference.
+
 ## What changes without a repeated sector?
 
 The [full-circle benchmark](circle.py) uses a 0.75 in strip on inward
@@ -681,6 +711,43 @@ passed the load tolerance there but missed the local motion on a strip.
 The measured changes include a smaller space, assembly changes and a new
 shift estimate. They do not isolate the effect of any one change.
 
+### How much does the mirror save?
+
+On `7830fbf` I repeated the same ladder, acceptance tests and
+interleaving. The [timing rows](results/mirror/timing.jsonl) and
+[independent group comparisons](results/mirror/groups.jsonl) include
+all 32 combinations. The pressure-free calculation now gets the
+linear strain rows from the unit-resultant gradients. Both stiffness
+bands share the fixed angular samples. In the full-circle cases, the
+solver checks the mirror through the single or widened strip. Both
+drawings passed a positive-definiteness test on the odd space at the
+first even load. Each took five factorizations and 27 products. The
+group comparison still uses the unrestricted circle.
+
+| Drawing | Common median / p95, ms | Fastest passing split | Split median / p95, ms | Common / split, 95% interval | First process peak, MiB, common / split |
+| --- | ---: | --- | ---: | --- | ---: |
+| Inward | 65 / 127 | 4/9 | 56 / 76 | 1.16 (1.09–1.27) | 226 / 209 |
+| Outward | 64 / 98 | 4/9 | 59 / 84 | 1.09 (1.05–1.20) | 231 / 214 |
+| Single | 85 / 134 | 4/9 | 127 / 178 | **0.67 (0.66–0.75)** | 388 / 271 |
+| One altered | 409 / 665 | 4/10 | 257 / 303 | 1.59 (1.45–1.68) | 699 / 349 |
+
+![First-load error, time and peak memory for each passing calculation](mirror.svg)
+
+The single strip cleared the proposed 10% threshold with a 32.8%
+lower median. The difference in local motion was 0.417%, close to
+the 0.5% limit. Split 4/9 missed that reading on the altered drawing
+by 33.5% despite passing on load. Split won on both nominal drawings
+and the altered strip. Its fresh process also used less memory in
+each comparison. These are within-run comparisons. The different
+split times across runs show why a speedup cannot be inferred from
+the two common medians on different runs.
+
+With the [two wider checks](results/mirror/windows.jsonl) included,
+the nominal warm medians were 341 ms inward and 342 ms outward.
+The 95th percentiles were 344 and 346 ms. All 40 warm trials passed.
+These checks use 24 elements throughout. The single-strip timing
+advantage applies only to the fixed calculation.
+
 #### Would the cheaper trial work across the sweep?
 
 No. In the [70 development drawings](results/assembly/sweep.jsonl) the
@@ -897,6 +964,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly groups
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score mirror
 uv run --locked --extra solver python -m benchmarks.wavelet.windows sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.windows timing
 uv run --locked --extra solver python -m benchmarks.wavelet.fallback
@@ -904,8 +972,10 @@ uv run --locked --extra solver python -m benchmarks.wavelet.length
 uv run --locked --extra solver python -m benchmarks.wavelet.length remaining
 uv run --locked --extra solver python -m benchmarks.wavelet.length retry
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
+uv run --locked --extra solver python -m benchmarks.wavelet.continuity
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.resolution
 uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --assembly
+uv run --locked --extra solver --group reference python -m benchmarks.wavelet.cost --mirror
 for suite in sweep groups cheaper
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.circle "$suite"

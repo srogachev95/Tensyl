@@ -680,7 +680,12 @@ These altered stress fields are sensitivity tests. The report gives
 no matching axial force field for a direct comparison. Comparing the
 load share and the geometric work on the same mode would help distinguish
 a difference in prestress from a difference in the stability calculation.
-I have left the gap open.
+I also tested the effect of requiring the same in-plane slope on
+both sides of a land. On 48 elements that raised the outward load by
+36.06 kip with degree 4 on the land and 10 on the panel, and by
+3.02 kip at degrees 12 and 36. Exchanging the two prestresses shifted
+the outward result by less than 0.24 kip in each test. This isolates a
+sensitivity to the allowed buckling shape. The 4.25% gap remains open.
 
 ### Which buckles travel together along the cylinder?
 
@@ -782,6 +787,14 @@ smaller field took 160 ms against 167 ms for split 4/9. Its 95% paired
 time ratio interval was 0.82–1.11. With one strip widened it took
 1,087 ms against 365 ms for split 4/10.
 
+I repeated the same test after reusing the unit-resultant gradients
+and checking the mirror on the altered cylinder. The single-strip
+median was **85 ms against 127 ms** for split 4/9. The paired 95%
+interval for the time ratio was 0.66–0.75. Split remained faster on
+both nominal cylinders and on the altered drawing. The common solver
+used more memory on all four. The warm nominal medians including the
+two wider angular checks below were 341 ms inward and 342 ms outward.
+
 Across the 70 development drawings the smaller order-18 field passed
 the load tolerance on only 40. On outward Design 2 with an 8 in strip
 and reversed offset it overpredicted first loss by nearly 20%. Check
@@ -795,7 +808,7 @@ pickup, shortening, section force and reaction. Another 28 required a
 direct search at order 36. Seven still needed a finer meridian for
 section force. An angular load check alone cannot clear those seven.
 
-The two checks brought the nominal warm medians to 377 ms each on
+The earlier assembly took 377 ms for each nominal case with both checks on
 24 elements. For every rejected trial I tested order 36 against orders
 42 and 48 with higher polynomial degrees. All 28 passed on the original
 mesh. All seven with poor section balance passed on 48 elements. These

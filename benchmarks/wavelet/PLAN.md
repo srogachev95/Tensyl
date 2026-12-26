@@ -58,14 +58,19 @@ met 200 ms on both nominal drawings. None of its comparisons cleared
 the 10% rule. The cubic start missed 30 loads in 70 development drawings.
 Both [larger fields](EVIDENCE.md#can-two-wider-fields-catch-the-misses)
 caught all 30. The nominal medians including both checks were 377 ms
-on the 24-element mesh.
+on the 24-element mesh. The [third fixed comparison](EVIDENCE.md#how-much-does-the-mirror-save)
+cleared the speed rule on one narrow land, at 85 ms against 127 ms.
+Split won on the other three drawings. The two nominal calculations
+with wider checks took 341 and 342 ms on 24 elements.
 
 The [lengthwise sweep](EVIDENCE.md#when-should-the-next-solve-change-the-order)
 settled the load, two axial force probes, pickup and force balance on
 66 drawings through order 36. Four Design 3 drawings needed order 42.
 All 70 met the comparison targets by 384 elements. The [outward
 difference](EVIDENCE.md#how-much-of-the-outward-shortfall-comes-from-the-mesh)
-remains 4.25% on the refined Design 1. A separate mode and load-share
+remains 4.25% on the refined Design 1. [Sharing the in-plane slopes](EVIDENCE.md#could-a-common-in-plane-slope-account-for-the-gap)
+raised the outward load by only 3.02 kip at degrees 12/36.
+A separate mode and load-share
 comparison with STAGS is still needed.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
@@ -648,8 +653,8 @@ The [full-circle reference](circle.py) supplies the two asymmetric
 comparisons with the same strip slopes as the sector calculation.
 
 Require a measured advantage on at least one of those workloads before
-promoting the method. Publish losses on the others. The first two trials
-fell short. The owner chose to continue speed work. Keep split visible
+promoting the method. Publish losses on the others. The single narrow
+strip passed on the third trial. Keep split visible
 in the benchmarks and leave defaults unchanged. The half-second target
 above applies only to the specified mesh. Measure time to a meridian-checked answer
 separately.

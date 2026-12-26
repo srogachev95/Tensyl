@@ -1,5 +1,6 @@
 """Reject incomplete runs and compare each candidate with the same reference."""
 
+import sys
 from collections import Counter
 from dataclasses import asdict
 from math import acos, cos, isfinite, pi
@@ -145,9 +146,9 @@ def summary(drawing, trials, checks):
     return stats
 
 
-def results():
-    timing = rows("assembly/timing")[1:]
-    checks = rows("assembly/groups")
+def results(suite="assembly"):
+    timing = rows(f"{suite}/timing")[1:]
+    checks = rows(f"{suite}/groups")
     if {r["drawing"] for r in timing + checks} != set(ORDERS):
         raise ValueError("Unexpected drawing set.")
     for drawing in ORDERS:
@@ -162,7 +163,7 @@ def results():
 
 
 if __name__ == "__main__":
-    for drawing, stats in results():
+    for drawing, stats in results(*sys.argv[1:]):
         for name, row in stats.items():
             print(drawing, name, {k: v for k, v in row.items() if k != "warm"})
         print(drawing, decision(stats))
