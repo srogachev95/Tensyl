@@ -75,6 +75,43 @@ def test_reflection_is_conditional(study):
         reflection.check_preload(zero, 0)
 
 
+@pytest.mark.parametrize("degree,angle", [(3, 0.0), (4, 0.217)])
+def test_single_strip_checks_both_parities_against_the_entire_pencil(study, degree, angle):
+    from tensyl.shells.system import action
+
+    base = study.drawing(study.Case(elements=2, width=0.75), count=1, angle=angle)
+    orders = tuple(range(7))
+    fit = study.Fit(stock=degree, panel=3, reach=0, reflect=True)
+    model = base.fourier(orders, enrichment=fit)
+    state = model.solve(study.INCREMENT, geometry="linear")
+    zero, _, _, axis = prestress._spaces(state, orders, None)
+    assert axis == pytest.approx(angle)
+    G, K, _, _ = prestress._bands(state, zero, zero.space, None)
+    full = [dense(G), dense(K)]
+    cache = action.prepare(zero._projection, zero.local, zero.args, 0.0, 1, geometric=True)
+    blocks = reflection.halves(
+        zero.space, axis, zero.metric.free, projection=zero._projection, cache=cache
+    )
+    assert blocks[0].terms[0][1].shape[1] < len(zero.space.theta)
+    assert sum(np.count_nonzero(p.retained) for p in blocks) == len(full[0])
+    minima = []
+    for block in blocks:
+        g, k, _, _ = prestress._bands(state, zero, zero.space, axis, pair=block)
+        x = np.random.default_rng(73).normal(size=g.shape[1])
+        for small, original in zip((g, k), full, strict=True):
+            actual = block.expand(dense(small) @ x)
+            expected = original @ block.expand(x)
+            assert np.linalg.norm(actual - expected) < 1e-7 * np.linalg.norm(expected)
+        minima.append(eigh(dense(g), dense(k), eigvals_only=True, subset_by_index=(0, 0))[0])
+    mode = state.linear_buckling(orders=orders)
+    assert len(mode.families) == 1
+    assert mode.families[0].coordinates == len(full[0])
+    assert mode.families[0].factorizations >= 6
+    assert mode.factor_interval is not None
+    assert mode.factor_interval[0] < -1 / min(minima)
+    assert mode.factor == pytest.approx(-1 / min(minima), rel=1e-7)
+
+
 def test_limit_includes_unpaired_phases(study):
     orders = tuple(range(37))
     for n in (384, 768):

@@ -197,6 +197,12 @@ class Projection:
             action = np.einsum("eqk,eqi->eik", moments, p.shape[:, :, 0, 0])
             np.add.at(force, mesh.indices[p.indices], -acceleration * contrast * action)
 
+    def initial_force(self, args, dt, zero):
+        """At the undeformed state only pressure and initial stresses do work."""
+        if not dt and not np.any(args[4]) and not np.any(args[5]):
+            return np.zeros_like(zero)
+        return self.residual(zero, args, dt)
+
     def residual(self, local, args, dt, *, loads_only=False):
         force = harmonics.residual(local, *self.args(args), phi=self.phi)
         if self.strips:

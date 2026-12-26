@@ -43,7 +43,8 @@ class _Layout:
         self.size = m.size * width
         fixed, self.ties = families.constraints(model, case, space)
         indices = (width * m.indices[:, :, None] + np.arange(width)).reshape(len(m.indices), -1)
-        self.band = Band(indices, self.size, fixed)
+        storage = families.StripBand if space.released else Band
+        self.band = storage(indices, self.size, fixed)
 
     def expand(self, q):
         if not self.ties:
@@ -203,7 +204,7 @@ def _assemble(self, q, case, fraction, geometry, layout, applied):
                 else projection.derivatives(zero, reference, 0.0)[1]
             )
         K = self._linear
-        F = projection.residual(zero, args, dt) + np.einsum("eij,ej->ei", K, local)
+        F = projection.initial_force(args, dt, zero) + np.einsum("eij,ej->ei", K, local)
     else:
         joints = base._mesh.joints
         joint = joints.harmonic(local, self._phi, self.space.project) if joints else None

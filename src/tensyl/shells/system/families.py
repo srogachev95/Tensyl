@@ -9,6 +9,7 @@ import numpy as np
 from numba import prange
 
 from tensyl.core.compiled import jit, parallel
+from tensyl.shells.system.band import Band
 from tensyl.shells.system.fourier import restriction
 
 
@@ -91,10 +92,15 @@ def _angular(H, phi, K):
     # Collapse the angle and derivative axes. Twelve matrix products
     # then supply every lower block, including the cosine-sine terms.
     classes, copies, rows, _, w = phi.shape
-    projected = np.zeros((3 * rows, 12 * w))
-    product = np.empty((w, 12 * w))
+    work = np.empty(3 * rows * 12 * w)
+    result = np.empty(w * 12 * w)
     for z in range(copies):
         for i in range(12):
+            # Keep each view contiguous for BLAS. Only the first i+1
+            # blocks belong to the lower triangle of this block row.
+            stop = (i + 1) * w
+            projected = work[: 3 * rows * stop].reshape(3 * rows, stop)
+            product = result[: w * stop].reshape(w, stop)
             basis = phi[(i % 6 // 4) % classes, z].reshape(3 * rows, w)
             for a in range(3):
                 for t in range(rows):
@@ -113,7 +119,7 @@ def _angular(H, phi, K):
                             )
             np.dot(basis.T, projected, product)
             for u in range(w):
-                for v in range((i + 1) * w):
+                for v in range(stop):
                     K[i * w + u, v] += product[u, v]
 
 
@@ -159,6 +165,34 @@ def _scatter(band, ids, factors, blocks):
                 if row == col and i != j:
                     value *= 2
                 band[abs(row - col), min(row, col)] += value
+
+
+class StripBand(Band):
+    """Assemble a real preload without storing an index per stiffness entry."""
+
+    def assemble(self, local, *, diagonal=1.0):
+        free = np.arange(self.size)
+        free[self.fixed] = -1
+        ids = free[self.indices]
+        band = np.zeros((self.width, self.size), order="F")
+        _scatter(band, ids, np.ones(ids.shape), local)
+        band[0, self.fixed] = diagonal
+        return band
+
+
+def compact_elastic(blocks, indices, width, fixed, ties):
+    """Restrict the preload element matrices to the free perturbation coordinates."""
+    ids, scale, n = _coordinates(indices, width, fixed, ties, True)
+    band = np.zeros((_height(ids, n), n), order="F")
+    _scatter(band, ids, scale, blocks)
+    return band
+
+
+def _height(ids, n):
+    # A restrained slot has index -1. Count only the actual free span.
+    last = ids.max(axis=1)
+    first = np.where(ids < 0, n, ids).min(axis=1)
+    return max(1, int(np.max(last - first)) + 1)
 
 
 def _joint_matrices(joint, force, weights):
@@ -209,7 +243,8 @@ def _rules(phases, rows, columns):
 
 
 @jit
-def _complete(blocks):
+def complete(blocks):
+    """Mirror the combined elastic triangle for reactions and nonzero restraints."""
     for K in blocks:
         for i in range(len(K)):
             for j in range(i):
@@ -217,10 +252,9 @@ def _complete(blocks):
 
 
 def add_elastic(blocks, H, phases):
-    """The preload also needs the upper triangle for reactions and nonzero restraints."""
+    """Accumulate only the lower triangle until the last strip has contributed."""
     phi, gram = _rules(phases, H.shape[1], None)
     _project(H, phi, gram, blocks)
-    _complete(blocks)
 
 
 def _accumulate(band, ids, scale, terms, width, transforms, columns):
@@ -277,11 +311,7 @@ def assemble(
     """
     ids, scale, n = _coordinates(indices, width, fixed, ties, compact)
     if compact:
-        # Fixed slots have index -1. Measure the actual span after
-        # removing them and applying ties, including joint end slots.
-        last = ids.max(axis=1)
-        first = np.where(ids < 0, n, ids).min(axis=1)
-        height = max(1, int(np.max(last - first)) + 1)
+        height = _height(ids, n)
     else:
         height = (int(np.max(indices[:, -1] - indices[:, 0])) + 1) * width
     band = np.zeros((height, n), order="F")

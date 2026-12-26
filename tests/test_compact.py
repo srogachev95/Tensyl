@@ -386,6 +386,9 @@ def test_separated_initial_and_elastic_work_on_each_strip(study, count):
     _, elastic = projection.derivatives(np.zeros_like(local), ref, 0.0)
     actual = action.linear_elements(projection, ref)
     assert np.linalg.norm(actual - elastic) <= 1e-12 * np.linalg.norm(elastic)
+    trial = action.linear_product(projection, ref, local)
+    pointwise = projection.product(np.zeros_like(local), local, ref, 0.0)
+    assert np.linalg.norm(trial - pointwise) <= 2e-11 * np.linalg.norm(pointwise)
     for args in [(*projection.args(ref), projection.phi), projection.strips[0].args(0.0)]:
         frozen = action._frozen(local, *args)
         expected = harmonics.meridian_blocks(*frozen)

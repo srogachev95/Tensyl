@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from tensyl.core.compiled import jit
+
 
 def _symmetric(abd):
     # Reflection changes the sign of the two engineering shear entries.
@@ -32,7 +34,7 @@ def _mirrored(intervals):
 
 def axis(model, case, loads=()):
     """Return a reflection axis only for the admitted linear preload and trial space."""
-    if not model.space.released or not model.enrichment.reflect or model.repeats < 3:
+    if not model.space.released or not model.enrichment.reflect or model.repeats == 2:
         return None
     if loads or case.loads or model.pattern_loads or len(model.regions) != 1:
         return None
@@ -60,20 +62,23 @@ def check_preload(zero, angle):
             raise ArithmeticError("The preload breaks reflection symmetry.")
 
 
-def _columns(space, angle):
-    """Separate scalar parities within the harmonics, smooth columns and releases."""
+def _mirror(theta, angle):
     # Evaluate the involution by reversing the ordered rule. Re-evaluating
     # the same point a few ulps away amplifies cancellation in narrow lands.
-    theta = space.theta
     first = np.argmin(abs(np.sin((theta + theta[0] - 2 * angle) / 2)))
     index = (first - np.arange(len(theta))) % len(theta)
-    if np.max(abs(np.sin((theta[index] + theta - 2 * angle) / 2))) > 1e-12 or not np.allclose(
-        space.weights, space.weights[index], rtol=1e-11, atol=0
-    ):
+    if np.max(abs(np.sin((theta[index] + theta - 2 * angle) / 2))) > 1e-12:
+        raise ArithmeticError("Reflection requires a symmetric quadrature.")
+    return index
+
+
+def _blocks(space, angle):
+    """Resolve the two parities separately within each constrained scalar block."""
+    index = _mirror(space.theta, angle)
+    if not np.allclose(space.weights, space.weights[index], rtol=1e-11, atol=0):
         raise ArithmeticError("Reflection requires a symmetric quadrature.")
     weight = np.sqrt(space.weights[:, None])
     w = space.width
-    cols = np.zeros((2, w, (w - 1) // 2))
     ends = (1, space.core, w - space.released, w)
     for start, stop in zip(ends[:-1], ends[1:], strict=True):
         if stop == start:
@@ -82,22 +87,33 @@ def _columns(space, angle):
         values = weight * space.phi[:, 0, block]
         R = np.linalg.lstsq(values, values[index], rcond=None)[0]
         eigen, vectors = np.linalg.eigh((R + R.T) / 2)
-        n = len(eigen) // 2
-        if not np.allclose(eigen, np.repeat([-1, 1], n), rtol=0, atol=1e-7):
+        if not np.allclose(abs(eigen), 1, rtol=0, atol=1e-7):
+            raise ArithmeticError("The angular block is not closed under reflection.")
+        yield block, vectors[:, eigen > 0], vectors[:, eigen < 0]
+
+
+def _columns(space, angle):
+    """Conjugate pairs need equal dimensions and no constant."""
+    w = space.width
+    cols = np.zeros((2, w, (w - 1) // 2))
+    for block, even, odd in _blocks(space, angle):
+        if even.shape != odd.shape:
             raise ArithmeticError("The angular block has no complete pair of reflection parities.")
+        start, stop = block.start, block.stop
         selected = slice(start // 2, stop // 2)
-        cols[0, block, selected] = vectors[:, n:]
-        cols[1, block, selected] = vectors[:, :n]
+        cols[0, block, selected] = even
+        cols[1, block, selected] = odd
     return cols
 
 
 @dataclass(slots=True)
 class Pair:
-    """Axial and radial slots use even functions, azimuthal slots odd ones."""
+    """Axial and radial slots use one parity, azimuthal slots the other."""
 
     columns: np.ndarray
     free: np.ndarray
     retained: np.ndarray
+    terms: tuple | None = None
 
     @property
     def width(self):
@@ -115,6 +131,74 @@ class Pair:
         for i in range(6):
             full[i::6] = q[i::6] @ self.columns[i // 4].T
         return full[self.free]
+
+
+@jit
+def _fold(H, keep, mirror):
+    # Each physical angular jet changes sign with the derivative order
+    # and once more for hoop motion. The two parity signs cancel in work.
+    signs = np.ones(36)
+    signs[12:24] = -1
+    for i in range(36):
+        if i % 6 >= 4:
+            signs[i] *= -1
+    out = np.empty((len(H), len(keep), 36, 36))
+    for e in range(len(H)):
+        for k in range(len(keep)):
+            a = keep[k]
+            b = mirror[a]
+            for i in range(36):
+                for j in range(36):
+                    v = H[e, a, i, j]
+                    if a != b:
+                        v += signs[i] * signs[j] * H[e, b, i, j]
+                    out[e, k, i, j] = v
+    return out
+
+
+def _terms(projection, cache, angle):
+    """Sum both weighted physical Hessians before projecting either parity."""
+
+    def fold(span, rule, term):
+        mirror = _mirror(rule.theta, angle)
+        keep = np.flatnonzero(np.arange(len(mirror)) <= mirror)
+        return span, _fold(term.H, keep, mirror), rule.phi[None, keep]
+
+    yield fold(slice(None), projection.space, cache.main)
+    for strip, (span, term) in zip(projection.strips, cache.strips, strict=True):
+        yield fold(span, strip, term)
+
+
+def halves(space, angle, free, *, projection=None, cache=None):
+    """Return both parts of the full periodic pencil, including the constant."""
+    blocks = list(_blocks(space, angle))
+    width = max(
+        1 + sum(even.shape[1] for _, even, _ in blocks),
+        sum(odd.shape[1] for _, _, odd in blocks),
+    )
+    columns = np.zeros((2, space.width, width))
+    columns[0, 0, 0] = 1.0
+    for j in range(2):
+        start = 1 - j
+        for block, even, odd in blocks:
+            vectors = odd if j else even
+            stop = start + vectors.shape[1]
+            columns[j, block, start:stop] = vectors
+            start = stop
+    terms = None if cache is None else tuple(_terms(projection, cache, angle))
+    result = []
+    for basis in (columns, columns[::-1]):
+        retained = np.zeros((len(free), width), dtype=bool)
+        for i in range(6):
+            # A basis column must be wholly free or wholly restrained.
+            weights = free[i::6] @ (basis[i // 4] ** 2)
+            if np.any((weights > 1e-12) & (weights < 1 - 1e-12)):
+                raise ArithmeticError("Reflection would violate an angular constraint.")
+            retained[i::6] = weights > 0.5
+        result.append(Pair(basis, free, retained, terms))
+    if sum(p.retained.sum() for p in result) != free.sum():
+        raise ArithmeticError("The two parities do not span the entire constrained space.")
+    return result
 
 
 def pair(space, angle, size, fixed, ties):

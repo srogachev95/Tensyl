@@ -43,6 +43,46 @@ def test_lowest_when_every_value_is_negative():
     assert result.bound < -1.0
 
 
+def test_short_projection_cannot_hide_a_lower_mode(monkeypatch):
+    # A projection that missed the isolated mode proposes an inadmissible shift.
+    A = lower(np.diag([-8.0, -1.0, 0.0, 2.0]), 2)
+    B = lower(np.eye(4), 2)
+    direct = lowest(A, B, below=0.0, probe=True)
+    assert direct.bound < -8.0
+    assert direct.value == pytest.approx(-8.0)
+    monkeypatch.setattr(search, "_estimate", lambda *_: (-1.02, 4))
+    recovered = lowest(A, B, below=0.0, probe=True)
+    assert recovered.bound < -8.0
+    assert recovered.value == pytest.approx(-8.0)
+    assert recovered.factorizations > direct.factorizations
+    assert recovered.products > 4
+
+
+def test_preload_and_compact_scatter_keep_the_same_free_stiffness():
+    from tensyl.shells.system.band import Band
+
+    w = 5
+    ids = np.array([np.arange(12), np.arange(6, 18)])
+    indices = (ids[:, :, None] * w + np.arange(w)).reshape(2, -1)
+    fixed = np.array([0, 6, 13, 48, 71, 89])
+    blocks = np.random.default_rng(703).normal(size=(2, 12 * w, 12 * w))
+    blocks += blocks.swapaxes(1, 2)
+    conventional = Band(indices, 18 * w, fixed)
+    direct = families.StripBand(indices, 18 * w, fixed)
+    for diagonal in (0.0, 1.0):
+        expected = conventional.assemble(blocks, diagonal=diagonal)
+        actual = direct.assemble(blocks, diagonal=diagonal)
+        assert actual.flags.f_contiguous
+        np.testing.assert_allclose(actual, expected, atol=1e-14)
+    assert "bins" not in vars(direct) and "mask" not in vars(direct)
+    dense = np.zeros((18 * w, 18 * w))
+    for idx, matrix in zip(indices, blocks, strict=True):
+        dense[np.ix_(idx, idx)] += matrix
+    free = np.delete(np.arange(len(dense)), fixed)
+    compact = families.compact_elastic(blocks, ids, w, fixed, ())
+    np.testing.assert_allclose(compact, lower(dense[np.ix_(free, free)], len(compact)))
+
+
 @pytest.mark.parametrize("below", [1e-20, -1e-20])
 def test_shift_near_zero_can_reach_a_negative_mode(below):
     result = lowest(-np.ones((1, 1)), np.ones((1, 1)), below=below)

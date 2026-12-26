@@ -294,12 +294,18 @@ class _Candidate:
         return residual, resolved, _readonly(fractions), _readonly(amplitude), local
 
 
-def _bands(state, zero, space, axis):
+def _bands(state, zero, space, axis, *, pair=None):
     base = state.model.base
     fixed, ties = families.constraints(base, state.case, space, omit_constant=bool(space.phase))
-    pair = None
     if axis is not None and space.phase and 2 * space.phase != state.model.repeats:
         pair = reflection.pair(space, axis, base._mesh.size, fixed, ties)
+    reuse = (
+        space.released
+        and pair is None
+        and space is zero.space
+        and state.model._linear is not None
+        and tangent_action.same_rule(state.model._projection, zero._projection)
+    )
     G, K = tangent_action.bands(
         zero._projection,
         zero.local,
@@ -315,12 +321,15 @@ def _bands(state, zero, space, axis):
         cache=zero._action,
         geometric=True,
         pair=pair,
+        current_only=bool(reuse),
     )
+    if reuse:
+        K = families.compact_elastic(state.model._linear, zero._indices, space.width, fixed, ties)
     return G, K, ties, pair
 
 
-def _family(state, zero, space, below, tol, max_iterations, starts, axis):
-    G, K, ties, pair = _bands(state, zero, space, axis)
+def _family(state, zero, space, below, tol, max_iterations, starts, axis, *, parity=None):
+    G, K, ties, pair = _bands(state, zero, space, axis, pair=parity)
     # Only identical angular spaces share a previous family. The
     # certificate is still checked against the complete new pencil.
     prior = starts.get(space)
@@ -342,6 +351,8 @@ def _family(state, zero, space, below, tol, max_iterations, starts, axis):
         if prior is not None:
             prior = replace(prior, vector=prior.vector / scaling)
     settings = dict(tolerance=min(1e-9, 0.1 * tol), max_iterations=max_iterations)
+    if space.released:
+        settings["probe"] = True
     if prior is None:
         mode = lowest(G, K, below=below, **settings)
     else:
@@ -357,6 +368,36 @@ def _family(state, zero, space, below, tol, max_iterations, starts, axis):
         b /= scaling
     scale = max(abs(mode.value), float(np.max(abs(G[0] / K[0]))))
     return _Candidate(space, mode, ties, a, b, scale, pair)
+
+
+def _periodic(state, zero, tol, max_iterations, starts, axis):
+    """A single symmetric strip admits two different spectra. Bound both."""
+    space = zero.space
+    if axis is None or state.model.repeats != 1:
+        return _family(state, zero, space, 0.0, tol, max_iterations, starts, axis)
+    halves = reflection.halves(
+        space, axis, zero.metric.free, projection=zero._projection, cache=zero._action
+    )
+    even = _family(state, zero, space, 0.0, tol, max_iterations, {}, axis, parity=halves[0])
+    odd = _family(
+        state, zero, space, even.mode.value, tol, max_iterations, {}, axis, parity=halves[1]
+    )
+    best = min((even, odd), key=lambda candidate: candidate.mode.value)
+    mode = replace(
+        best.mode,
+        vector=best.pair.expand(best.mode.vector),
+        bound=min(even.mode.bound, odd.mode.bound),
+        factorizations=even.mode.factorizations + odd.mode.factorizations,
+        products=even.mode.products + odd.mode.products,
+    )
+    return _Candidate(
+        space,
+        mode,
+        (),
+        best.pair.expand(best.a),
+        best.pair.expand(best.b),
+        max(even.scale, odd.scale),
+    )
 
 
 def _spaces(state, orders, angles):
@@ -390,7 +431,7 @@ def _direct(state, spaces, tol, max_iterations, limit, starts):
     zero._action = tangent_action.prepare(
         zero._projection, zero.local, zero.args, zero._temperature, 1, geometric=True
     )
-    winner = _family(state, zero, zero.space, 0.0, tol, max_iterations, starts, axis)
+    winner = _periodic(state, zero, tol, max_iterations, starts, axis)
     current = {zero.space: winner.mode}
     bound = winner.mode.bound
     products = winner.mode.products

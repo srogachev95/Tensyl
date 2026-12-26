@@ -96,6 +96,29 @@ def _largest(op, v, tolerance, max_iterations):
                 raise
 
 
+def _estimate(L, A):
+    """Suggest a shift by projecting L⁻¹ A L⁻ᵀ onto a short Lanczos sequence."""
+    op = _Shifted(L, A)
+    x = np.random.default_rng(37).standard_normal(L.shape[1])
+    v = x / np.linalg.norm(x)
+    previous = np.zeros_like(v)
+    size = min(len(v), 12)
+    T = np.zeros((size, size))
+    for i in range(size):
+        y = op.matvec(v) - previous
+        T[i, i] = v @ y
+        y -= T[i, i] * v
+        beta = np.linalg.norm(y)
+        if beta == 0 or i + 1 == size:
+            break
+        T[i, i + 1] = T[i + 1, i] = beta
+        previous, v = beta * v, y / beta
+    # This is only a starting guess. A missed mode must still fail the
+    # shifted Cholesky test, even for an exactly invariant starting space.
+    value = np.linalg.eigvalsh(T[: op.products, : op.products])[0]
+    return min(0.0, 1.02 * value), op.products
+
+
 def _lanczos(L, B, start, tolerance, max_iterations):
     n = L.shape[1]
     d = len(L) - 1
@@ -126,7 +149,7 @@ def _check(A, B, v, reference):
     return value, v / np.sqrt(norm), error / scale, error / metric
 
 
-def lowest(A, B, *, below, start=None, tolerance=1e-9, max_iterations=None) -> Lowest:
+def lowest(A, B, *, below, start=None, tolerance=1e-9, max_iterations=None, probe=False) -> Lowest:
     """Bound the minimum of A v = theta B v in lower-band storage.
 
     B must be positive on the free coordinates. A previous solution can
@@ -139,17 +162,20 @@ def lowest(A, B, *, below, start=None, tolerance=1e-9, max_iterations=None) -> L
     if not (np.isfinite(A).all() and np.isfinite(B).all() and np.isfinite(below)):
         raise ArithmeticError("Nonfinite band pencil or shift.")
     try:
-        cholesky_banded(B, lower=True, check_finite=False)
+        reference = cholesky_banded(B, lower=True, check_finite=False)
     except np.linalg.LinAlgError as exc:
         raise ArithmeticError("The reference stiffness must be positive definite.") from exc
     scale = float(np.max(abs(A[0] / B[0]))) or 1.0
     s = float(below)
+    products = 0
+    if probe and not s:
+        s, products = _estimate(reference, A)
+    del reference
     step = abs(s) * 0.02 if s else scale
     # A nearby shift or a failed certificate can be arbitrarily close
     # to zero. Leave enough room in the doubling search to reach the
     # scale of the pencil without widening the certificate itself.
     minimum_step = np.sqrt(np.finfo(float).eps) * scale
-    products = 0
     factors = 1
     for _ in range(5):
         s, L, cost = _below(A, B, s, max(step, minimum_step))

@@ -236,10 +236,12 @@ class TrialSpace(ModalCoordinates):
         self._projection = Projection(m, self.orders, self.phi, cutoff=cutoff, space=self.space)
         self._temperature = state.case.delta_temperature
         if linear:
-            raw = self._projection.residual(reference, self.args, self._temperature)
-            raw = raw + self._projection.product(
-                reference, self.local, base._args(state.case, 0.0), 0.0
-            )
+            raw = self._projection.initial_force(self.args, self._temperature, reference)
+            unloaded = base._args(state.case, 0.0)
+            if self.space.released:
+                raw += tangent_action.linear_product(self._projection, unloaded, self.local)
+            else:
+                raw += self._projection.product(reference, self.local, unloaded, 0.0)
         else:
             raw = self._projection.residual(self.local, self.args, self._temperature)
         self.raw = raw

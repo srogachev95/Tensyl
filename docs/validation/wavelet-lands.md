@@ -422,6 +422,31 @@ The new first load differs from the 192-element value by 0.068 kip.
 The checks at the strip center and 0.4 rad also passed. The band budget
 excludes the rest of the process memory.
 
+With a single strip there is no second sector to generate a partner.
+I split the full circle into two reflection parities and search **both**.
+The constant axial and radial terms belong to the even problem. Constant
+hoop motion belongs to the odd problem. The two free dimensions must add
+to the original count. If the minimum Rayleigh values are \(a_+, a_-\)
+and the tested lower shifts are \(b_+, b_-\), the lower shift for the
+whole circle is \(\min(b_+,b_-)\) and the first value is
+\(\min(a_+,a_-)\). The two minima need not come from the same parity.
+
+For a pair of reflected integration points, let \(D\) reverse the
+hoop components and the first angular derivatives. Each parity has
+physical variations \(v\) and \(\pm Dv\). Their combined quadratic work
+uses \(H_1+D^T H_2 D\), where each Hessian includes its own weight.
+An integration point on the mirror enters once. The full-circle tests
+compare the resulting actions on every free coordinate and check the
+first load against a dense calculation. A separate inertia count and
+mode comparison still use the whole circle.
+
+The sharp-strip search uses up to twelve Lanczos steps in the unloaded
+elastic metric to propose its first shift. A successful shifted Cholesky
+factorization must put the shift below the spectrum. If it fails, the
+search backs off. The final bound gets a fresh factorization and the
+residual uses the original pencil. The split full-circle comparison
+uses the same procedure.
+
 ### Where the extra slopes belong
 
 In the [linear shell energy](../theory/shell-energy.md) a bonded

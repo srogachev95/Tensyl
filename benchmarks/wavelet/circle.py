@@ -17,10 +17,10 @@ from tensyl.shells.element.mesh import hermite_basis
 from tensyl.shells.solve.lowest import lowest
 from tensyl.shells.solve.spectrum import through_gap
 from tensyl.shells.system import families
-from tensyl.shells.system.compact import Fit, parent
+from tensyl.shells.system.compact import parent
 
 from .cluster import overlap
-from .integration import INCREMENT, drawing
+from .integration import COARSE, INCREMENT, drawing
 from .pencil import FORCE, Barrel, Case, apply_band, factor
 from .study import emit
 
@@ -177,7 +177,7 @@ def split(case, widths, degrees, *, angle=0.0, extra=0, gap=None):
         group = through_gap(G, K, gap)
         vectors = np.where(ids < 0, 0, group.vectors[:-1, ids])
         return arcs, group, vectors
-    mode = lowest(G, K, below=0.0)
+    mode = lowest(G, K, below=0.0, probe=True)
     if not mode.bound < mode.value < 0:
         raise ArithmeticError("Missing full-circle first-load bracket.")
     scale = radius * TAU / 1000
@@ -201,10 +201,10 @@ def split(case, widths, degrees, *, angle=0.0, extra=0, gap=None):
     )
 
 
-def common(case, widths, order, *, angle=0.0, gap=None):
+def common(case, widths, order, *, angle=0.0, gap=None, fit=COARSE):
     start = perf_counter()
     base = cylinder(case, widths, angle)
-    model = base.fourier(range(order + 1), enrichment=Fit())
+    model = base.fourier(range(order + 1), enrichment=fit)
     if model.repeats != 1:
         raise ValueError("Use one named land per physical strip.")
     estimate = families.direct_bytes(model, {0: model.orders})
@@ -241,12 +241,14 @@ def common(case, widths, order, *, angle=0.0, gap=None):
     )
 
 
-def measure(name, method, elements=24, angle=0.0):
+def measure(name, method, elements=24, angle=0.0, *, fit=COARSE):
     start = perf_counter()
     case = Case(elements=elements)
     try:
-        fn = common if isinstance(method, int) else split
-        data = fn(case, WIDTHS[name], method, angle=angle)
+        if isinstance(method, int):
+            data = common(case, WIDTHS[name], method, angle=angle, fit=fit)
+        else:
+            data = split(case, WIDTHS[name], method, angle=angle)
     except (ArithmeticError, RuntimeError, MemoryError, ValueError, np.linalg.LinAlgError) as exc:
         data = dict(status="unresolved", diagnostic=str(exc))
     return dict(
@@ -259,12 +261,12 @@ def measure(name, method, elements=24, angle=0.0):
     )
 
 
-def compare(name, gap_kip, degrees=(6, 14), order=24, *, elements=24, angle=0.0):
+def compare(name, gap_kip, degrees=(6, 14), order=24, *, elements=24, angle=0.0, fit=COARSE):
     case = Case(elements=elements)
     widths = WIDTHS[name]
     gap = gap_kip / 1000
     arcs, ref, split_modes = split(case, widths, degrees, gap=gap, angle=angle)
-    mesh, group = common(case, widths, order, gap=gap, angle=angle)
+    mesh, group = common(case, widths, order, gap=gap, angle=angle, fit=fit)
     if not group.count or group.count != len(ref.values) - 1:
         raise ArithmeticError(
             f"Real counts differ or vanish at {group.count} and {len(ref.values) - 1}."
