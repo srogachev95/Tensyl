@@ -852,3 +852,57 @@ def test_angular_limit_keeps_the_rejected_field_before_local_retry(study, monkey
     assert new.factor and new.accepted["fit"] == initial.next_trial["fit"]
     assert max(r["order"] for r in new.history) == 18
     assert sum(r["reused"] for r in new.history) == 7
+
+
+def test_proportional_compression_repeats_every_decision_without_crossing_drawings(study):
+    from dataclasses import replace
+
+    from tensyl import Accuracy, Probe
+    from tensyl.shells.analysis.linear_sweep import compression
+
+    opts = dict(
+        start=6,
+        max_splits=2,
+        max_degree=6,
+        max_solves=14,
+        fit=study.Fit(stock=4, panel=4, reflect=True),
+        probes={
+            "panel": Probe("wall", "N11", u=0.5, theta=0.4, region="acreage"),
+            "axial": Probe("wall", "axial", u=1, theta=0.0),
+        },
+        accuracy=Accuracy(max_order=18, guard=1, stability=0.5, output=0.5, force=0.1),
+        section=("wall", 0.5),
+    )
+    first = study.INCREMENT
+    second = replace(first, name="second", axial_force=-2.68e6)
+    base = study.drawing(study.Case(elements=2))
+    result = compression(base, [first, second, first], **opts)
+    a, b, c = result.readings
+    assert a == c and len(result.reference.history) == 14
+    assert b.factor == pytest.approx(a.factor / 2.68)
+    assert a.pickup == b.pickup
+    fresh = compression(study.drawing(study.Case(elements=2)), [second], **opts)
+    (control,) = fresh.readings
+    assert b.factor == pytest.approx(control.factor, rel=1e-9)
+    assert b.interval == pytest.approx(control.interval, rel=1e-9)
+    assert b.values == pytest.approx(control.values, rel=1e-9)
+    assert b.start == pytest.approx(-second.axial_force)
+    assert b.total == pytest.approx(control.total)
+    assert b.support == pytest.approx(control.support, abs=1e-5)
+    altered = compression(study.drawing(study.Case(elements=2, width=3.0)), [second], **opts)
+    assert altered.readings[0].factor != pytest.approx(control.factor)
+    partial = compression(base, [first, second], **dict(opts, max_solves=1))
+    for item in partial.readings:
+        assert item.factor is None and item.reason == "solve_limit" and item.interval is None
+    for change in (
+        {"pressure": 1.0},
+        {"delta_temperature": 1},
+        {"axial_force": 1e5},
+        {"caps": False},
+    ):
+        with pytest.raises(ValueError, match="compressive"):
+            compression(base, [first, replace(second, **change)], **opts)
+    with pytest.raises(ValueError, match="probes"):
+        compression(
+            base, [first], **dict(opts, probes={"strain": Probe("wall", "strain11", u=0.5)})
+        )

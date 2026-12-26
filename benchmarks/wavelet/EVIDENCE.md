@@ -1048,6 +1048,41 @@ differences were 0.00654% on 24 elements and 0.00972% on 48. The largest
 midspan force error among the seven fell below 0.000086 kip. None of
 these checks bounds the change on a finer meridian.
 
+### Can the same drawing carry several compression cases?
+
+On a fixed drawing, four proportional compression cases needed 14
+solves together against 56 separately. The [comparison](batch.py)
+applied balanced pairs of 1,000, 2,000, 2,680 and 3,000 kip to each
+inward Design 1 drawing. Each group ran the complete length, order,
+degree and reach checks. Each separate calculation started again from
+the drawing. All 16 decisions agreed, including the change from
+0.300 to 0.325 in at 2,680 kip. The largest relative difference
+in a multiplier was below 9 × 10⁻¹³. Both bounds, pickup, two
+axial force readings, section totals and reactions also agreed.
+
+| Width, in | Gauge, in | First load, kip | Four separate searches, s | Shared search, s |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 0.300 | 2,671.858 | 33.72 | 8.27 |
+| 4 | 0.325 | 2,692.330 | 32.88 | 8.27 |
+| 2 | 0.325 | 2,934.685 | 42.24 | 11.60 |
+| 6 | 0.325 | 2,427.793 | 41.70 | 9.56 |
+
+The [raw comparisons](results/fold/batch.jsonl) total 150.54 and
+37.70 seconds. These are single traversals, with some tests running
+concurrently. Repeat the timing on an idle host before applying the
+speed rule. Each change of gauge or width started a fresh group.
+No comparison reuses a factor on a different section.
+
+The [internal sweep](../../src/tensyl/shells/analysis/linear_sweep.py)
+takes the first case as the reference increment. For a positive load
+ratio α, the linear displacement, resultants and geometric stiffness
+scale by α. Both bounds of the first multiplier divide by α. Pickup
+and the relative tests are unchanged. A budget stop leaves every case
+unresolved. Require identical end conditions, fixed displacement or
+resultant probes and compression alone. This argument does not apply
+to a pressure preload, imposed strain, thermal history or change of
+drawing. The next comparisons still need independent mode groups.
+
 ## Does residual work pick a useful group?
 
 The [small-mesh test](results/separated/mark.jsonl) starts at order
@@ -1426,6 +1461,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.runout
 uv run --locked --extra solver python -m benchmarks.wavelet.polar
+uv run --locked --extra solver python -m benchmarks.wavelet.batch
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum
 uv run --locked --extra solver python -m benchmarks.wavelet.outward
