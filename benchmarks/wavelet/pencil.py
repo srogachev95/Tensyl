@@ -244,7 +244,7 @@ def modes(K, G, count=1):
 
 
 class Family:
-    def __init__(self, barrel, space, k, theta, weights):
+    def __init__(self, barrel, space, k, theta, weights, *, jets=False):
         self.k, self.theta, self.weights = k, theta, weights
         self.barrel, self.space = barrel, space
         a = raw(theta, barrel.edge, k, space)
@@ -255,7 +255,15 @@ class Family:
             m = len(range(-space.order + k, space.order + 1, 6))
             self.projection = ((a[:, 0, :m].conj().T * weights) @ a[:, 0, m:]).real
             self._subtract(a)
-        self.change, self.condition = orthogonalize(a, weights)
+        if jets:
+            if space.kind != "split":
+                raise ValueError("Use the derivative metric only on the split reference.")
+            # Keep the column order. The constant stays first, and neither
+            # released slope can enter any preceding smooth column.
+            stacked = a.transpose(1, 0, 2).reshape(-1, 1, a.shape[-1])
+            self.change, self.condition = orthogonalize(stacked, np.tile(weights, 3))
+        else:
+            self.change, self.condition = orthogonalize(a, weights)
         self.phi = a @ self.change
         w = self.width = self.phi.shape[-1]
         fixed = np.zeros((barrel.ne + 1, 6, w), bool)

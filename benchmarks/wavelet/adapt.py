@@ -42,11 +42,11 @@ def _readings(family, q):
     )
 
 
-def solve(barrel: Barrel, space: Space, *, extra=0, count=1):
+def solve(barrel: Barrel, space: Space, *, extra=0, count=1, jets=False):
     """Full end-to-end solution, retaining vectors for testing off the mesh."""
     start = perf_counter()
     theta, w = quadrature(space, barrel.edge, extra)
-    families = [Family(barrel, space, k, theta, w) for k in range(4)]
+    families = [Family(barrel, space, k, theta, w, jets=jets) for k in range(4)]
     zero = families[0]
     q, balance = zero.equilibrium()
     stress = barrel.stress(q, zero.phi, theta)

@@ -330,3 +330,25 @@ def test_continuous_reservation_preserves_first_twenty_inputs(lab):
     assert len(rows) == 30
     assert rows == [json.loads(line) for line in current]
     assert [r["name"] for r in rows[20:]] == [f"continuous-{i:02d}" for i in range(1, 11)]
+
+
+def test_split_derivative_metric_preserves_loaded_and_constrained_columns(lab):
+    from benchmarks.wavelet.rechecks import NARROW
+
+    bar = lab.Barrel(NARROW)
+    space = lab.Space("split", degrees=(6, 14))
+    a = lab.solve(bar, space)
+    b = lab.solve(bar, space, jets=True)
+    theta, _ = lab.quadrature(lab.CHECK, bar.edge, extra=5)
+    for f, g in zip(a.families, b.families, strict=True):
+        change = np.linalg.solve(f.change, g.change)
+        np.testing.assert_allclose(f.at(theta) @ change, g.at(theta), rtol=1e-8, atol=1e-8)
+        np.testing.assert_allclose(change[-2:, :-2], 0, atol=1e-14)
+        if f.k == 0:
+            np.testing.assert_allclose(change[:, 0], np.eye(len(change))[:, 0], atol=1e-13)
+    np.testing.assert_allclose(a.loads, b.loads, rtol=1e-6)
+    assert b.metrics["reaction_kip"] == pytest.approx(1000.0, abs=1e-6)
+    assert b.metrics["section_kip"] == pytest.approx(-1000.0, abs=0.001)
+    assert b.metrics["pickup"] == pytest.approx(a.metrics["pickup"], rel=1e-8)
+    with pytest.raises(ValueError, match="split reference"):
+        lab.solve(bar, lab.EDGE, jets=True)

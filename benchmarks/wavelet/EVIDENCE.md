@@ -198,6 +198,32 @@ slopes at the edge. It has yet to establish the same admissible trace
 and complete mode group as the sharp trial. Keep the failed split
 reference in the count. The individual rows are in `circle.jsonl`.
 
+#### Repeat the failed factorizations in the same polynomial space
+
+For the narrow strip I changed the scalar product used by QR. Stack the
+sampled value, first derivative and second derivative with respect to
+angle. Multiply all three by the same square root quadrature weights.
+This gives a large norm to a column with a large curvature on a short
+interval. The triangular change of basis keeps the constant first and
+the two independent in-plane slopes last. The end translation, loads,
+constrained span and physical energy are unchanged. The regression
+test evaluates all three fields on points outside the fitting rule.
+
+The [repeat runs](results/assembly/conditioned.jsonl) retain the failed
+degrees and quadrature settings. At split 12/36 with eight extra points
+the first load is 686.145074 kip. Sixteen extra points give the same
+six decimals. Split 14/40 with twelve extra points gives 686.145000 kip.
+The largest difference from the original split 10/28 is 0.000026%.
+At 689.784884 kip all four runs give counts 1, 1, 2 and 2. With conjugate
+phases these give nine real directions. The least squared radial cosine
+exceeds 0.99999999999 and each phase has a witness above the gap.
+The maximum relative eigenpair residual is below 3.3 × 10⁻⁹.
+
+This resolves the high-degree angular comparison on the last drawing.
+The original batch still has 69 passes in 70 attempts. With the separate
+repeat all 70 have a high-degree load comparison. An independent physical
+check of the shell assumptions remains a separate question.
+
 ### Two changes of governing family
 
 The first two rows below are the individual shape misses. For each
@@ -679,7 +705,7 @@ for suite in production references gap verification cylinder localized bond sele
 do
     uv run --locked --extra solver python -m "benchmarks.wavelet.$suite"
 done
-for suite in narrow refine sections budget circle
+for suite in narrow conditioned refine sections budget circle
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
