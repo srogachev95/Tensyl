@@ -219,3 +219,22 @@ def test_local_reference_has_one_loaded_translation(lab):
     result = local_solve(m)
     assert result["reaction_kip"] == pytest.approx(1000.0)
     assert result["kip"] == pytest.approx(2942.749, abs=0.002)
+
+
+def test_incomplete_reference_stays_in_the_denominator(lab):
+    from benchmarks.wavelet.score import key, paired, summary
+
+    a = dict(side="inward", design=1, width=4.0, thickness=0.3, eccentricity=0)
+    b = dict(a, thickness=0.325)
+    expected = {key(a), key(b)}
+    completed = dict(a, error_pct=0.002, radial_mac=0.97)
+    failed = dict(b, status="unresolved")
+    result = summary([completed, failed], expected)
+    assert result["drawings"] == 2 and result["unresolved"] == 1
+    assert result["loads"] == 1 and result["shapes"] == 0
+    for invalid in ([completed], [completed, completed]):
+        with pytest.raises(ValueError, match="drawing"):
+            summary(invalid, expected)
+    times = dict(unresolved=0, warm=[0.2, 0.5, 0.1], median_s=0.2)
+    assert paired(times, times) == (1, 1, 1)
+    assert paired(times, dict(times, unresolved=1)) is None

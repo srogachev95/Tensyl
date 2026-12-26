@@ -132,6 +132,42 @@ lbf in/in for a moment. The largest load difference was 0.249 kip.
 The absolute outward result near 3,905 kip remains open against the
 4,077 kip smeared STAGS model. Keep the 3,329 kip detailed model separate.
 
+## Time and memory on the nominal pair
+
+The common order-36 calculation missed the 200 ms target on both
+drawings. The search alone cost a median 711 ms inward and 705 ms
+outward. Preload took about 128 ms and preparation and recovery about
+2 ms each. I would investigate the cost of the paired real phases
+before spending time on the detail selector.
+
+| Trial | Ribs | Fresh process (ms) | Warm median (ms) | Warm 95th percentile (ms) | Fresh peak (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Common 36 | Inward | 1,209 | 842 | 930 | 580 |
+| Split 6/14 | Inward | 279 | 133 | 157 | 249 |
+| Split 8/20 | Inward | 413 | 270 | 290 | 325 |
+| Common 36 | Outward | 1,055 | 838 | 938 | 581 |
+| Split 6/14 | Outward | 280 | 138 | 159 | 249 |
+| Split 8/20 | Outward | 426 | 279 | 298 | 325 |
+
+![On both nominal drawings the common solver used the most time and memory. The load differences were all below six parts per million.](nominal.svg)
+
+Revision `13f7dd1` ran one thread with the Numba disk cache retained.
+Each fresh process started its timer after imports. In one shared
+process I discarded one warmup per trial and rotated all six trials
+through 20 passes. Each run includes preparation, linear equilibrium,
+section readings and all phases at 24 elements. All completed. The
+warm memory record is the high-water mark of the shared process, so
+the table uses fresh processes for memory.
+
+The common-to-split 6/14 median time ratios were 6.31 inward and
+6.09 outward. Resampling the 20 paired passes together 10,000 times
+gave 95% percentile intervals of 6.19–6.36 and 6.03–6.16. These
+timings compare fixed calculations. The split benchmark uses mirror
+symmetry and its own section recovery. The common solver also checks
+the full-circle residual. Neither timing includes adaptive selection,
+the independent mesh checks or export. The 6/14 split loses accuracy
+on other drawings. No timing here qualifies a default.
+
 ## What remains experimental
 
 The runout, short pad and partial wide strip in `localized.jsonl`
@@ -191,7 +227,11 @@ for suite in narrow refine sections budget
 do
     uv run --locked --extra solver python -m benchmarks.wavelet.rechecks "$suite"
 done
+uv run --locked --extra solver python -m benchmarks.wavelet.timing
+uv run --locked --extra solver python -m benchmarks.wavelet.score
+uv run --locked --extra solver python -m benchmarks.wavelet.cost
 ```
 
 `rechecks refine` reads the archived 70 rows. Pass `--sweep FILE`
 to use a new run. The untrimmed estimate is a historical failure.
+`score` and `cost` read the archived rows. The latter redraws the SVG.

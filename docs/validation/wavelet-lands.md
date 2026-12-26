@@ -456,8 +456,12 @@ comparison with 4,077 kip for smeared STAGS and 3,329 kip for the
 detailed drawing remains open. These loads compare models and cannot
 establish an allowable.
 
-The trial remains experimental. A faster checked answer from selective
-wavelets has yet to be demonstrated. The fixed calculation, the details
+The trial remains experimental. Over 20 interleaved warm passes on an
+M5 Pro using one thread, the median fixed calculation took 842 ms
+inward and 838 ms outward. Split 6/14 took 133 and 138 ms on those
+drawings. Neither timing includes independent mesh checks. A faster
+checked answer from selective wavelets has yet to be demonstrated.
+The fixed calculation, the details
 on partial strips and the unresolved comparisons have separate records
 in `benchmarks/wavelet/EVIDENCE.md`.
 
