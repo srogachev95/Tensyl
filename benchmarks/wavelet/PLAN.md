@@ -541,7 +541,10 @@ where the numerical answer has settled.
   a partly filled tank and a common dome. Check reaction balance and the
   work of the moving pressure surface and liquid level. Repeat eligible
   cases through shared nodes and explicit rings. Include a rigid coordinate
-  that carries zero reaction.
+  that carries zero reaction. The [finite pressure tests](EVIDENCE.md#does-the-cap-carry-the-pressure-on-its-deformed-area)
+  compare the actual skin and cap work against the pressure potential
+  under both signs, with and without torque. The liquid and common
+  dome still need the same checks with the finite strip.
 - [ ] Freeze the space during a Newton correction and a stability bracket.
   If the guard fails, transfer and re-equilibrate at both ends, recheck
   the signs and rebuild the bracket. Exercise a fold with arc length and a

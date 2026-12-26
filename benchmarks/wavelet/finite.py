@@ -2,8 +2,8 @@
 
 Use the regular cylinder residual and add the change in the full section's
 energy over each half land. Differentiate the radial lift at the edge before
-integrating it into the land. Restrict the trial to ring actions and
-uniform temperature so no work on an offset pressure face is omitted.
+integrating it into the land. Apply uniform pressure to the deformed
+datum and its two planar caps. An offset face needs its own normal work.
 """
 
 from dataclasses import dataclass
@@ -30,10 +30,10 @@ def _operators(space, side, edge, radius):
     return bond.traces(columns, panel, stock, radius).reshape(len(columns), 32).T
 
 
-def _work(field, reference, section, thermal):
+def _work(field, reference, section, thermal, pressure):
     force = np.empty(18)
     tangent = np.empty((18, 18))
-    energy.hessian(field, reference, section, thermal, np.zeros(2), force, tangent)
+    energy.hessian(field, reference, section, thermal, pressure, force, tangent)
     return force, tangent
 
 
@@ -46,7 +46,7 @@ class _Half:
     weights: np.ndarray
     length: float
 
-    def accumulate(self, q, local, reference, section, thermal, t, shape, F, K):
+    def accumulate(self, q, local, reference, section, thermal, pressure, t, shape, F, K):
         M = self.mapping
         state = (M @ q).reshape(4, 8)
         value, jac, second = bond.derivatives(state, reference[0], self.length, t)
@@ -58,10 +58,10 @@ class _Half:
             J = jac[j] @ M
             for A, B, w in zip(T, self.extension[j], self.weights[j], strict=True):
                 raw = A @ q
-                g0, H0 = _work(raw, reference, section, thermal)
+                g0, H0 = _work(raw, reference, section, thermal, pressure)
                 field = raw.copy()
                 field[1::3] += B @ value[j]
-                g, H = _work(field, reference, section, thermal)
+                g, H = _work(field, reference, section, thermal, pressure)
                 P = A.copy()
                 P[1::3] += B @ J
                 r += w * (B.T @ g[1::3])
@@ -97,11 +97,13 @@ class Cylinder:
             or model.enrichment.details
             or case.loads
             or case.stage_inputs
-            or case.pressure
+            or (case.pressure and model.base.assembly.pressure_offset)
             or case.pressure_gradient
             or model.pattern_loads
         ):
-            raise ValueError("Use one plain sharp strip with uniform temperature and ring loads.")
+            raise ValueError(
+                "Use one plain sharp strip, ring loads and uniform temperature or datum pressure."
+            )
         part = next(iter(model.regions.values()))
         if part.count != model.repeats:
             raise ValueError("Keep exactly one strip per sector.")
@@ -145,6 +147,7 @@ class Cylinder:
                     self.ref,
                     self.section,
                     self.thermal * dt,
+                    np.array([fraction * self.case.pressure, 0.0]),
                     self.t,
                     self.mesh.shape[e],
                     F,

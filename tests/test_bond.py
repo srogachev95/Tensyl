@@ -188,7 +188,7 @@ def test_equilibrium_and_assembled_tangent(monkeypatch):
     product = multiply(equilibrium.tangent, direction)
     assert np.linalg.norm(product - expected) < 1e-7 * np.linalg.norm(product)
     with pytest.raises(ValueError, match="plain sharp"):
-        finite.Cylinder(model, replace(case, pressure=1.0))
+        finite.Cylinder(model, replace(case, pressure_gradient=1.0))
     with pytest.raises(ValueError, match="linear geometry"):
         model.solve(case)
 
@@ -274,3 +274,44 @@ def test_jump_balances_the_signed_force_on_a_loaded_edge(monkeypatch):
         for edge in trial["readings"]:
             assert edge["imbalance"] < 0.17
             assert edge["couple"] < 0.00014
+
+
+@pytest.mark.parametrize("pressure", [-2e4, 1e5])
+def test_deformed_cap_thrust_and_skin_work(monkeypatch, pressure):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    study = import_module("benchmarks.wavelet.pressure")
+    row = study.compare(pressure, 4, 6, 4)
+    assert row["area"][0] == pytest.approx(np.pi, abs=1e-12)
+    assert (row["area"][1] - np.pi) * pressure > 0
+    assert row["extension"] * pressure > 0
+    assert abs(row["start"]) < 1e-4
+    assert row["relative"] < 1e-8
+    assert row["work"] == pytest.approx(row["cap_thrust"] + row["skin_work"], rel=1e-8)
+
+
+def test_pressure_tangent_includes_the_moving_normal_and_land_lift(monkeypatch):
+    from dataclasses import replace
+
+    import tensyl as ts
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    study = import_module("benchmarks.wavelet.pressure")
+    model = study.specimen("twist", 2, 6, 12, 4)
+    p = ts.Case("pressure", pressure=1e5, caps=True)
+    system = study.Cylinder(model, p)
+    other = study.Cylinder(model, replace(p, pressure=0.0))
+    band = system.layout.band
+    rng = np.random.default_rng(84893)
+    q, v, d = rng.normal(size=(3, band.size))
+    for x in (q, v, d):
+        x[band.fixed] = 0
+    q *= 1e-3
+    delta = other.assemble(q, 1.0)[1] - system.assemble(q, 1.0)[1]
+    tangent = 2 * np.pi * np.einsum("ei,eij,ej", v[band.indices], delta, d[band.indices])
+
+    def variation(h):
+        skin, caps, _ = study.surface(system, q + h * d, v)
+        return p.pressure * (skin + caps)
+
+    for h in (1e-6, 1e-7):
+        assert tangent == pytest.approx((variation(h) - variation(-h)) / (2 * h), rel=1e-7)

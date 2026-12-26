@@ -1242,6 +1242,48 @@ at orders 36 and 48. The largest remaining loaded-edge imbalance
 was centered 213 mm from the clamp on both meshes. The unloaded edge
 balanced to 0.083 N/m. The regression reverses the load as well.
 
+## Does the cap carry the pressure on its deformed area?
+
+For the [finite cylinder](finite.py) I applied uniform pressure to
+the datum, including both planar caps. Over each half land I integrated
+the change in pressure potential when the bond correction moves the
+surface. Include the variation of the normal and the second derivative
+of the correction in the tangent. The start stays clamped. The loaded
+cut can expand around the hoop and translate axially as a plane.
+
+To check that potential I [integrated the work directly](pressure.py).
+Use the cross product of the two deformed surface tangents for the skin
+and the signed planar area integral around each cut for the caps.
+A random admissible variation has one metre of uniform axial motion
+at the free end. Summing the work on the three surfaces must reproduce
+the pressure part of the residual applied to that variation.
+
+| Pressure, kPa | End area, m² | Cap thrust, N | Change in length, mm |
+| ---: | ---: | ---: | ---: |
+| −20 | 3.141280 | −62,825.59 | −0.042426 |
+| +100 | 3.143138 | +314,313.83 | +0.211961 |
+
+The table uses 32 elements, order 36 and degree 8. At +100 kPa
+the undeformed area would give +314,159.27 N. The axial reaction
+at the start stayed below 0.000001 N. Pressure acts on the whole
+closed surface. The thrust on a single cap is an internal transfer.
+
+The first integration check used twelve points on each piece in
+both directions. At order 36 the difference was 1.09 × 10⁻⁵ of
+the cap work. Increasing the independent rule to 18 points along
+the length and 48 around each piece brought the largest difference
+below 3 × 10⁻¹⁰. I kept [both readings](results/finite/pressure.jsonl)
+and repeated the finest solve with twice the meridian quadrature.
+On eight elements I compared one and four pressure increments
+and added 90 kN m of torque in a separate trial for each sign.
+
+The [mixed tangent test](../../tests/test_bond.py) uses a perturbed
+state to exercise the nonlinear lift. At six meridian points the
+difference from the derivative of direct surface work was 2.4 × 10⁻⁶
+relative. At twelve points it fell below 10⁻⁷ for both steps tested.
+The finite strip reference still excludes offsets of the pressure
+face and gradients. These equilibria give no external pressure limit.
+
 ## Should the polynomials follow a taper?
 
 On the ellipsoid, fixing the angular interval at its midlength position
@@ -1487,6 +1529,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.seam_load
 uv run --locked --extra solver python -m benchmarks.wavelet.moving
 uv run --locked --extra solver python -m benchmarks.wavelet.runout
 uv run --locked --extra solver python -m benchmarks.wavelet.polar
+uv run --locked --extra solver python -m benchmarks.wavelet.pressure
 uv run --locked --extra solver python -m benchmarks.wavelet.batch
 uv run --locked --extra solver python -m benchmarks.wavelet.spatial_check
 uv run --locked --extra solver python -m benchmarks.wavelet.datum

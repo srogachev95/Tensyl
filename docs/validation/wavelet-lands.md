@@ -576,6 +576,24 @@ point value at a singular end or bound on the first unstable mode.
 See `benchmarks/wavelet/finite.py` and `benchmarks/wavelet/seam.py`
 for the reference calculation.
 
+### Does the loaded cut see its current area?
+
+I put +100 kPa on the same six-land cylinder with the 2 mm offset
+and pressure acting on the datum. The clamped end kept its original
+radius. The free cut expanded from an area of π m² to 3.143138 m².
+Its cap carried +314,313.83 N. At −20 kPa the cap carried
+−62,825.59 N and the cylinder shortened by 0.042426 mm.
+Pressure is positive from inside. On this closed surface the two
+caps and the wall together exert zero net axial force.
+
+The [pressure potential](../theory/shell-energy.md) accounts for
+the moving caps. Independently integrating normal virtual motion
+on the wall and both caps gave the same work to within three parts
+in ten billion of the free cap work. See
+`benchmarks/wavelet/pressure.py` for the two integration rules,
+the pressure reversal and the combined torque and pressure tests.
+This comparison applies to the finite cylinder reference only.
+
 ### When several edge angles almost coincide
 
 On a curved generator a fixed physical width can put the edge angles
