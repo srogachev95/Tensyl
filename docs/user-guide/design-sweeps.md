@@ -176,7 +176,10 @@ to repeat the same design IDs on another worker. The range includes
 `start` and excludes `stop`. In a plain shell sweep, `size` limits the
 number of design and case pairs per chunk. Both `chunks` and `solve`
 default to 1,024 pairs. The final chunk can be shorter. Changing the
-number of rows does not require recompiling the solver.
+number of rows does not require recompiling the solver. Tensyl sums the
+strip contributions to stiffness and thermal load in the same order
+for a single design and a batch. The regression compares the reported
+values bit for bit at chunk sizes 1, 7 and 64 on the same host.
 
 With explicit rings, patterned walls or any ring load, including order
 zero, `size` counts designs. Each design keeps all its cases together.

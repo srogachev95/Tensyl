@@ -418,10 +418,15 @@ expected = solve(1)
 numba.set_num_threads(int(sys.argv[1]))
 for size in (1, 7, 64):
     table = solve(size)
-    assert table.equals(expected)
+    assert table.equals(expected), (size, {
+        name: next(((i, a, b) for i, (a, b) in enumerate(zip(table[name], expected[name]))
+                    if a != b), None)
+        for name in table.columns if not table[name].equals(expected[name])
+    })
     for name, dtype in table.schema.items():
         if dtype.is_float():
-            assert table[name].to_numpy().tobytes() == expected[name].to_numpy().tobytes()
+            actual = table[name].to_numpy().tobytes()
+            assert actual == expected[name].to_numpy().tobytes(), (size, name)
 """
     subprocess.run(
         [sys.executable, "-c", script, str(threads)],
