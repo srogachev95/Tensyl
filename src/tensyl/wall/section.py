@@ -135,6 +135,13 @@ class Section:
 def _solve(matrix, rhs):
     n = matrix.shape[-1]
     batches = matrix.shape[:-2]
+    if batches:
+        valid = np.isfinite(matrix).all(axis=(-2, -1))
+        if not valid.all():
+            answer = np.full_like(rhs, np.nan)
+            if valid.any():
+                answer[valid] = _solve(matrix[valid], rhs[valid])
+            return answer
     try:
         scale = np.sqrt(np.abs(matrix.diagonal(axis1=-2, axis2=-1)))
         if np.any(scale == 0) or np.any(

@@ -1,9 +1,13 @@
 """Integrate the same strips for stiffness, expansion and stress recovery."""
 
 from collections import Counter
+from collections.abc import Mapping
+from copy import copy
 from dataclasses import dataclass, replace
 from functools import cached_property
 from math import cos, pi, sin, sqrt
+from types import MappingProxyType
+from typing import NamedTuple
 
 import numpy as np
 
@@ -84,11 +88,11 @@ def _strips(i, layer, lo, hi):
             rib,
             lo,
             hi,
-            rib.width / rib.pitch,
+            np.divide(rib.width, rib.pitch),
             E * np.outer(axis, axis),
             alpha,
             G * np.outer([c, s], [c, s]),
-            GJ / rib.pitch,
+            np.divide(GJ, rib.pitch),
             twist,
         )
 
@@ -108,6 +112,13 @@ def _names(layers):
         used[p.name] += 1
         key = p.name if counts[p.name] == 1 else f"{p.name}_{used[p.name]}"
         yield p, {f: f"{key}_{f}" for f in fields}
+
+
+class WallDerivative(NamedTuple):
+    abd: np.ndarray
+    areal_mass: float | None
+    thermal: np.ndarray | None
+    faces: np.ndarray
 
 
 class Wall(Section):
@@ -130,25 +141,135 @@ class Wall(Section):
                 raise ValueError("The skin needs contiguous sheets. Choose inner, middle or outer.")
         elif datum not in ("inner", "middle", "outer"):
             raise ValueError("Choose skin, inner, middle or outer.")
-        self.__dict__.update(layers=layers, datum=datum, offset=dimension(offset), shape=())
+        self.__dict__.update(layers=layers, datum=datum, offset=dimension(offset))
         dims = {"offset": self.offset}
         for p, fields in _names(layers):
             for field, key in fields.items():
                 if key in dims:
                     raise ValueError(f"Duplicate dimension {key}. Rename one layer or rib.")
-                v = getattr(p, field)
-                if not np.isfinite(v) or (v < 0 if field == "GJ" else v <= 0):
-                    raise ValueError(f"Invalid dimension {key}.")
-                dims[key] = v
-            if isinstance(p, Rib) and p.width >= p.pitch:
-                raise ValueError(f"{fields['width']} must be smaller than its pitch.")
-        if not np.isfinite(self.offset):
-            raise ValueError("offset must be finite.")
-        self.__dict__["dimensions"] = dims
+                dims[key] = getattr(p, field)
+        shape = np.broadcast_shapes(*(np.shape(v) for v in dims.values()))
+        self.__dict__.update(shape=shape, dimensions=MappingProxyType(dims))
+        if not shape:
+            for reason, bad in self._issues():
+                if bad:
+                    raise ValueError(reason)
+
+    dimensions: Mapping[str, Dimension]
+
+    def _issues(self):
+        for key, value in self.dimensions.items():
+            yield key + "_nonfinite", ~np.isfinite(value)
+            if key.endswith("_GJ"):
+                yield key + "_negative", value < 0
+            elif key != "offset":
+                yield key + "_nonpositive", value <= 0
+        for p, fields in _names(self.layers):
+            if isinstance(p, Rib):
+                yield fields["width"] + "_not_below_pitch", p.width >= p.pitch
+
+    @cached_property
+    def valid(self):
+        good = np.ones(self.shape, dtype=bool)
+        for _, bad in self._issues():
+            good &= np.logical_not(bad)
+        return readonly(good)
+
+    @cached_property
+    def diagnostic(self):
+        reason = np.full(self.shape, "", dtype=object)
+        for key, bad in self._issues():
+            reason[(reason == "") & bad] = key
+        return readonly(reason)
+
+    def _result(self, value):
+        if not self.shape:
+            return value
+        result = np.broadcast_to(value, self.shape)
+        if not self.valid.all():
+            result = np.where(self.valid, result, np.nan)
+        return readonly(result)
+
+    def _rebuild(self, dims, *, complex_step=False):
+        names = iter(_names(self.layers))
+
+        def values():
+            _, fields = next(names)
+            return {key: dims[name] for key, name in fields.items()}
+
+        def update(part, changes):
+            if complex_step:
+                clone = copy(part)
+                clone.__dict__.update(changes)
+                return clone
+            if isinstance(part, Grid):
+                return Grid(changes["height"], part.material, *changes["ribs"], name=part.name)
+            return replace(part, **changes)
+
+        stack = []
+        for layer in self.layers:
+            changes = values()
+            if isinstance(layer, Grid):
+                changes["ribs"] = tuple(update(r, values()) for r in layer.ribs)
+            stack.append(update(layer, changes))
+        layers = tuple(stack)
+        if not complex_step:
+            return Wall(*layers, datum=self.datum, offset=dims["offset"])
+        trial = object.__new__(Wall)
+        trial.__dict__.update(
+            layers=layers,
+            datum=self.datum,
+            offset=dims["offset"],
+            shape=dims["offset"].shape,
+            valid=np.ones(dims["offset"].shape, dtype=bool),
+        )
+        return trial
+
+    def take(self, ids):
+        """Select flat row numbers in C order. A single integer gives a scalar wall."""
+        ids = np.asarray(ids)
+        if ids.dtype.kind not in "iu" or ids.ndim > 1:
+            raise ValueError("Use one index or a vector of integer indices.")
+        return self._rebuild(
+            {
+                k: np.broadcast_to(v, self.shape).flat[ids] if self.shape == () or np.ndim(v) else v
+                for k, v in self.dimensions.items()
+            }
+        )
+
+    def resize(self, **dims):
+        """Change named dimensions while holding every other layer fixed."""
+        if not dims or not dims.keys() <= self.dimensions.keys():
+            raise ValueError(f"Choose at least one dimension from {tuple(self.dimensions)}.")
+        return self._rebuild({**self.dimensions, **dims})
+
+    def derivatives(self):
+        """All scalar drawing slopes in one complex step through the layer moments."""
+        if self.shape:
+            raise ValueError("Take one wall before requesting derivatives.")
+        step = 1e-24
+        perturb = 1j * step * np.eye(len(self.dimensions))
+        trial = self._rebuild(
+            {k: v + perturb[i] for i, (k, v) in enumerate(self.dimensions.items())},
+            complex_step=True,
+        )
+
+        def slope(value, i):
+            return None if value is None else np.imag(value[i]) / step
+
+        return {
+            key: WallDerivative(
+                slope(trial.abd, i),
+                slope(trial.areal_mass, i),
+                slope(trial.thermal, i),
+                slope(trial.faces, i),
+            )
+            for i, key in enumerate(self.dimensions)
+        }
 
     @cached_property
     def height(self):
-        return sum(k.thickness for k in self.layers)
+        return self._result(sum(k.thickness for k in self.layers))
 
     @cached_property
     def pitch(self):
@@ -158,8 +279,10 @@ class Wall(Section):
                 for rib in layer.ribs:
                     for j, q in enumerate(reversed(_direction(rib.angle))):
                         if q:
-                            repeat[j] = max(repeat[j], rib.pitch / abs(q))
-        return readonly(np.array(repeat)) if any(repeat) else None
+                            repeat[j] = np.maximum(repeat[j], rib.pitch / abs(q))
+        if not any(isinstance(k, Grid) for k in self.layers):
+            return None
+        return readonly(np.stack([self._result(v) for v in repeat], axis=-1))
 
     @cached_property
     def faces(self):
@@ -172,11 +295,10 @@ class Wall(Section):
             zero = (z[indices[0]] + z[indices[-1] + 1]) / 2
         else:
             zero = {"inner": 0.0, "middle": z[-1] / 2, "outer": z[-1]}[self.datum]
-        return readonly(
-            np.stack(np.broadcast_arrays(*(v - zero + self.offset for v in z)), axis=-1)
-        )
+        return readonly(np.stack([self._result(v - zero + self.offset) for v in z], axis=-1))
 
     @cached_property
+    @np.errstate(divide="ignore", invalid="ignore")
     def strips(self):
         z = self.faces
         return tuple(
@@ -200,6 +322,7 @@ class Wall(Section):
         return readonly(self._moments @ loads)
 
     @cached_property
+    @np.errstate(divide="ignore", invalid="ignore")
     def areal_mass(self):
         """Count crossings once. For three or more directions this estimates the overlap."""
         mass = 0.0
@@ -211,10 +334,10 @@ class Wall(Section):
             if isinstance(k, Grid):
                 open_area = 1.0
                 for r in k.ribs:
-                    open_area = open_area * (1 - r.width / r.pitch)
+                    open_area = open_area * (1 - np.divide(r.width, r.pitch))
                 fraction = 1 - open_area
             mass = mass + rho * fraction * k.thickness
-        return mass
+        return self._result(mass)
 
     @cached_property
     def shear(self):

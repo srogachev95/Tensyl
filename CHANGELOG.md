@@ -8,6 +8,11 @@ bug fixes that correct clearly wrong behavior.
 
 ## Unreleased
 
+- Supply dimension arrays to evaluate a population. Pick flat row indices
+  with `wall.take(ids)` before requesting large matrices. Invalid rows have
+  a diagnostic and NaN results. Scalar slopes hold all other layer dimensions
+  fixed. For a skin change at fixed stock height subtract the web height slope.
+
 - Call `wall.solve` with a line force and either a moment or a curvature.
   `sheet_stress()` and `rib_stress()` report the inner and outer fibers of
   each strip. Sum `load_split()` over strips to check force and moment balance.
