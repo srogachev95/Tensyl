@@ -46,6 +46,23 @@ def test_shared_head_keeps_preload():
         m.extract("dome", state=m.solve(fuel))
 
 
+def test_extracted_barrel_keeps_closed_rim_thrust_and_preload():
+    barrel = tube()
+    model = ts.Assembly(
+        {"a": barrel, "b": barrel}, rings={"link": ts.Ring("a.end", "b.start")}
+    ).prepare(supports={"a.start": ts.Edge.clamped(), "b.end": ts.Edge()})
+    pressure = 1e5
+    case = ts.Case(name="proof", walls={"b": pressure}, ends={"b.end": "closed"})
+    installed = model.solve(case)
+    cut = model.extract("b", state=installed)
+    isolated = cut.solve()
+    radius = 1.0 + installed.at("b", u=1.0).radial
+    thrust = pressure * np.pi * radius**2
+    for state in (installed, isolated):
+        assert state.evaluation.work.thrust == pytest.approx({"b.end": thrust})
+    np.testing.assert_allclose(isolated.q, installed.q[cut.restraint.index], atol=1e-13)
+
+
 def test_bridge_between_two_cuts():
     b = tube()
     m = ts.Assembly(

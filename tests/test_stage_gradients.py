@@ -37,6 +37,22 @@ def test_stage_gradients_match_independent_resolves(geometry):
         state.linearize({"n": edge}, wrt=variables[0])
 
 
+@pytest.mark.parametrize("geometry", ["linear", "nonlinear"])
+def test_closed_barrel_doubler_gradient_matches_independent_resolves(geometry):
+    _, graph = models()
+    model = graph.fourier((0, 3, 6))
+    case = ts.Case(
+        name="proof", walls={"wall": 1e5}, ends={"wall.start": "closed", "wall.end": "closed"}
+    )
+    probe = ts.Probe("wall", "N11", theta=0.5, u=0.34, region="doubler")
+    key = "wall.doubler.thickness"
+    report = model.solve(case, geometry=geometry).linearize({"n": probe}, wrt=key)
+    x = model.dimensions[key]
+    h = x * 1e-4
+    a, b = (model.resize({key: t}).solve(case, geometry=geometry) for t in (x - h, x + h))
+    assert report.gradient("n")[key] == pytest.approx((probe(b) - probe(a)) / (2 * h), rel=3e-5)
+
+
 def test_response_to_a_finite_pad_stiffness():
     base, action = sleeve(0.3)
     # Replace the matrix with a finite diagonal law so each coefficient

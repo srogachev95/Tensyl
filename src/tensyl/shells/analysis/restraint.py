@@ -109,6 +109,7 @@ class Restraint:
         self.q = state.q[self.index].copy()
         self.case = _transfer(full, local, state)
         self.loads = tuple(a for a in state.loads if a.at in local.layout.rings)
+        local.boundary.check(self.case)
         e = local._evaluate(self.q, self.case, local._applied(self.case, self.loads))
         self.local = type(state)(
             local, self.case, self.loads, "nonlinear", self.q, 0, 0.0, None, evaluation=e

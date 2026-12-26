@@ -19,6 +19,7 @@ def _trial(state, model, q):
     """Evaluate residual and probe kinematics without re-equilibrating a neighbor."""
     case = state.case
     linear = state.geometry == "linear"
+    model.boundary.check(case)
     applied = model._applied(case, state.loads)
     e = model._evaluate(np.zeros_like(q) if linear else q, case, applied, linear=linear)
     if linear:
