@@ -35,11 +35,25 @@ def _factor(A, B, s):
     return cholesky_banded(work, lower=True, check_finite=False, overwrite_ab=True)
 
 
+def _coupling_scale(A, B):
+    """Largest off-diagonal stiffness with each coordinate scaled to unit B work."""
+    weights = np.sqrt(B[0])
+    scale = 0.0
+    for d in range(1, min(len(A), len(weights))):
+        values = A[d, :-d] / (weights[:-d] * weights[d:])
+        scale = max(scale, float(np.max(abs(values))))
+    return scale
+
+
 def _below(A, B, s, step):
     for attempt in range(1, 65):
         try:
             return s, _factor(A, B, s), attempt
         except np.linalg.LinAlgError:
+            if attempt == 8:
+                # Tiny diagonal quotients can hide a large negative
+                # mode. Scan the couplings only if doubling has stalled.
+                step = max(step, np.sqrt(np.finfo(float).eps) * _coupling_scale(A, B))
             s -= step
             step *= 2
             if not np.isfinite(s):

@@ -50,6 +50,19 @@ def test_shift_near_zero_can_reach_a_negative_mode(below):
     assert result.bound < -1.0
 
 
+@pytest.mark.parametrize("weights", [[1.0, 1.0], [1e-12, 1e12]])
+def test_near_zero_shift_with_dominant_coupling(weights):
+    # Scaling the second coordinate against the first leaves the two
+    # generalized eigenvalues equal to 1e-15 ± 1.
+    B = np.diag(weights)
+    A = 1e-15 * B
+    A[1, 0] = A[0, 1] = 1.0
+    result = lowest(lower(A, 2), lower(B, 2), below=1e-20)
+    assert result.value == pytest.approx(1e-15 - 1, abs=1e-12)
+    assert result.bound < 1e-15 - 1
+    assert result.residual < 1e-9
+
+
 def test_retry_after_a_missed_mode_at_zero(monkeypatch):
     # The coordinate quotients are all zero while the off-diagonal
     # pair has eigenvalues ±1e8. Force an exact but noncritical first
