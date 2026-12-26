@@ -892,6 +892,13 @@ both nominal cylinders and on the altered drawing. The common solver
 used more memory on all four. The warm nominal medians including the
 two wider angular checks below were 341 ms inward and 342 ms outward.
 
+Sharing the reflected geometric work across phases brought both
+nominal medians with the wider checks to **273 ms on 24 elements**.
+On the fixed comparison the nominal medians were within 3% of
+the fastest passing split calculation. Only the single narrow land
+cleared the 10% timing margin. With one land widened, the common
+calculation took 368 ms against 249 ms for split 4/10.
+
 Across the 70 development drawings the smaller order-18 field passed
 the load tolerance on only 40. On outward Design 2 with an 8 in strip
 and reversed offset it overpredicted first loss by nearly 20%. Check

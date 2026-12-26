@@ -883,6 +883,43 @@ The 95th percentiles were 344 and 346 ms. All 40 warm trials passed.
 These checks use 24 elements throughout. The single-strip timing
 advantage applies only to the fixed calculation.
 
+### What changes when every phase uses the mirror?
+
+On `c47b4b2` I summed the weighted geometric work of reflected
+quadrature points once. Each phase uses its own perturbation basis.
+For phases 0 and 3, I checked the even and odd spaces separately.
+Either can govern. Against the unrestricted real matrices the largest
+relative difference over [280 phase minima](results/fold/sweep.jsonl)
+was 8.90 × 10⁻¹¹. The first loads differed by at most
+0.00000015 kip. The tests also include two and three repeats, rotation
+through 0.217 rad and a repeat with the cache disabled.
+
+I reran all [32 fixed calculations](results/fold/timing.jsonl) with
+the same [independent group checks](results/fold/groups.jsonl) on
+one thread. Each row below compares 20 interleaved warm timings on
+24 elements against the fastest passing split degree. The first
+process supplies the separate peak memory measurements.
+
+| Drawing | Common median / p95, ms | Split degrees | Split median / p95, ms | Common / split, 95% interval | Peak MiB, common / split |
+| --- | ---: | --- | ---: | --- | ---: |
+| Inward | 52.6 / 55.6 | 4/9 | 51.6 / 53.9 | 1.020 (1.005–1.028) | 233 / 206 |
+| Outward | 52.2 / 53.5 | 4/9 | 53.6 / 59.5 | 0.973 (0.959–0.980) | 233 / 206 |
+| Single | 79.4 / 81.0 | 4/9 | 114.6 / 116.1 | **0.693 (0.691–0.696)** | 372 / 270 |
+| One altered | 368.4 / 460.4 | 4/10 | 248.9 / 257.5 | 1.480 (1.461–1.551) | 699 / 346 |
+
+Only the single narrow land cleared the 10% margin. The nominal
+medians now agree to within 3%. Split still used less memory in
+every comparison and won decisively on the altered drawing.
+
+Including [both wider angular checks](results/fold/windows.jsonl),
+all 40 warm nominal trials passed. Inward and outward medians were
+273 ms each, with 95th percentiles of 284 and 285 ms and first
+process peaks of 403 and 387 MiB. These measurements exclude
+refinement along the length, local degree selection and a separate
+mode count. Across [all 70 drawings](results/fold/guards.jsonl)
+the two checks preserved each decision. Thirty-five passed, 28 needed
+a wider search and seven still failed the section test.
+
 #### Would the cheaper trial work across the sweep?
 
 No. In the [70 development drawings](results/assembly/sweep.jsonl) the
@@ -1100,6 +1137,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.assembly sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly timing
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score
 uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score mirror
+uv run --locked --extra solver python -m benchmarks.wavelet.assembly_score fold
 uv run --locked --extra solver python -m benchmarks.wavelet.windows sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.windows timing
 uv run --locked --extra solver python -m benchmarks.wavelet.fallback

@@ -62,6 +62,11 @@ on the 24-element mesh. The [third fixed comparison](EVIDENCE.md#how-much-does-t
 cleared the speed rule on one narrow land, at 85 ms against 127 ms.
 Split won on the other three drawings. The two nominal calculations
 with wider checks took 341 and 342 ms on 24 elements.
+[Reusing reflected work in every phase](EVIDENCE.md#what-changes-when-every-phase-uses-the-mirror)
+brought both nominal medians with these two checks to 273 ms.
+On the fixed comparison only the single narrow strip cleared the
+10% rule. The nominal pair came within 3% of split. With one strip
+widened the common solve took 48% longer.
 
 The [lengthwise sweep](EVIDENCE.md#when-should-the-next-solve-change-the-order)
 settled the load, two axial force probes, pickup and force balance on
