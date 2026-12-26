@@ -215,6 +215,23 @@ steady at each trial control. Inspect `model.temperature("cold")` for
 the nodal field, interpolation and coverage labels, heat reactions and
 iteration count.
 
+Use `field.at` to sample a temperature without rerunning conduction.
+It interpolates the same four nodal temperatures used in the energy
+calculation. Give the part coordinate `u` between zero and one and
+an angle in radians. Angle wraps at the seam. The two sides of an
+imperfect thermal joint can have different temperatures even where
+the mechanical displacement is continuous.
+
+```python
+from tensyl import study
+
+model = study.prepare(study.parse(study.example("interstage")))
+field = model.temperature("cold")
+lower = field.at("lower", u=0, theta=0)
+skirt = field.at("skirt", u=1, theta=0)
+print(lower, skirt, field.heat.sum())  # K, K, W into the complete structure
+```
+
 ### Expansion and strength
 
 Temperature tables use absolute kelvin and linear interpolation. Extrapolation

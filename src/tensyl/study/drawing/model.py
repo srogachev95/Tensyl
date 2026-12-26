@@ -18,6 +18,7 @@ class Model:
     """A resolved SI drawing. Rebuild after editing any source dimension or control."""
 
     bounds: dict
+    nodes: dict[tuple[str, int, int], int]
     theta: np.ndarray
     cell: np.ndarray
     owners: np.ndarray
@@ -242,6 +243,20 @@ class Model:
             cells=len(self.cells),
             jobs={},
         )
+
+    @cached_property
+    def thermal_nodes(self):
+        """Repeat the seam column for interpolation on the last angular interval."""
+        ids = {
+            k: np.empty((len(bounds), len(self.theta)), dtype=int)
+            for k, bounds in self.bounds.items()
+        }
+        for (part, i, j), node in self.nodes.items():
+            ids[part][i, j] = node
+        for grid in ids.values():
+            grid[:, -1] = grid[:, 0]
+            grid.setflags(write=False)
+        return ids
 
     def temperature(self, name, *, previous=None, fraction=1.0):
         """Resolve a steady surface field from the original drawing at a control fraction."""

@@ -31,6 +31,16 @@ def expansion(table, t0, t, kind):
     return np.sign(t - t0) * np.trapezoid(interpolate(table, nodes), nodes)
 
 
+def natural_shift(alpha, meridian, hoop):
+    """Additional metric and curvature strains under common free expansion."""
+    meridian, hoop = np.broadcast_arrays(meridian, hoop)
+    shift = np.zeros(meridian.shape + (6,))
+    shift[..., :2] = 0.5 * alpha**2
+    shift[..., 3] = -alpha * meridian
+    shift[..., 4] = alpha * hoop
+    return shift
+
+
 class Sections:
     def __init__(self, model):
         self.model = model
@@ -149,9 +159,7 @@ class Sections:
             if alpha is not None:
                 # Recovery already subtracts the integrated extension. Subtract
                 # only the difference between that and the natural metric.
-                self.shift[ids, :2] = 0.5 * alpha**2
-                self.shift[ids, 3] = -alpha * km
-                self.shift[ids, 4] = alpha * tx / r
+                self.shift[ids] = natural_shift(alpha, km, tx / r)
                 self.offset[ids] += self.shift[ids] @ sec.abd.T
             elif np.any(abs(km) + abs(tx / r) > 1e-12):
                 self.unverified.add(label)

@@ -672,3 +672,102 @@ def test_common_land_across_the_origin_checks_both_angular_discretizations():
     spec["walls"]["insert"]["layers"][0]["thickness"] = [[0, 0.015], [1, 0.018]]
     with pytest.raises(ValueError, match="constant section"):
         common.solve(Drawing.model_validate(spec).prepare(), "pull")
+
+
+def test_temperature_interpolation_keeps_the_two_ring_faces_separate():
+    spec = joint().model_dump()
+    spec.update(
+        thermal_joints={
+            "contact": dict(sides=["a.end", "b.start"], arcs={"whole": dict(conductance=0.2)})
+        },
+        temperatures={
+            "flow": dict(
+                conduct=True,
+                boundaries={
+                    "low": dict(part="a", start=0, end=0, value=100),
+                    "high": dict(part="b", start=1, end=1, value=200),
+                },
+            )
+        },
+    )
+    m = Drawing.model_validate(spec).prepare()
+    f = m.temperature("flow")
+    assert abs(f.heat.sum()) < 1e-10
+    assert f.at("a", u=1) == pytest.approx(100 + 100 / 3)
+    assert f.at("b", u=0) == pytest.approx(200 - 100 / 3)
+    for name in ("a", "b"):
+        ids = m.owners == name
+        np.testing.assert_allclose(
+            f.at(name, u=m.u[ids], theta=m.angle[ids]), f.values[ids], atol=1e-12, rtol=0
+        )
+    with pytest.raises(ValueError, match="finite angle"):
+        f.at("a", u=-0.1)
+    with pytest.raises(ValueError, match="Unknown"):
+        f.at("other", u=0)
+
+
+def test_temperature_interpolation_across_zero_uses_the_fitted_thermal_grid():
+    spec = barrel(
+        temperatures={
+            "map": dict(
+                conduct=True,
+                boundaries={
+                    "warm": dict(part="tube", start=0, end=0, span=1.1, angle=0.1, value=300),
+                    "cold": dict(part="tube", start=1, end=1, value=200),
+                },
+            )
+        },
+    )
+    m = spec.prepare()
+    f = m.temperature("map")
+    assert abs(f.heat.sum()) < 1e-9
+    assert np.ptp(f.at("tube", u=0, theta=[0, np.pi])) > 1
+    theta = np.array([-0.1, 0, 0.3])
+    u = np.array([0, 0.4, 1])[:, None]
+    np.testing.assert_allclose(
+        f.at("tube", u=u, theta=theta),
+        f.at("tube", u=u, theta=theta + 2 * np.pi),
+        atol=1e-12,
+        rtol=0,
+    )
+    np.testing.assert_allclose(f.at("tube", u=m.u, theta=m.angle), f.values, atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("conduct", [False, True])
+def test_uniform_temperature_enters_the_common_cylinder_with_the_natural_curvature(conduct):
+    from tensyl.study.drawing import common
+
+    boundaries = {"low": dict(part="tube", value=240)}
+    if conduct:
+        boundaries["low"].update(start=0, end=0)
+        boundaries["high"] = dict(part="tube", start=1, end=1, value=240)
+    data = barrel(
+        angles=16,
+        reference_temperature=290,
+        probes={"tip": "tube.end"},
+        temperatures={"cold": dict(conduct=conduct, boundaries=boundaries)},
+        cases={"cool": dict(temperature="cold", geometry="linear")},
+    ).model_dump()
+    data["materials"]["alloy"]["properties"].update(
+        E=[[240, 74e9], [290, 70e9]], alpha=[[240, 1.2e-5], [290, 2.2e-5]]
+    )
+    data["parts"]["tube"]["elements"] = 6
+    m = Drawing.model_validate(data).prepare()
+    state = common.solve(m, "cool")
+    assert state.case.delta_temperature == pytest.approx(-50)
+    sec = state.model.assembly.parts["tube"].wall
+    assert sec.A[0, 0] == pytest.approx(74e9 * 0.01 / (1 - 0.3**2))
+    alpha = -50 * 1.7e-5
+    free = np.linalg.solve(sec.abd, sec.thermal * state.case.delta_temperature)
+    np.testing.assert_allclose(
+        free, [alpha + alpha**2 / 2] * 2 + [0, 0, alpha, 0], atol=1e-13, rtol=0
+    )
+    reference = m.solve("cool").report["probes"]["tip"][0]["displacement"]
+    np.testing.assert_allclose(
+        state.at("tube", u=1, theta=0).displacement, reference, rtol=5e-4, atol=1e-13
+    )
+    data["temperatures"]["cold"]["boundaries"]["low"]["value"] = (
+        250 if conduct else [[0, 250], [1, 240]]
+    )
+    with pytest.raises(ValueError, match="uniform"):
+        common.solve(Drawing.model_validate(data).prepare(), "cool")

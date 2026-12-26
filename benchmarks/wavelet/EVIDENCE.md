@@ -1597,9 +1597,34 @@ per-length conversion on the smaller circle.
 
 These [regressions](../../tests/test_drawing.py) cover independent
 mechanical cases. A variable wall, full circumferential band, internal
-attachment station, branch restart, temperature or stability request
-needs more work before it can change solvers. Keep the v2 reports,
-histories and installed routing intact.
+attachment station, branch restart, temperature gradient or stability
+request needs more work before it can change solvers. Keep the v2
+reports, histories and installed routing intact.
+
+### Does a temperature field give the same thermal load?
+
+I used a cylinder with the reference temperature at 290 K and the
+whole wall at 240 K. Prescribing the field and conducting between
+two ends held at 240 K gave the same displacement. Young's modulus
+rose from 70 to 74 GPa. Integrating the expansion coefficient from
+22 to 12 µm/(m K) over that cooling gave a free extension of −0.00085.
+Both paths include the [change in natural curvature](../../docs/user-guide/drawings.md#expansion-and-strength)
+and the quadratic part of the membrane strain. For this comparison
+I pass the integrated thermal resultants divided by the signed
+temperature change. That section belongs only to this temperature.
+
+The first linear comparison missed radial motion by 0.085%. The
+explicit rings included initial thermal stress in the elastic stiffness.
+[Using the unloaded stiffness](../../docs/theory/branched-shells.md#thermal-load-on-a-linear-ring-assembly)
+brought the tip displacements within 0.05%. With constant section
+properties, doubling the temperature change now doubles the linear
+response on plain and landed cylinders.
+
+On a nonuniform thermal mesh I also tested interpolation across zero
+angle, both faces of an imperfect ring and the heat balance. In the
+series test the two sides of the joint were 133⅓ and 166⅔ K.
+The structural comparison still rejects nonuniform fields. Averaging
+those temperatures would change the thermal load.
 
 ## What remains experimental
 

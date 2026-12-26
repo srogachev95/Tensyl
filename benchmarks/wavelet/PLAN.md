@@ -604,6 +604,10 @@ quantity cannot win a sizing search by default.
 - [ ] Keep thermal conduction as a source of fields for this shell
   calculation. Check heat balance and interpolation in physical
   coordinates. Prevent a second structural equilibrium loop in `study`.
+  [Uniform cooling](EVIDENCE.md#does-a-temperature-field-give-the-same-thermal-load)
+  passes the comparison for a cylinder with temperature-dependent
+  properties. The field can be sampled across the seam and at each
+  side of a joint. Nonuniform thermal loads and histories remain open.
 - [ ] Run old and new calculations side by side in tests. Preserve
   `Accuracy`, fixed orders and `enrichment="off"` for replay. Version
   basis records and distinguish results resolved on the stated mesh from
