@@ -73,3 +73,47 @@ def test_exchanged_modes_include_conjugates_and_a_witness(study):
     for phase, n in zip(result["phases"], [2, 4, 4, 2], strict=True):
         assert phase["real"] == n
         assert phase["kip"][-2] < 2338 < phase["kip"][-1]
+
+
+def test_extend_overlapping_windows_across_meshes(monkeypatch):
+    from types import SimpleNamespace
+
+    # Each mesh supplies one of two links in the chain. The first
+    # omitted direction appears only after a common wider count.
+    class Trial:
+        def __init__(self, *loads):
+            self.loads = np.array(loads)
+
+        def linear_buckling(self, *, orders):
+            a = self.loads[0]
+            return SimpleNamespace(factor_interval=(a - 1e-8, a))
+
+    def audit(trial, orders, factor, *, limit, extract):
+        count = np.count_nonzero(trial.loads < factor)
+        if count > limit:
+            raise ArithmeticError("Extend the mode search.")
+        s = SimpleNamespace(values=-1 / trial.loads[: count + 1], errors=np.zeros(count + 1))
+        return {0: SimpleNamespace(spectrum=s, count=count)}
+
+    monkeypatch.setattr(cluster, "at_load", audit)
+    a = Trial(1.0, 1.0018, 1.0052, 2)
+    b = Trial(1.0001, 1.0035, 2)
+    group = cluster.first_group((a, range(2)), (b, range(2)))
+    assert len(group.shifts) == 4
+    assert group.counts == ({0: 3}, {0: 2})
+    with pytest.raises(ArithmeticError, match="Extend"):
+        cluster.first_group((a, range(2)), (b, range(2)), limit=2)
+    with pytest.raises(ArithmeticError, match="do not overlap"):
+        cluster.first_group((a, range(2)), (Trial(1.004, 2), range(2)))
+
+
+def test_meridian_group_work_and_half_wave(study):
+    meridian = import_module("benchmarks.wavelet.meridian")
+    result = meridian.compare(study.Case(), 48)
+    assert result["min_squared_cosine"] > 0.99
+    for mesh in ("coarse", "refined"):
+        (group,) = result[mesh]
+        assert group["phase"] == 0 and group["real"] == 2
+        np.testing.assert_allclose(group["elastic"], 1, rtol=2e-6)
+        assert min(group["bending"]) > 0
+        assert 30 < group["half_wave_in"][0] < 40

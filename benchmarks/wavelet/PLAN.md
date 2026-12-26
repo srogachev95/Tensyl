@@ -29,7 +29,9 @@ the four-element dense taper comparison with and without a detail.
 On the six known order-24 load misses, two wider searches rejected
 the first trial and accepted order 30. With reflection symmetry the
 wide strip passed two meridian changes through 384 elements for load
-and two axial force probes. The original fixed trial missed the speed target.
+and two axial force probes. The [automatic group comparison](EVIDENCE.md#does-the-mesh-change-the-group)
+kept all 12 real modes across the last two doublings. Even after
+separating the meridian work the fixed trial missed the speed target.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 

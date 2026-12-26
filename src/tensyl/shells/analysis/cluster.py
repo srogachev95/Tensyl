@@ -24,6 +24,72 @@ class Group:
         return (len(self.spectrum.values) - 1) * self.copies
 
 
+@dataclass(frozen=True, slots=True)
+class Cluster:
+    """The same shifts were tested on every mesh, including the last one."""
+
+    shifts: tuple[float, ...]
+    meshes: tuple[dict[int, Group], ...]
+
+    @property
+    def counts(self):
+        return tuple({k: g.count for k, g in groups.items()} for groups in self.meshes)
+
+
+def _upper(groups):
+    """Largest upper load of a counted mode, including the inverse metric residual."""
+    upper = 0.0
+    for group in groups.values():
+        s = group.spectrum
+        if group.count:
+            theta = max(s.values[:-1] + s.errors[:-1])
+            if not theta < 0:
+                raise ArithmeticError("A counted mode has no finite upper load.")
+            upper = max(upper, -1.0 / theta)
+    if not upper:
+        raise ArithmeticError("The first load was missed by the inertia count.")
+    return upper
+
+
+def first_group(*trials, tolerance=0.001, limit=16):
+    """Close the first overlapping load windows across one or more meshes.
+
+    Each trial is a (linear state, perturbation orders) pair. Include a
+    neighbor b of a counted load a when b(1-eps) <= a(1+eps). Every
+    extension repeats the independent inertia test on all meshes. The
+    extra eigenvector alone cannot rule out an unseen intervening mode.
+    """
+    if not trials or not 0 < tolerance < 1 or type(limit) is not int or limit < 1:
+        raise ValueError("Supply meshes, a relative tolerance and a positive group limit.")
+    trials = tuple((state, tuple(orders)) for state, orders in trials)
+    first = []
+    for state, orders in trials:
+        interval = state.linear_buckling(orders=orders).factor_interval
+        if interval is None:
+            raise ArithmeticError("A first load has no direct bracket.")
+        first.append(interval)
+    ratio = (1 + tolerance) / (1 - tolerance)
+    upper = max(b for _, b in first)
+    if upper > min(a for a, _ in first) * ratio:
+        raise ArithmeticError("The first load windows on these meshes do not overlap.")
+    shifts = []
+    previous = -1
+    while True:
+        shift = upper * ratio
+        shifts.append(shift)
+        meshes = tuple(
+            at_load(state, orders, shift, extract=True, limit=limit) for state, orders in trials
+        )
+        largest = max(map(_upper, meshes))
+        if largest <= upper:
+            return Cluster(tuple(shifts), meshes)
+        size = sum(g.count for groups in meshes for g in groups.values())
+        if size <= previous:
+            raise ArithmeticError("The load window moved without adding a mode.")
+        previous = size
+        upper = np.nextafter(largest, np.inf)
+
+
 def _evaluate(state, zero, space, axis, factor, extract, limit):
     G, K, ties, pair = _bands(state, zero, space, axis)
     copies = 2 if pair else 1

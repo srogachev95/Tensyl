@@ -234,6 +234,34 @@ cosine there was 0.99999630. A separate [test at 2,680 kip](results/reflection/g
 gave two negative directions in phase zero at 0.300 in and none at
 0.325 in at both 24 and 96 elements.
 
+### Does the mesh change the group?
+
+I repeated the search without prescribing any of the gaps in the
+table. The first-load windows have to overlap on the two meshes.
+Every new member can extend the upper limit, even when it appears
+on just one mesh. The [lengthwise comparison](meridian.py) repeats
+the counts in every phase on both meshes at each new shift. The
+[record](results/separated/meridian.jsonl) includes the extra witness
+in each contributing phase, the bending work, the element with the
+largest bending work and the RMS half-wave for each counted shape.
+
+| Drawing | Mesh change | Real count on each mesh | Least squared radial cosine |
+| --- | --- | ---: | ---: |
+| Inward 1 | 24 to 48 | 2 | 0.99999921 |
+| Outward 2 | 24 to 48 | 12 | 0.99955022 |
+| Wide strip | 24 to 48 | First loads disagree | Open |
+| Wide strip | 48 to 96 | First loads disagree | Open |
+| Wide strip | 96 to 192 | 12 | 0.99998359 |
+| Wide strip | 192 to 256 | 12 | 0.99999996 |
+| Wide strip | 192 to 384 | 12 | 0.99999993 |
+
+These comparisons use a common physical rule in both directions.
+The 192 and 256 meshes need 768 common intervals for the uniform
+rule. I integrated each mode's elastic work a second time on the
+angular sample points before comparing radial subspaces. The
+[handbook](../../docs/validation/wavelet-lands.md#which-buckles-travel-together-along-the-cylinder)
+defines the half-wave and the bending term.
+
 ## Which changes survived refinement?
 
 The two gauge comparisons in `checks.jsonl` give 2,671.858 and
@@ -469,8 +497,8 @@ solving these drawings.
 | Existing cutouts | Preserve removed area, heat path and edge work | `test_drawing.py` |
 
 No study routing has changed. The next qualification work includes
-automatic cluster selection,
-controlled support lengths, automatic detail selection and speed.
+coupled full-circle clusters, controlled support lengths, automatic
+detail selection and speed.
 Finite rotation, curved profiles, histories, gradients and sizing
 remain behind those checks.
 
@@ -501,6 +529,7 @@ uv run --locked --extra solver python -m benchmarks.wavelet.timing
 uv run --locked --extra solver python -m benchmarks.wavelet.condition
 uv run --locked --extra solver python -m benchmarks.wavelet.exchange
 uv run --locked --extra solver python -m benchmarks.wavelet.mark
+uv run --locked --extra solver python -m benchmarks.wavelet.meridian
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry sweep
 uv run --locked --extra solver python -m benchmarks.wavelet.symmetry wide
 for suite in gauges sweep wide

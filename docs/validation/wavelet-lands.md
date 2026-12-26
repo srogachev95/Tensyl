@@ -552,6 +552,35 @@ comparison with 4,077 kip for smeared STAGS and 3,329 kip for the
 detailed drawing remains open. These loads compare models and cannot
 establish an allowable.
 
+### Which buckles travel together along the cylinder?
+
+Two adjacent loads \(a\le b\) share a group if their relative windows
+overlap, \(b(1-\epsilon)\le a(1+\epsilon)\). Start with a bracket
+for the first load on each mesh. When the first windows overlap,
+take the greater upper load times \((1+\epsilon)/(1-\epsilon)\).
+Count the negative directions at that load in every family on both
+meshes. If a new member extends the window, repeat the counts out to
+its limit. Include the residual uncertainty when extending the load.
+Keep one further mode in each phase. A change in multiplicity or a
+missing count leaves the comparison open.
+
+With \(\epsilon=0.001\) the wide strip failed this comparison from
+24 to 48 and from 48 to 96 elements. The first windows were disjoint.
+From 96 to 192 and again from 192 to 384 I found 12 real directions.
+I compared the radial subspaces with four Gauss points on every
+common meridian interval and a separate angular rule. The least
+squared cosines were 0.99998359 and 0.99999993, respectively.
+
+For displacement \(u\), the axial half-wave is
+\(\pi\sqrt{\int |u|^2\,dA/\int |u_{,s}|^2\,dA}\).
+It was 7.794 to 7.798 in on the finest wide strip, against 31.86 to
+34.32 in for the two inward nominal modes on 48 elements. I also
+integrated the full elastic work and the term
+\(\int\kappa^T D\kappa\,dA\) on the same physical rule. The latter
+reached 1.092 for unit elastic work on the wide strip. The membrane
+and bending coupling term can be negative, so the bending term alone
+is not a percentage of total work.
+
 ### Which detail should I try next?
 
 A stiff candidate can leave a large force residual but contribute
