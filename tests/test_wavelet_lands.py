@@ -54,6 +54,53 @@ def test_detail_derivatives_reflection_and_phase(lab, k):
     np.testing.assert_allclose(jets(-x), a.conj() * np.array([1, -1, 1])[None, :, None], atol=2e-10)
 
 
+@pytest.mark.parametrize("k", range(4))
+def test_fitted_support_and_one_sided_slopes(lab, k):
+    from benchmarks.wavelet.space import PERIOD, Fitted, quadrature, raw
+
+    e = 0.035
+    trial = Fitted("sharp", 36, degrees=(6, 7), reach=0.25, project=True)
+    outer = e + trial.reach * (PERIOD / 2 - e)
+    theta, w = quadrature(trial, e)
+    assert w[abs(theta) < e].sum() == pytest.approx(2 * e / PERIOD)
+    panel = (abs(theta) > e) & (abs(theta) < outer)
+    assert w[panel].sum() == pytest.approx(2 * (outer - e) / PERIOD)
+
+    def jets(t):
+        return raw(np.r_[-t[::-1], t], e, k, trial)[len(t) :]
+
+    # Three land columns, four per panel edge and the two slope releases.
+    x = np.array([e / 2, (e + outer) / 2, (outer + PERIOD / 2) / 2])
+    a = jets(x)
+    np.testing.assert_allclose(a[0, :, -10:-2], 0)
+    np.testing.assert_allclose(a[1, :, -13:-10], 0)
+    np.testing.assert_allclose(a[2, :, -13:-2], 0)
+    np.testing.assert_allclose(jets(np.array([e, outer]))[:, :2, -13:-2], 0, atol=1e-10)
+    h = 1e-7
+    deriv = (jets(x + h) - jets(x - h)) / (2 * h)
+    np.testing.assert_allclose(deriv[:, :2], a[:, 1:], rtol=2e-7, atol=1e-6)
+    np.testing.assert_allclose(jets(x + PERIOD), a * np.exp(1j * k * PERIOD), atol=1e-8)
+    limits = jets(e + np.array([-1e-10, 1e-10]))
+    assert np.linalg.norm(limits[0, 1, -2:]) > 1
+    np.testing.assert_allclose(limits[1, 1, -2:], 0)
+
+
+def test_fitted_wide_land_with_extra_quadrature(lab):
+    from benchmarks.wavelet.peer import WIDE, fitted
+
+    bar = lab.Barrel(WIDE)
+    trial = fitted(36)[1]
+    state = lab.solve(bar, trial)
+    finer = lab.solve(bar, trial, extra=12)
+    assert state.metrics["kip"] == pytest.approx(3860.15748, abs=0.001)
+    assert state.metrics["reaction_kip"] == pytest.approx(1000)
+    assert state.metrics["dofs"] == 24299
+    np.testing.assert_allclose(state.loads, finer.loads, rtol=2e-8)
+    for family in state.families:
+        held = family.fixed.reshape(bar.ne + 1, 6, -1)[bar.ne // 2, :, -2:]
+        assert held[2:4].all() and not held[[0, 1, 4, 5]].any()
+
+
 def test_banded_modes_and_omitted_work(lab):
     from benchmarks.wavelet.adapt import _apply
     from benchmarks.wavelet.pencil import apply_band

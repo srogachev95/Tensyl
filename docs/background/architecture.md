@@ -81,12 +81,12 @@ A separate check limits each shell function to a McCabe complexity of 15.
 ## Planned Fourier and wavelet refinement
 
 The aim is to keep the same analysis when a smooth tank acquires a weld
-land, a pad or an interrupted connection. The [six-land experiment](../validation/wavelet-lands.md)
-adds compact Hermite wavelets to the circumferential Fourier series.
-The meridian still follows the drawn profile. A smooth calculation can
-use the existing harmonics alone. Where a buckle fits inside a narrow
-strip, extra functions can describe that motion with much less change
-to the rest of the field.
+land, a pad or an interrupted connection. The [six-land experiment](../validation/wavelet-lands.md#how-far-into-the-panel)
+favors a Fourier series with compact polynomials on the land and a
+short distance into each adjoining panel. The next test adds wavelet
+details only where finer resolution changes a reading. The meridian
+still follows the drawn profile. Smooth calculations can use the
+existing harmonics alone.
 
 The plan in `benchmarks/wavelet/PLAN.md` starts with a check that a
 repeated sector and the full shell do the same work on a taper. It then

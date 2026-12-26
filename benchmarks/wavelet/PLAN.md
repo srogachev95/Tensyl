@@ -1,6 +1,6 @@
 # One Fourier–wavelet formulation for Tensyl
 
-**Execution plan · 25 December 2026 · wavelet study `77974cd` · compiled solver `33e3db0`**
+**Revised after [peer review](REVIEW.md) · 25 December 2026 · initial plan `e4057de`**
 
 A designer should be able to add a weld land to a cylinder, put a dome on it,
 attach a skirt over part of a ring and run the same study. The drawing, loads
@@ -8,10 +8,12 @@ and requested accuracy should determine where Tensyl spends the time. The
 designer should never have to choose a shell element to make that happen.
 
 **Keep the meridian elements and use Fourier harmonics around the
-shell.** Give the same displacement field compact Hermite wavelets wherever
-the global waves are expensive to resolve. Keep the physical edges of the
-drawing exact in the integrals. Derive equilibrium, stability, recovery and
-sensitivities from that field and the same shell energy.
+shell.** At a weld, let the two sides stretch differently while carrying
+one displacement and tangent plane. Fit compact polynomials inside the
+land and a short way into each adjacent panel. Give that same field
+higher-order wavelet details where finer scales pay for themselves.
+Integrate to the drawn edges. Derive equilibrium, stability, recovery
+and sensitivities from that field and the same shell energy.
 
 The first deliverable is a compression test on a cylinder with six weld lands,
 from a prepared drawing through a checked first load and section readings.
@@ -20,9 +22,9 @@ formats. Cutouts are deferred. Preserve their existing experimental behavior
 during the migration. A cutout changes the domain and deserves its own
 decision before the old angular mesh can be removed.
 
-The two revisions above are separate descendants of `ea3e16f`. The new
-cyclic solver has passed the four-element taper check. The wavelets
-still run in `benchmarks/wavelet`.
+The wavelet study `77974cd` and compiled solver `33e3db0` are separate
+descendants of `ea3e16f`. The new cyclic solver passed the four-element
+taper check. The new angular spaces still run in `benchmarks/wavelet`.
 The [installed enrichment](../../docs/user-guide/lands.md#resolve-a-bonded-edge)
 and the public wall calculations keep their present behavior.
 
@@ -57,6 +59,14 @@ Adaptive used four additions on the first set and in the timing, three on
 the second set. All 46 four-addition runs exhausted the pass budget with
 work left. The 24 cases are now known. Use all 70 for development.
 
+**The review changed the starting point.** The new order-36 trial
+uses degree 6 on the land and degree 7 on short intervals on the
+adjoining panels. Its worst load difference on all 70 was 0.00654%.
+Two first-mode comparisons remain open. Split 8/20 reached 0.00139%
+and used fewer coordinates. The new trial had no child wavelets active.
+It gives us a coarse space worth refining. We still need to show what
+selective detail buys.
+
 The split calculation is fast and accurate on this pattern. Keep it in the
 benchmark suite, including its failed brackets. It shares the shell energy
 and gets to put a polynomial boundary exactly on each straight edge. It
@@ -80,17 +90,19 @@ $$
  u_h(s,\theta)=
  \sum_{n\in H}a_n(s)e^{in\theta}
  +\sum_{e\in E}b_e(s)B_e(\theta)
+ +\sum_{i\in P}d_i(s)P_i(\theta)
  +\sum_{j\in A}c_j(s)\psi_j(\theta).
 $$
 
 * The harmonics carry rigid motion, long waves and overall buckling.
-  The edge functions `B` represent the known changes of section. Start
-  with the present functions for a controlled comparison.
-* Each compact detail adds the missing midpoint value and scaled slope
-  relative to a cubic through the endpoints. Its value and slope vanish
-  at both ends. Bisect the land, the panel or an interval crossing the
-  edge. See [Ranirina and de Villiers](https://doi.org/10.1016/j.cam.2018.08.007)
-  and the [prototype](../../benchmarks/wavelet/space.py).
+  The edge functions `B` supply the admissible one-sided derivatives.
+* The functions `P` are polynomials with zero value and slope at their
+  ends. They can resolve a smooth but sharply curved buckle within the
+  interval. Raising degree preserves those end conditions.
+* Each wavelet `ψ` adds motion missing from the coarser interval.
+  The [original cubic pair](../../benchmarks/wavelet/space.py) adds a
+  midpoint value and scaled slope. See [Ranirina and de Villiers](https://doi.org/10.1016/j.cam.2018.08.007).
+  Step 1 generalizes that idea and tests whether it saves work.
 * An empty detail set must incur no wavelet allocation or quadrature cost.
   A smooth axisymmetric equilibrium can use order zero. Its stability
   search must still admit disturbances that break the symmetry.
@@ -120,16 +132,23 @@ reproduce the physical work of the general one.
 
 ## Order of work
 
-Complete 0–4 for the first usable cylinder. Start 5 and 6 once the common
-field in 1 is available. Both must pass before extending the adaptive solve
-to nonlinear paths in 7. Start the study inventory immediately. Switch
-callers in 8 only as each capability passes. Each checkbox is intended to
-land with its tests and the corresponding handbook change.
+Start with 0 and the linear bond in 1. Test one narrow land, one altered
+land among six and the frustum before committing to an assembly layout.
+Start the independent shell comparisons and study inventory now. Complete
+0–4 for linear preload and fixed-reference buckling on closed cylinders
+with continuous lands. Include automatic meridian checks and section
+resultants. Finish 5 and 6 before extending the adaptive solve to nonlinear
+paths in 7. Switch callers in 8 as each capability passes.
+
+Prototype at least two wavelet levels before freezing the evaluator.
+If full-length lands meet the tests with the coarse space alone, they
+can ship as **Fourier with compact polynomials**. Keep the wavelet work
+on the localized cases and report its result separately.
 
 ### 0. Bring the cylinder study and the verified taper together
 
 Start the integration from the compiled solver containing `33e3db0`
-and the bandwidth and near-zero shift corrections in `d93cbe7`.
+and the joint bandwidth and shift corrections in `d93cbe7` and `5b14fa9`.
 Bring over the wavelet study, tests and documentation. Preserve newer
 solver changes. Record both parents and rerun the following checks
 before introducing any new columns.
@@ -168,7 +187,27 @@ a deliberately under-resolved case that must withhold its factor. Repeat
 with wavelets in step 1 using a dense reference with those same columns.
 Do not require 27.23504 after changing the trial space.
 
-### 1. Give the solver one angular field
+### 1. Settle the bond and build one angular field
+
+- [ ] On a straight bonded edge share displacement and normal rotation.
+  Allow independent in-plane derivatives. Check the admissible trace rank
+  in every family after symmetry and restraints. Compare force and moment
+  about the same datum under tension, twist and bending. Exchange the split
+  and Fourier prestress fields and recompute the modal work to locate
+  errors. Repeat after permuting columns **and their constraints**.
+- [ ] Begin with the [measured case](REVIEW.md), then compare shorter
+  and longer supports. Freeze the reach rule before new drawings. Use
+  measured local decay or half-wave and available clear length. A fraction
+  of an entire panel scales poorly for a single narrow land. Test physical
+  overlap and moving edges on the frustum.
+- [ ] Form the two-scale map on a reference interval. For degree `p ≥ 3`,
+  zero value and slope at each end leave `p − 3` parent functions.
+  Two children with a common midpoint value and slope give `2(p − 3) + 2`.
+  The difference is `p − 1` details. Construct a complement using the
+  inner product of second derivatives on the clamped interval. Confirm
+  the cubic span at `p = 3` and verify that parent plus all details
+  reproduces the full child field, energy and loads at higher degree.
+  Recheck conditioning in the actual constrained shell energy.
 
 - [ ] Extend `system/angular.py` with a detail hierarchy and a single
   evaluator for values, first and second derivatives, one-sided limits,
@@ -178,19 +217,25 @@ Do not require 27.23504 after changing the trial space.
 - [ ] Split integration at every material edge and polynomial break.
   Preserve the [physical land integral](../../docs/user-guide/lands.md#integrate-the-physical-boundary).
   Check smooth and piecewise products with an independently refined rule.
-  Subtract the Fourier projection before normalizing details, then use
-  weighted rank-revealing QR. Preserve the Fourier columns exactly. Report
-  lost rank and its physical effect. Never silently discard a requested mode.
+  Apply physical constraints before removing dependence. Protect rigid
+  motions, traces and retained harmonics. Project out their span and use
+  weighted rank-revealing QR on the remainder. Freeze the independent
+  columns during differentiation. Report any loss of rank and its physical
+  effect. Never silently discard a requested mode.
 - [ ] Keep compact functions in physical coordinates for integration. Apply
   the change of basis and its adjoint to coefficients and forces at the
   boundaries of the operator. Test virtual work, nested transfer, rotated
   copies and replay even when the column ordering changes.
 
-**Exit.** Reproduce any cubic with zero midpoint detail, preserve rigid
+**Exit.** Reproduce a cubic without midpoint corrections, preserve rigid
 motions and recover the old fits with details off. Repeat the failed
 order-96 conditioning cases, then orders 144 and 192 with extra quadrature.
 Match the prototype on both nominal cylinders with the *same* columns and
-constraints before changing the refinement policy.
+constraints before changing the refinement policy. Test a land runout,
+a short pad and a buckle confined along the meridian. At equal accuracy
+compare degree growth, uniform subdivision and selected details, including
+selection, transfer, failed trials and all verification. If selective
+details cannot save checked time, keep them experimental.
 
 ### 2. Move the speedup into the common assembly
 
@@ -205,6 +250,9 @@ families for the existing basis.
   Assemble only overlapping compact supports and the required global-to-local
   blocks. Compare every specialization with direct integration using the
   same strains, section, pressure face, end work and constraints.
+- [ ] Carry a varying-radius frustum through each optimization. Compare
+  the width derivative, transfer and full-circle virtual work at every
+  station. Retain general quadrature when a cylinder shortcut is invalid.
 - [ ] Use the smallest sector that preserves the **whole loaded problem**.
   Use independent orders for a rotationally invariant tangent. For `m`
   identical repeats, couple signed orders with the same residue modulo `m`.
@@ -244,11 +292,54 @@ before taking credit for a change in the basis.
   whenever that check fails. Independently search an enlarged block for a
   lower mode. A missing orthogonal mode can have zero projection on the
   mode we found.
+- [ ] Test a proposed first load in a larger space **before** ranking more
+  details. For the fixed-reference pencil, build the enlarged elastic
+  stiffness `K₊` at the undeformed reference. Rebalance the linear preload
+  and rebuild `G₊` from those stresses. Require a positive definite
+  constrained `K₊` after removing genuine gauges. A mechanism at zero
+  load is a separate failure. Use this test only for a symmetric or
+  Hermitian conservative pencil.
+
+For candidate load `λ₀ > 0` and relative tolerance `0 < ε < 1` measured
+against the enlarged first load `λ₊`, require
+
+$$
+ L=\frac{\lambda_0}{1+\varepsilon}\le\lambda_+\le
+ U=\frac{\lambda_0}{1-\varepsilon}.
+$$
+
+Check positive definiteness of `K₊ + L G₊` in **every** family. This
+excludes a lower crossing between zero and `L` by convexity. For the other
+side, one admissible vector with negative geometric work suffices if
+
+$$
+  \frac{v^* K_+v}{-v^* G_+v}\le U .
+$$
+
+The first load minimizes that quotient on the compressive directions
+by the [symmetric definite reduction](https://www.netlib.org/lapack/lug/node54.html)
+applied to `−G₊` with metric `K₊`. Try the transferred candidate, then
+reuse the shifted factors for a subspace correction. If either side
+is inconclusive, solve the enlarged problem or report the missing bound.
+Check scaled residuals and backward error. Store the shifts actually
+tested. This bounds a load in one finite space only. Rebalancing can
+move it in either direction. Replacing the linear pencil by a tangent
+along a nonlinear path invalidates this argument.
+
+- [ ] At a specified sizing load, screen directly by definiteness in the
+  checked space. A negative-work direction establishes failure there.
+  Compute the full crossing for close margins and finalists. Condense
+  interior coordinates only with their inertia accounted for. A Ritz
+  estimate without a lower bound cannot settle a close margin.
 - [ ] Match clusters on common physical samples using the smallest squared
   cosine of the principal angles between subspaces. Carry multiplicities
   and family labels. Include all modes whose uncertainty intervals overlap
   and search one separated mode beyond them. Enlarge again if the cluster
-  reaches the end of the retained list.
+  reaches the end of the retained list. Count modes by inertia at a common
+  shift in a clear gap above the cluster on both meshes. Include conjugate
+  copies. Where the first family intervals overlap report the competing
+  set. After breaking symmetry compare coupled full-circle subspaces and
+  the displacement energy on each land.
 
 **Exit.** Recover the outward Design 2 pair separated by 0.012 kip even
 when the vectors exchange order. Find phase 3 on the inward Design 3
@@ -258,14 +349,16 @@ preload. Each must block an unsupported critical factor.
 
 ### 4. Spend work where it changes a decision
 
-Start the six-land trial with enriched 36 and one pair per edge. Test a
-cheaper start and reuse a previously accepted space on neighboring designs. Keep
-the choice internal. A smooth shell starts with no details.
+Start the six-land trial with the measured order-36 space and test a
+cheaper start. Reuse a previously accepted space on neighboring designs.
+A smooth shell starts with no details. After a failed wider check, use
+the newly found mode or unresolved reading to guide the next refinement.
 
 - [ ] In `analysis/accuracy.py`, `enrichment.py` and `refine.py`, compare
   the next harmonic band, land, panel and crossing details, and a split
   in the meridian. Include the preload, every competing cluster, requested
-  readings and moving peaks. For a nominated reading, also test the
+  readings and moving peaks. Never assume that changing the land degree
+  alone will reveal a missing panel mode. For a nominated reading, test the
   residual against its elastic adjoint on the enlarged space.
 - [ ] Screen groups with the elastic work left after retained coordinates
   readjust. With retained block `A`, coupling `B`, candidate block `D` and
@@ -289,6 +382,11 @@ $$
   Calibrate cost from recorded timings per block size. Compare with
   exhaustive single-group trials on small meshes. Always reserve budget
   for an independent wider search so the ranking cannot veto a new mode.
+- [ ] Refine along the meridian from the first cylinder milestone. Measure
+  half-waves and bending work in the governing and competing modes.
+  Compare element splits with local degree growth. Check each direction
+  separately in qualification and whenever margins are close. A combined
+  check can hide opposing angular and meridian changes.
 - [ ] Transfer the state, restore equilibrium, rebuild the loaded tangent,
   relocate peaks and retest. Require two successive accepted comparisons
   for requested outputs and a separate enlargement in each relevant
@@ -306,23 +404,21 @@ the search and that a smaller budget returns explicit partial evidence.
 **Exit.** Reproduce the gauge decision, all six uniform controls without
 details and the 70-drawing tests below. On outward Design 2, width 8 in,
 gauge 0.180 in and opposite offset, compare with **3,859.91 kip at 24**
-meridian elements and **3,794.91 kip at 192**. Extend beyond 192 to check
-the reference. A claim of angular convergence at 24 must retain the
+meridian elements and **3,794.91 kip at 192**. At 256 the new comparison
+gives **3,794.856 kip with split 12/36**. Repeat the complete cluster and
+force checks there. A claim of angular convergence at 24 must retain the
 65 kip lengthwise discrepancy.
 
-
-### 5. Resolve the mechanics at a bond
+### 5. Extend the verified linear bond to finite rotation
 
 The nominal adaptive cylinder still has jumps of +119.17 lbf/in in hoop
 force and −13.48 lbf in/in in hoop moment at midspan. Refining a smooth
 basis can give an excellent load while keeping the wrong continuity at
 the seam.
 
-- [ ] Start with a straight edge in linear kinematics. Share physical
-  position and normal rotation. Allow independent in-plane derivatives
-  across the bond. Give the edge its own one-sided functions. Ordinary
-  continuously differentiable wavelets cannot supply a derivative jump.
-  Compare with the sharp linear and split calculations.
+- [ ] Recover the step 1 linear bond in the small-motion limit. Check
+  independent in-plane stretch on each side. Continuous wavelets alone
+  cannot supply a derivative jump.
 - [ ] For finite rotation, express the [common tangent plane](../../docs/theory/shell-energy.md#tangent-plane-at-a-change-of-section)
   in a frame along the physical edge. For the map `q = φ(x)` include
   both `Jᵀ K J` and `Σ rᵢ ∇²φᵢ` in the reduced tangent, with `J = ∂φ/∂x`.
@@ -453,8 +549,8 @@ passes.
    also compare against a wider calculation with the same rounding.
    Report the change in bond model separately. Require the refined
    reference load to settle within 0.02% and the mode cluster to persist.
-   If it fails, keep the row open
-   and investigate with a graded full circle. Never drop it from the
+   If it fails, keep the row open and investigate with a graded full
+   circle. Never drop it from the
    denominator. Use separate derivations or solvers for the physical
    checks.
 2. **Pass the angular test.** Target 70/70 within 0.1% on a fixed mesh,
@@ -485,6 +581,12 @@ passes.
    geometric work projected on the same shape, one change per run. Keep
    the 3,329 kip detailed drawing separate. No tuning to the published
    number. Report the open discrepancy wherever absolute capacity is used.
+6. **Require a separate mechanics check.** Before the first cylinder
+   release, compare the inward nominal and the wide strip with an
+   independently derived spatial shell using the same explicit ABD,
+   offsets, end work and load definition. Check the prestress field
+   before the modes. Start outward Design 1 at the same time. Keep
+   absolute outward capacity open until its discrepancy is understood.
 
 ### Time and memory
 
@@ -514,9 +616,27 @@ memory against error and report the slowest drawing. A cheaper fixed
 calculation and a fully checked adaptive calculation belong in different
 columns.
 
+**Proposed rule for a speed win.** Before opening the blind drawings,
+lock the starting degree, reach, refinement rules and this timing margin.
+On an idle host require at least 10% less median time to the same checked
+outputs, with a paired 95% confidence interval for the time ratio below
+one. Report the full timing distribution. Choose the fastest passing
+split baseline by the same procedure, including 6/14 where it passes.
+Check the repeated pattern, one narrow land and six with one altered.
+An asymmetric split reference needs a full-circle implementation.
+The present sector script cannot supply that comparison.
+
+Require a measured advantage on at least one of those workloads before
+promoting the hybrid. Publish losses on the others. If it loses all
+three, bring the trade back to the engineer. Keep split visible in the
+benchmarks and leave defaults unchanged. Require the same test for
+wavelet selection against the faster of degree growth and uniform
+refinement on localized problems. The half-second target above applies
+only to the specified mesh. Measure time to a meridian-checked answer
+separately.
+
 The stretch goal is to beat the fastest passing split calculation over
-the full 70-drawing sweep. Compare total elapsed time at equal accuracy
-and coverage. Measure the gain from each change separately by switching
+the full 70-drawing sweep. Measure the gain from each change by switching
 on cyclic assembly, compact support, batched marking, meridian refinement
 and reuse in turn. Record which step saved time and which caught a wrong
 answer.
@@ -535,6 +655,7 @@ step 0.
 
 ```bash
 uv run --locked --extra solver python -m benchmarks.wavelet.review
+uv run --locked --extra solver python -m benchmarks.wavelet.peer sweep
 uv run --locked --extra solver pytest -q tests/test_wavelet_lands.py tests/test_land_gauges.py tests/test_shell_equivalence.py tests/test_shell_architecture.py
 uv run --locked --extra solver pytest -q tests/test_cyclic.py tests/test_prestress.py tests/test_land_equilibrium.py
 uv run --locked --extra solver pytest -q tests/test_lowest.py

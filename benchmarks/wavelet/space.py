@@ -63,6 +63,33 @@ class Space:
         return self.kind in ("sharp", "split")
 
 
+@dataclass(frozen=True)
+class Fitted(Space):
+    """Sharp linear traces and clamped polynomials for the peer comparison.
+
+    Reach is a fraction of the *half* clear panel measured from each edge.
+    Zero adds land functions only. Minus one uses the entire panel once
+    to test the rank of the combined space.
+    """
+
+    kind: str = "sharp"
+    reach: float = 0.0
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.kind != "sharp" or not (self.reach == -1 or 0 <= self.reach <= 1):
+            raise ValueError("Check the sharp-edge trial and panel reach.")
+
+    def bubbles(self, theta, edge, k):
+        yield _bubbles(theta, edge, k, 0, self.degrees[0])
+        if self.reach == -1:
+            yield _bubbles(theta, edge, k, 1, self.degrees[1])
+        elif self.reach:
+            half = self.reach * (PERIOD / 2 - edge) / 2
+            right = _bubbles(theta - (edge + half), half, k, 0, self.degrees[1])
+            yield _parity(right)
+
+
 def cell_geometry(cell, edge):
     tag, level, j = cell
     if tag == 2:
@@ -76,6 +103,8 @@ def cell_geometry(cell, edge):
 def quadrature(space, edge, extra=0):
     """Integrate actual material, rounding and wavelet breaks separately."""
     cuts = {0.0, edge, PERIOD / 2}
+    if isinstance(space, Fitted) and 0 < space.reach < 1:
+        cuts.add(edge + space.reach * (PERIOD / 2 - edge))
     if space.kind in ("fixed", "hybrid"):
         d = min(2 * edge, PERIOD - 2 * edge) * space.rounding
         cuts.update([edge - d, edge + d])
@@ -91,6 +120,9 @@ def quadrature(space, edge, extra=0):
             count = 2 * space.degrees[int(a >= edge)] + 2
         else:
             count = 9 + int(np.ceil(1.3 * space.order * (b - a)))
+            if isinstance(space, Fitted):
+                degree = max(space.degrees) if space.reach else space.degrees[0]
+                count = max(count, 2 * degree + 2)
         x, w = roots_legendre(count + extra)
         points.extend((b + a + (b - a) * x) / 2)
         weights.extend(w * ((b - a) / (2 * PERIOD)))
@@ -135,6 +167,9 @@ def _edge_columns(theta, edge, k, rounding):
 
 def _trace(theta, edge, k, release=False):
     """Shared value and slope at the right land boundary or a land-only slope."""
+    copy = np.rint(theta / PERIOD)
+    theta = theta - copy * PERIOD
+    phase = np.exp(1j * k * PERIOD * copy)[:, None, None]
     inside = abs(theta) <= edge
     h = np.where(inside, 2 * edge, PERIOD - 2 * edge)
     y = np.where(inside, theta + edge, (theta - edge) % PERIOD) / h
@@ -143,9 +178,9 @@ def _trace(theta, edge, k, release=False):
     pair[:, :, 1] *= h[:, None]
     pair /= h[:, None, None] ** np.arange(3)[None, :, None]
     if release:
-        return _parity(pair[:, :, 1:] * inside[:, None, None])
-    phase = np.where(theta < -edge, np.exp(-1j * k * PERIOD), 1.0)
-    return _parity(pair * phase[:, None, None])
+        return _parity(pair[:, :, 1:] * inside[:, None, None]) * phase
+    wrap = np.where(theta < -edge, np.exp(-1j * k * PERIOD), 1.0)
+    return _parity(pair * wrap[:, None, None]) * phase
 
 
 def _bubbles(theta, edge, k, tag, degree):
@@ -188,6 +223,8 @@ def raw(theta, edge, k, space):
             # The B3/B4 pair keeps displacement and normal continuous.
             parts.append(_edge_columns(theta, edge, k, 0.0))
     parts.extend(detail(theta, edge, k, cell) for cell in space.cells)
+    if isinstance(space, Fitted):
+        parts.extend(space.bubbles(theta, edge, k))
     if space.release:
         parts.append(_trace(theta, edge, k, release=True))
     return np.concatenate(parts, axis=-1)

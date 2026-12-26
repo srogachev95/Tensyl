@@ -5,13 +5,13 @@ through order 48 gets the direction wrong on the inward-rib cylinder.
 Tensyl's existing weld functions already get it right. The useful question
 is how much accuracy we can buy with the next few unknowns.
 
-**I would keep enriched Fourier as the core.** On this drawing I would
-spend four angular functions per cyclic family on the edges of the land.
-That gives a simple candidate for the next version of the enrichment.
+**I would keep enriched Fourier as the core.** The first trial spent
+four angular functions per cyclic family on the edges of the land.
 On 46 drawings it cut the worst load difference from 0.270% to 0.048%
 at the same number of unknowns. On [24 new drawings](#where-a-fixed-choice-breaks-down)
-it missed one load by 3.51%. Keep adaptive refinement available to check
-the answer, especially when a buckle fits inside the strip.
+it missed one load by 3.51%. The [next trial](#how-far-into-the-panel)
+put higher-degree functions inside the land and on both adjoining panels.
+That was the more useful place to spend the next few coordinates.
 
 This is a research calculation in `benchmarks/wavelet/`. The
 [integration plan](../background/architecture.md#planned-fourier-and-wavelet-refinement)
@@ -314,6 +314,39 @@ shape and refine the meridian whenever the predicted mode concentrates
 on the strip. The equivalent wall cannot resolve individual ribs, a
 weld toe or yielding.
 
+## How far into the panel?
+
+Return to outward Design 2 with the 8 in strip. Give the bond independent
+in-plane slopes and retain Fourier through order 36. Raising the polynomial
+degree in the land from 6 to 12 barely changes the load difference from
+split 10/28. It stays near 0.418%. Hold degree 6 in the land. Add degree 7
+functions over the first eighth of the clear panel from each edge. The
+difference drops to 0.00645%. The functions and their slopes go to zero
+at the ends of their intervals.
+
+Freeze that choice and repeat the 70 landed drawings at 24 meridian
+elements. Each entry compares with split 10/28. We selected the length
+after seeing the hardest drawing, so all 70 are development cases.
+
+| Trial | Worst load difference | Within 0.1% | First radial shape matches |
+| --- | ---: | ---: | ---: |
+| Order 24 with compact polynomials | 0.21738% | 64/70 | 67/70 |
+| Order 36 with compact polynomials | 0.00654% | 70/70 | 68/70 |
+| Split 8/20 | 0.00139% | 70/70 | 70/70 |
+
+The two order-36 shape misses involve nearly coincident loads in
+different families. Keep both open until the complete mode counts and
+subspaces agree. With 256 meridian elements on the wide outward Design 2,
+order 36 gave 3,795.250 kip and split 12/36 gave 3,794.856 kip.
+The load comparison uses the same energy and related polynomial
+functions. It cannot check shell theory independently.
+
+No child wavelets were active in this trial. To test their value, compare
+the cost of activating selected details against increasing degree and
+refining every interval, including the work required to check the answer.
+The test driver `benchmarks/wavelet/peer.py` and the design review
+`benchmarks/wavelet/REVIEW.md` give the cases and the remaining checks.
+
 ## Reproduce the comparison
 
 Run from a checkout with the shell solver. This experiment uses the solver
@@ -332,6 +365,7 @@ uv run --extra solver python -m benchmarks.wavelet.production
 uv run --extra solver python -m benchmarks.wavelet.local
 uv run --extra solver python -m benchmarks.wavelet.cluster
 uv run --extra solver python -m benchmarks.wavelet.review
+uv run --extra solver python -m benchmarks.wavelet.peer sweep
 uv run --extra solver python -m benchmarks.wavelet.figure
 uv run --extra solver pytest tests/test_wavelet_lands.py
 ```

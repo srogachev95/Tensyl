@@ -58,14 +58,15 @@ def drawings():
             yield Case(design=d, eccentricity=e)
 
 
-def compare(state, ref):
+def compare(state, ref, *, samples=None):
     """Sample the same physical angles for both answers.
 
     Compare midspan forces in L2 and radial modes at the meridian nodes.
     Distinct phases are orthogonal on a full cylinder.
     """
     case = ref.families[0].barrel
-    samples = replace(EDGE, order=96, cells=state.space.cells)
+    if samples is None:
+        samples = replace(EDGE, order=96, cells=state.space.cells)
     theta, w = quadrature(samples, case.edge, extra=12)
 
     def field(s):
@@ -111,7 +112,7 @@ def localization(state):
     return (f.regions[0, 1] @ square) / (f.weights @ square)
 
 
-def report(bar, specs, *, track_mode=False):
+def report(bar, specs, *, track_mode=False, samples=None):
     case = asdict(bar.case)
     ref = None
     for name, space, options in [("split10", CHECK, {}), *specs]:
@@ -119,7 +120,7 @@ def report(bar, specs, *, track_mode=False):
             for state in runs(bar, name, space, **options):
                 if name == "split10":
                     ref = state
-                diff = compare(state, ref) if ref is not None else {}
+                diff = compare(state, ref, samples=samples) if ref is not None else {}
                 if track_mode:
                     diff["land_radial_fraction"] = localization(state)
                 emit(
