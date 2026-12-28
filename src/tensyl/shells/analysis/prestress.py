@@ -439,7 +439,8 @@ def _search(state, zero, space, below, tol, max_iterations, starts, axis, terms)
 def _spaces(state, orders, angles, *, recover=True):
     model = state.model
     harmonics.columns(model.orders, orders)
-    repeat = gcd(*orders)
+    # A mean plus local polynomials still needs every phase on the circle.
+    repeat = gcd(*orders) or 1
     copies = model.repeats // repeat
     required = max(2 * (orders[-1] + model.orders[-1]) // repeat + 1, model.angles * copies)
     if angles is None:

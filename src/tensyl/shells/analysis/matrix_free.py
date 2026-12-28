@@ -157,7 +157,8 @@ class TrialSpace(ModalCoordinates):
     def __init__(self, state: Solution, orders, angles=None, *, metric=None, cutoff=None):
 
         self.orders = tuple(sorted(orders_tuple(orders)))
-        repeat = gcd(*self.orders) or 1
+        # A polynomial sector can retain just the mean and local functions.
+        repeat = gcd(*self.orders) or state.model.repeats
         if not state.model.coupled:
             base = state.model
             retained = (0,)

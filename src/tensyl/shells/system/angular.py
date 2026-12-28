@@ -269,9 +269,15 @@ def _nodal_jets(theta, knots, period, rounding, phase, side):
     family replace one nodal value with the missing quartic bubble. The
     common fourth derivative vanishes under nonzero phase projection.
     """
+    values, slopes = nodal_basis(theta, knots, period, side, quartic=not phase)
+    smooth = jets(theta, knots, period, rounding, side=side)[..., 2 * len(knots) :]
+    return np.concatenate((values, slopes, smooth), axis=-1)
+
+
+def nodal_basis(theta, knots, period, side, *, quartic=False):
+    """Periodic Hermite values and physical slopes with a specified one-sided curvature."""
     x = np.asarray(theta)
     k = np.asarray(knots)
-    n = len(k)
     offset = (x[..., None] - k) % period
     tol = 16 * np.finfo(float).eps * period
     hit = np.minimum(offset, period - offset) < tol
@@ -283,12 +289,11 @@ def _nodal_jets(theta, knots, period, rounding, phase, side):
     H *= (active[..., None, :] * h ** (-np.arange(3.0)[:, None]))[..., None]
     values = H[..., 0] + np.roll(H[..., 2], 1, axis=-1)
     slopes = h * H[..., 1] + np.roll(h * H[..., 3], 1, axis=-1)
-    if not phase:
+    if quartic:
         z = t * (1 - t)
         bubble = np.stack([z * z * h**4, 2 * z * (1 - 2 * t) * h**3, (2 - 12 * z) * h**2], axis=-2)
         values[..., 0] = (bubble * active[..., None, :]).sum(axis=-1)
-    smooth = jets(theta, knots, period, rounding, side=side)[..., 2 * n :]
-    return np.concatenate((values, slopes, smooth), axis=-1)
+    return values, slopes
 
 
 def _legacy_transform(q):
@@ -329,6 +334,8 @@ def _orthogonalize(q, protected, released):
 
 class Angular:
     """The actual integration points, mean weights, basis and dual projection."""
+
+    phase_extra = 0
 
     def __init__(
         self,
@@ -469,7 +476,10 @@ class Angular:
                 side=side if self.intervals else None,
                 tail=self.tail,
             )
-        edge = raw @ self.mixing
+        return self.add_intervals(theta, side, raw @ self.mixing)
+
+    def add_intervals(self, theta, side, edge):
+        """Append interior polynomials and any independent in-plane slopes."""
         if not self.intervals:
             return edge
         # Keep all in-plane slope releases last. No normal motion may

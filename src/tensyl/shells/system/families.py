@@ -37,6 +37,8 @@ def direct_bytes(model, groups, *, paired=False):
     for k, group in groups.items():
         copies = 1 if not k or 2 * k == model.repeats else 2
         width = 2 * len(group) + (1 if k else -1) + copies * extra
+        if k:
+            width += copies * model.space.phase_extra
         if model.space.released and band.size % 6 == 0 and band.width % 6 == 0:
             # A sharp strip requires one cylinder with two open cuts.
             # Each node omits the constant in nonzero phases and excludes

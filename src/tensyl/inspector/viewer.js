@@ -19,6 +19,7 @@ const number = (v, d = 5) => (Number.isFinite(v) ? String(Number(v.toPrecision(d
 const degrees = (t) => number((t * 360) / TAU, 5) + "°";
 const words = (text) => text.replaceAll("_", " ");
 function modeOrder(view, short = false) {
+  if (view.phaseIndex != null) return "Phase " + view.phaseIndex;
   if (view.order == null) return "Edge-only mode";
   if (short) return (view.coupled ? "dominant " : "") + "n = " + view.order;
   return (view.coupled ? "Dominant order " : "Order ") + view.order;
@@ -52,7 +53,6 @@ function save(text, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Expand real sine and cosine coefficients only for the mode under inspection.
 function capabilityValue(job) {
   const f = job.fixture;
   const value = job.critical ?? job.prediction ?? job.bound;
@@ -140,7 +140,7 @@ function readView(view) {
     zoom: 1,
     panX: 0,
     panY: 0,
-    yaw: 0.54,
+    yaw: view.yaw ?? 0.54,
     pitch: 0.26,
     wire: $("wire").checked,
     ring: view.parts.some((p) => p.regions),
@@ -168,7 +168,12 @@ function selectField(key, first = false) {
       row.values = new Float64Array(n);
       for (let j = 0; j < n; j++) {
         const k = (i * n + j) * 3;
-        row.values[j] = c === 3 ? Math.hypot(motion[k], motion[k + 1], motion[k + 2]) : motion[k + c];
+        if (key === "normal") {
+          const [nx, nr] = view.parts[row.part].normal[row.local];
+          row.values[j] = nx * motion[k] + nr * motion[k + 1];
+        } else {
+          row.values[j] = c === 3 ? Math.hypot(motion[k], motion[k + 1], motion[k + 2]) : motion[k + c];
+        }
       }
     } else {
       if (row.local === 0) {
@@ -213,7 +218,12 @@ function selectField(key, first = false) {
 function choose(index) {
   const view = source.views[index];
   s = readView(view);
+  $("flip").hidden = !s.mode;
+  $("flip").setAttribute("aria-pressed", "false");
   $("solo").hidden = view.parts.length < 2;
+  $("cutaway").hidden = view.parts.length < 2;
+  s.cutaway = Boolean(view.cutaway);
+  $("cutaway").setAttribute("aria-pressed", String(s.cutaway));
   s.solo = false;
   $("solo").setAttribute("aria-pressed", "false");
   for (const [i, button] of [...$("cases").children].entries())
@@ -246,7 +256,7 @@ function choose(index) {
   $("angular").hidden = s.n === 1;
   $("axis").hidden = s.n === 1;
   $("scaleLabel").textContent = mode ? "Relative shape" : "Displacement scale";
-  $("amplify").value = mode ? 48 : 0;
+  $("amplify").value = view.amplification ?? (mode ? 48 : 0);
   amplify();
   let label;
   const c = view.case;
@@ -272,7 +282,7 @@ function choose(index) {
       info.push(number(c.pressure_gradient * (si ? 1e-3 : 1)) + (si ? " kPa/m" : " psi/in"));
     if (c.axial_force) info.push(number(c.axial_force * (si ? 1e-3 : 1)) + (si ? " kN" : " lbf"));
     if (c.delta_temperature) info.push("ΔT " + number(c.delta_temperature) + (si ? " K" : " °F"));
-    info.push(view.orders.length === 1 ? "Axisymmetric" : "Orders " + view.orders.join(", "));
+    info.push(view.discretization ?? (view.orders.length === 1 ? "Axisymmetric" : "Orders " + view.orders.join(", ")));
     $("sub").textContent = info.join("  ·  ");
   }
   const job = source.report?.jobs[view.name];
@@ -283,7 +293,8 @@ function choose(index) {
       $("sub").textContent = words(job.preload ?? "unloaded") + " · " + state + " equilibrium";
     }
   }
-  $("caption").textContent = label;
+  $("caption").textContent = view.caption ?? label;
+  if (view.subtitle) $("sub").textContent = view.subtitle;
   review();
   if (s.ring) {
     const index = view.parts.findIndex((p) => p.regions);
@@ -292,7 +303,7 @@ function choose(index) {
     const end = r.regions.findIndex((key) => key !== r.regions[0]);
     s.angle = end < 0 ? 0 : Math.floor(end / 2);
     selectField("N11");
-  } else selectField(mode ? "radial" : (initial ?? "N22"), true);
+  } else selectField(view.initialField ?? (mode ? "radial" : (initial ?? "N22")), true);
 }
 
 function amplify() {
@@ -585,6 +596,7 @@ function review() {
       " per sector";
   if (mode && view.trial.every((n, i, a) => n === a[0] + i))
     $("coverage").textContent = "Tested orders " + view.trial[0] + " through " + view.trial.at(-1);
+  if (mode && view.discretization) $("coverage").textContent = view.discretization;
   const rows = [];
   const pair = (value) => (value ? value.map((x) => number(x, 4)).join(" / ") : "—");
   for (const r of view.resolution)
@@ -831,7 +843,17 @@ function controls() {
     $("solo").setAttribute("aria-pressed", String(s.solo));
     fit(s.yaw, s.pitch);
   };
-  $("home").onclick = () => fit(0.54, 0.26);
+  $("cutaway").onclick = () => {
+    s.cutaway = !s.cutaway;
+    $("cutaway").setAttribute("aria-pressed", String(s.cutaway));
+    project(s, false);
+  };
+  $("flip").onclick = () => {
+    for (let j = 0; j < s.motion.length; j++) s.motion[j] *= -1;
+    $("flip").setAttribute("aria-pressed", String($("flip").getAttribute("aria-pressed") !== "true"));
+    selectField($("field").value);
+  };
+  $("home").onclick = () => fit(s.view.yaw ?? 0.54, 0.26);
   $("end").onclick = () => fit(Math.PI / 2, 0);
   $("wire").onchange = () => {
     s.wire = $("wire").checked;
@@ -842,14 +864,27 @@ function controls() {
     project(s, true);
   };
   $("amplify").onchange = () => project(s, false);
-  $("minimum").onclick = () => {
-    [s.row, s.angle] = s.min;
+  const extreme = (sign) => {
+    let hit = sign > 0 ? s.max : s.min;
+    if (s.solo) {
+      const part = s.rows[s.row].part;
+      let best = -Infinity;
+      hit = null;
+      for (const [i, row] of s.rows.entries()) {
+        if (row.part !== part || !row.values) continue;
+        for (let j = 0; j < row.n; j++) {
+          if (sign * row.values[j] > best) {
+            best = sign * row.values[j];
+            hit = [i, j];
+          }
+        }
+      }
+    }
+    if (hit) [s.row, s.angle] = hit;
     update();
   };
-  $("maximum").onclick = () => {
-    [s.row, s.angle] = s.max;
-    update();
-  };
+  $("minimum").onclick = () => extreme(-1);
+  $("maximum").onclick = () => extreme(1);
   $("previous").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("station").oninput = (e) => {
@@ -888,7 +923,7 @@ function controls() {
   };
   let down, frame, zoomEnd;
   const canvas = $("shell");
-  canvas.ondblclick = () => fit(0.54, 0.26);
+  canvas.ondblclick = () => fit(s.view.yaw ?? 0.54, 0.26);
   canvas.addEventListener(
     "wheel",
     (e) => {

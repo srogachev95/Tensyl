@@ -98,6 +98,7 @@ function project(s, interactive) {
     yMin = Infinity,
     yMax = -Infinity;
   const focus = s.solo ? rows[s.row].part : null;
+  const hidden = (row, j) => s.cutaway && Math.cos(angleAt(row, j)) >= Math.SQRT1_2;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (focus !== null && row.part !== focus) continue;
@@ -194,6 +195,7 @@ function project(s, interactive) {
     if (rows[i].end || (focus !== null && rows[i].part !== focus)) continue;
     const row = rows[i];
     for (let j = 0; j < row.segments; j++) {
+      if (hidden(row, j)) continue;
       if (row.regions && row.regions[j % row.n] !== row.regions[(j + 1) % row.n]) continue;
       const u = i * a + j,
         v = i * a + ((j + 1) % row.segments);
@@ -223,9 +225,13 @@ function project(s, interactive) {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (focus !== null && row.part !== focus) continue;
+      if (view.landEdges && !row.end) {
+        for (const j of view.landEdges)
+          if (!hidden(row, j)) drawEdge(i * a + j, (i + 1) * a + j, 0.62);
+      }
       if (row.regions && !row.end) {
         for (let j = 0; j < row.segments; j++) {
-          if (row.regions[j % row.n] !== row.regions[(j + 1) % row.n])
+          if (!hidden(row, j) && row.regions[j % row.n] !== row.regions[(j + 1) % row.n])
             drawEdge(i * a + j, (i + 1) * a + j, 0.67);
         }
       }
@@ -235,7 +241,8 @@ function project(s, interactive) {
         (s.wire && (!view.samples || rows[i].local % view.samples === 0 || i === rows.length - 1))
       ) {
         for (let j = 0; j < row.segments; j++)
-          drawEdge(i * a + j, i * a + ((j + 1) % row.segments), joint ? 0.52 : 0.76);
+          if (!hidden(row, j))
+            drawEdge(i * a + j, i * a + ((j + 1) % row.segments), joint ? 0.52 : 0.76);
       }
     }
   }

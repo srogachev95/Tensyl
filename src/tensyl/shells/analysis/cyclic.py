@@ -187,7 +187,7 @@ def blocks(state, orders, angles, *, metrics=None):
     if state.model.space.knots:
         # Translated edges still span phases that have no ordinary
         # wave in a sparse request. Keep the requested period.
-        repeat = gcd(*orders)
+        repeat = gcd(*orders) or 1
         for k in range(1, repeats // repeat // 2 + 1):
             groups.setdefault(k * repeat, ())
     required = max(state.model.angles, 2 * (orders[-1] + state.model.orders[-1]) // repeats + 1)

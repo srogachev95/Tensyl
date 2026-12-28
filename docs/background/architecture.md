@@ -106,6 +106,13 @@ and phase searches share the same slope restrictions in
 before reducing a conjugate pair. The periodic and alternating phases
 retain both parities. Smooth calculations keep the existing harmonics.
 
+The [polynomial prototype](../validation/hp.md) asks how far the same
+assembly can go with just the mean and a partition of the circumference.
+`benchmarks/hp/field.py` supplies the angular columns to the projection
+and constraints in `analysis/coupled.py`. Equilibrium, continuation, tangent
+work and strength recovery still follow the paths above. The trial selector
+lives with the experiment. It has no public solver switch.
+
 For the sharp linear cylinder the elastic preload and phase searches
 share angular products of the value, slope and curvature. At a fixed
 angular rule with zero pressure, `element/harmonics.py` evaluates
