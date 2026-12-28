@@ -336,6 +336,8 @@ class Angular:
     """The actual integration points, mean weights, basis and dual projection."""
 
     phase_extra = 0
+    complete_partition = False
+    reflection_angle: float | None = None
 
     def __init__(
         self,

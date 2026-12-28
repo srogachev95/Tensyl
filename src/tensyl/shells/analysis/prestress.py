@@ -265,6 +265,7 @@ class _Candidate:
                 self.space.orders,
                 omit_constant=True,
                 space=self.space,
+                separate=True,
             )
         )
 
@@ -548,7 +549,7 @@ def predict(
     if tol >= 1.0 or type(max_iterations) is not int or max_iterations < 1:
         raise ValueError("Choose tolerance below 1 and a positive integer iteration limit.")
     orders = tuple(sorted(orders_tuple(orders)))
-    if state.model.coupled and state.model.regions:
+    if state.model.coupled and (state.model.regions or state.model.space.complete_partition):
         spaces = _spaces(state, orders, angles)
         if spaces is not None:
             return _direct(

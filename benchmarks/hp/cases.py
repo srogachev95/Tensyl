@@ -47,3 +47,14 @@ def dome(elements):
 def stage(level):
     prepared = study.prepare(study.parse(study.example("stage")))
     return prepared.model.refine(level), prepared.cases["ascent"]
+
+
+def downcomer(elements, *, length=100):
+    metal = ts.IsotropicMaterial(11e6 * PSI, 0.33)
+    part = ts.Shell(
+        surface=ts.Cylinder(6 * INCH, length * INCH),
+        wall=ts.Wall(ts.Sheet(0.060 * INCH, metal)),
+        elements=elements,
+    )
+    base = ts.Assembly({"tube": part}).prepare(start=ts.Edge.clamped(), end=ts.Edge.clamped())
+    return base, ts.Case("External pressure", pressure=-0.1e6, caps=True)

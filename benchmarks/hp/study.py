@@ -28,34 +28,35 @@ def strength(state, samples=7):
     return rows
 
 
-def service(log):
-    """The reference check uses the same wet assembly restricted to its mean."""
+def service(log, method="hp"):
+    """Refine the wet assembly until peak changes and recovery both settle."""
     previous = None
     for level in (1, 2, 4, 8, 16, 32):
         base, load = cases.stage(level)
-        ref = base.solve(load)
-        state = field.prepare(base, (4, 4), cuts=(0.5,)).solve(load)
+        if method == "hp":
+            state = field.equilibrium(base, load)
+        elif method == "enriched":
+            state = base.solve(load)
+        elif method == "explicit":
+            state = field.prepare(base, (4, 4), cuts=(0.5,)).solve(load)
+        else:
+            raise ValueError("Choose hp, enriched or explicit.")
         rows = strength(state)
         peaks = np.array([r["value"] for r in rows])
         change = None if previous is None else np.max(abs(peaks / previous - 1))
         previous = peaks
-        mean = np.max(abs(state.q[:, 0] - ref.q[:, 0]))
-        extra = np.max(abs(state.q[:, 1:]))
-        if max(mean, extra) > 1e-9:
-            raise ArithmeticError("The polynomial stage differs from its axisymmetric solution.")
         log(
             dict(
-                elements=level * 60,
+                elements=len(base._mesh.indices),
                 peak_change=change,
                 residual=state.residual,
-                mean_difference=mean,
-                nonconstant=extra,
+                width=state.model.width,
                 peaks_Pa=peaks.tolist(),
                 reaction_N=2 * np.pi * state.connection("skirt.start").reaction[0, 0],
                 common_pressure_Pa=state.pressure("dome", u=0.5)["total"],
             )
         )
-        if level >= 16 and change is not None and change < 0.005:
+        if change is not None and change < 0.005:
             dense = strength(state, 13)
             sampling = max(
                 abs(r["value"] / q["value"] - 1) for r, q in zip(rows, dense, strict=True)

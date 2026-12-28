@@ -5,6 +5,11 @@ splitting each panel changed the load by only 0.07%, but reversed the
 direction of motion in every other panel. That makes the shape a useful
 second test of the discretization.
 
+See [adaptive costs and smooth shells](hp-cost.md) for the comparison
+with enriched Fourier. It includes a separate linear barrel check with
+independent in-plane slopes at the bonds. The original comparison below
+keeps common slopes for both calculations.
+
 This experiment puts polynomials around the entire circumference. It
 uses the same [shell energy](../theory/shell-energy.md), equilibrium
 iterations, continuation, stability tests and stress recovery as the

@@ -176,6 +176,11 @@ class Projection:
     parts. The discrete grid inside each smeared section never appears here.
     """
 
+    @property
+    def fixed_partition(self):
+        """The unloaded elastic integral separates on a fixed angular partition."""
+        return bool(self.space and self.space.knots and all(s.theta.ndim == 1 for s in self.strips))
+
     def __init__(self, mesh, orders, phi, *, cutoff=None, space=None):
         self.space = space
         self.phi = phi

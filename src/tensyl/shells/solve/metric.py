@@ -58,7 +58,7 @@ class Metric:
     Nonconstant waves have mean square one half.
     """
 
-    def __init__(self, base, case, orders, *, omit_constant=False, space=None):
+    def __init__(self, base, case, orders, *, omit_constant=False, space=None, separate=False):
         m = base._mesh
         coefficients = polynomial(base, np.zeros(m.size), case, 0.0)
         self.core = 2 * len(orders) - 1
@@ -92,7 +92,7 @@ class Metric:
             blocked = np.flatnonzero(~free[:, self.core :].ravel())
             args = base._args(case, 0.0)
             phi = space.phi[:, :, self.core :]
-            if space.released:
+            if space.released or separate:
                 # The reference is the uniform unloaded acreage. Share
                 # its meridian integral across all angular quadrature
                 # points and scatter one chunk of elements at a time.

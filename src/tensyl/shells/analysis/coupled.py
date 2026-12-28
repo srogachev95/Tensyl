@@ -208,7 +208,7 @@ def _assemble(self, q, case, fraction, geometry, layout, applied):
             reference = base._args(case, 0.0)
             self._linear = (
                 action.linear_elements(projection, reference)
-                if self.space.released
+                if projection.fixed_partition
                 else projection.derivatives(zero, reference, 0.0)[1]
             )
         K = self._linear

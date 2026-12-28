@@ -187,13 +187,16 @@ class Fit:
     sharp: bool = True
     reflect: bool = False
 
-    def intervals(self, base, repeat, owners):
+    def check_geometry(self, base):
         if self.sharp and (
             base.is_graph or len(base.assembly.parts) != 1 or base.start is None or base.end is None
         ):
             raise ValueError("The sharp bond needs a single shell with two open cuts.")
         if self.sharp and np.ptp(base._mesh.reference[..., 0]) != 0:
             raise ValueError("Use continuous slopes on a taper. The sharp bond needs a cylinder.")
+
+    def intervals(self, base, repeat, owners):
+        self.check_geometry(base)
         if not 0 <= self.reach < 0.5 or not 0 < self.cap < np.pi:
             raise ValueError("Check the compact panel reach and cap.")
         period = 2 * np.pi / repeat
