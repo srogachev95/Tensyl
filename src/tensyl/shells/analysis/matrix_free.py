@@ -157,7 +157,8 @@ class TrialSpace(ModalCoordinates):
     def __init__(self, state: Solution, orders, angles=None, *, metric=None, cutoff=None):
 
         self.orders = tuple(sorted(orders_tuple(orders)))
-        repeat = gcd(*self.orders) or 1
+        # A polynomial sector can retain just the mean and local functions.
+        repeat = gcd(*self.orders) or state.model.repeats
         if not state.model.coupled:
             base = state.model
             retained = (0,)
@@ -189,8 +190,11 @@ class TrialSpace(ModalCoordinates):
         )
         if self.space.knots:
             self._copies = sectors or 1
+        linear = state.geometry == "linear"
         self.metric = (
-            Metric(base, state.case, self.orders, space=self.space) if metric is None else metric
+            Metric(base, state.case, self.orders, space=self.space, separate=linear)
+            if metric is None
+            else metric
         )
         self.products = 0
         q = np.zeros(self.metric.raw)
@@ -201,7 +205,6 @@ class TrialSpace(ModalCoordinates):
         self.local = q[m.indices].reshape(len(m.indices), -1)
         self.args = base._args(state.case, 1.0)
         self.phi = self.space.phi
-        linear = state.geometry == "linear"
         reference = np.zeros_like(self.local) if linear else self.local
         self.joint = (
             m.joints.harmonic(reference, self.phi, self.space.project) if m.joints else None
@@ -235,7 +238,7 @@ class TrialSpace(ModalCoordinates):
         if linear:
             raw = self._projection.initial_force(self.args, self._temperature, reference)
             unloaded = base._args(state.case, 0.0)
-            if self.space.released:
+            if self._projection.fixed_partition:
                 raw += tangent_action.linear_product(self._projection, unloaded, self.local)
             else:
                 raw += self._projection.product(reference, self.local, unloaded, 0.0)

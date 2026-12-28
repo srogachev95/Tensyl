@@ -102,11 +102,19 @@ def initialize(
     intervals = (
         enrichment.intervals(base, self.repeats, owners) if isinstance(enrichment, Fit) else ()
     )
-    self.space = angular.space(
+    space = angular.space(
         self.orders, self.repeats, angles, knots, owners=owners, intervals=intervals
     )
-    self.width = self.space.width
-    self._phi = self.space.phi
+    bind_space(self, base, space)
+
+
+def bind_space(self, base, space):
+    """Use the same projection and constraints for any prescribed angular field."""
+    self._base = base
+    self.space = space
+    self.orders, self.repeats = space.orders, space.repeat
+    self.angles, self.width = space.minimum, space.width
+    self._phi = space.phi
     self.regions = base.assembly.region_map
     for (name, label), band in self.regions.items():
         if f"{name}.{label}" in base.assembly.parts:
@@ -200,7 +208,7 @@ def _assemble(self, q, case, fraction, geometry, layout, applied):
             reference = base._args(case, 0.0)
             self._linear = (
                 action.linear_elements(projection, reference)
-                if self.space.released
+                if projection.fixed_partition
                 else projection.derivatives(zero, reference, 0.0)[1]
             )
         K = self._linear

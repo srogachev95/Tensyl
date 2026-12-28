@@ -217,7 +217,7 @@ details {
 #viewport {
   position: relative;
   flex: 1;
-  min-height: clamp(330px, 44vh, 520px);
+  min-height: clamp(380px, 54vh, 660px);
   background: var(--surface);
 }
 #viewhead,
@@ -230,6 +230,8 @@ details {
   pointer-events: none;
 }
 #solo,
+#cutaway,
+#flip,
 #end,
 #home {
   pointer-events: auto;

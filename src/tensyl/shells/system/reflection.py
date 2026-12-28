@@ -1,4 +1,4 @@
-"""Reflection in the plane through the middle of a repeated cylindrical strip.
+"""Reflection through a repeated strip or a mirrored polynomial partition.
 
 For a paired phase let C advance one sector and alpha be its phase angle.
 J = (C - cos(alpha) I) / sin(alpha) commutes with both pencil matrices
@@ -55,18 +55,37 @@ def _partners(lands, angle):
 
 def axis(model, case, loads=()):
     """Return a reflection axis only for the admitted linear preload and trial space."""
-    if not model.space.released or not model.enrichment.reflect:
+    if not getattr(model.enrichment, "reflect", False):
         return None
-    if loads or case.loads or model.pattern_loads or not model.regions:
+    base = model.base
+    if (
+        loads
+        or case.loads
+        or model.pattern_loads
+        or case.pressure_gradient
+        or case.delta_temperature
+        or case.stage_inputs
+        or base.is_graph
+        or len(base.assembly.parts) != 1
+        or base.start is None
+        or base.end is None
+        or not model._projection.fixed_partition
+    ):
         return None
-    if case.pressure or case.pressure_gradient or case.delta_temperature or case.stage_inputs:
+    if case.pressure and model.space.released:
         return None
     lands = list(model.regions.values())
-    part, _ = next(iter(model.regions))
-    panel = model.base.assembly.parts[part].wall
-    if not _symmetric(panel.abd) or not all(_symmetric(land.wall.abd) for land in lands):
+    (shell,) = base.assembly.parts.values()
+    if not _symmetric(shell.wall.abd) or not all(_symmetric(land.wall.abd) for land in lands):
         return None
     if any(land.count != model.repeats for land in lands):
+        return None
+    if model.space.complete_partition:
+        angle = model.space.reflection_angle
+        return angle if all(land.angle == angle for land in lands) else None
+    if not model.space.released and (
+        len(lands) != 1 or lands[0].start or lands[0].end != 1 or not model.space.intervals
+    ):
         return None
     intervals = model.space.intervals
     if len(lands) == 1:

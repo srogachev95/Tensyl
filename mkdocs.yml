@@ -89,6 +89,8 @@ nav:
       - Stage Capability: validation/stage.md
       - Compressed Orthogrids: validation/orthogrid-cylinders.md
       - Fourier plus local polynomials: validation/wavelet-lands.md
+      - Polynomial shell prototype: validation/hp.md
+      - Adaptive costs and smooth shells: validation/hp-cost.md
       - Pressure and Compression: validation/pressurized-cylinder.md
       - CalculiX Skin Comparison: validation/calculix-skin.md
       - Nemeth Formulas: validation/nemeth-cells.md
